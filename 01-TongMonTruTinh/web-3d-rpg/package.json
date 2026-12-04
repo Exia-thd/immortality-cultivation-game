@@ -1,0 +1,22 @@
+{
+  "name": "thanh-van-bi-canh-3d",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite --port 4100",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview --port 4100",
+    "test": "vitest run",
+    "download-assets": "node scripts/download-assets.mjs"
+  },
+  "dependencies": {
+    "three": "^0.172.0"
+  },
+  "devDependencies": {
+    "@types/three": "^0.172.0",
+    "typescript": "^5.7.3",
+    "vite": "^6.1.0",
+    "vitest": "^3.0.5"
+  }
+}

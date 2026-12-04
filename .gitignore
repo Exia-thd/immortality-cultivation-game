@@ -1,0 +1,37 @@
+# Internal AI/ADE & IDE directories
+.aifw-ade/
+.claude/
+.vs/
+.idea/
+*.user
+*.suo
+*.userosscache
+*.sln.docstates
+
+# Node.js / Vite / TypeScript
+node_modules/
+dist/
+dist-ssr/
+*.local
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+
+# .NET / C# build outputs
+bin/
+obj/
+TestResults/
+*.nupkg
+*.snupkg
+
+# Environment & secrets
+.env
+.env.*
+!.env.example
+
+# OS generated files
+.DS_Store
+Thumbs.db
+desktop.ini
+*.log

@@ -1,0 +1,306 @@
+import {
+  BLADE_FORMS,
+  BladeForm,
+  ElementType,
+  HERO_CLASSES,
+  HeroClassId,
+  PlayerState,
+  REALMS,
+  RealmIndex,
+} from './types';
+
+export interface DamageResult {
+  amount: number;
+  isCrit: boolean;
+  elementMultiplier: number;
+  elementLabel: string | null;
+}
+
+export interface BreakthroughOutcome {
+  success: boolean;
+  newRealmName: string;
+  message: string;
+}
+
+export interface BladeTransformOutcome {
+  changed: boolean;
+  newForm: BladeForm;
+  message: string;
+}
+
+export function getElementMultiplier(attacker: ElementType, defender: ElementType): { mult: number; label: string | null } {
+  const counters: Partial<Record<ElementType, ElementType>> = {
+    Kim: 'Moc',
+    Moc: 'Tho',
+    Tho: 'Thuy',
+    Thuy: 'Hoa',
+    Hoa: 'Kim',
+  };
+  if (attacker === 'Loi' && defender === 'Ma') {
+    return { mult: 1.3, label: 'Thiên Lôi Trảm Ma!' };
+  }
+  if (attacker === 'Hoa' && defender === 'Ma') {
+    return { mult: 1.15, label: 'Chính Hỏa Khắc Ma' };
+  }
+  if (counters[attacker] === defender) {
+    return { mult: 1.25, label: 'Ngũ Hành Tương Khắc!' };
+  }
+  if (counters[defender] === attacker) {
+    return { mult: 0.85, label: 'Bị Khắc Chế' };
+  }
+  return { mult: 1.0, label: null };
+}
+
+export function computeMaxHp(classId: HeroClassId, level: number, realmIndex: RealmIndex): number {
+  const cls = HERO_CLASSES[classId];
+  const realm = REALMS[realmIndex];
+  return cls.baseHp + (level - 1) * 18 + realm.bonusHp;
+}
+
+export function computeMaxMp(classId: HeroClassId, level: number, realmIndex: RealmIndex): number {
+  const cls = HERO_CLASSES[classId];
+  const realm = REALMS[realmIndex];
+  return cls.baseMp + (level - 1) * 10 + realm.bonusMp;
+}
+
+export function computePlayerAttack(player: PlayerState): number {
+  const cls = HERO_CLASSES[player.classId];
+  const realm = REALMS[player.realmIndex];
+  const bladeMult = BLADE_FORMS[player.bladeForm].damageMultiplier;
+  return Math.round((cls.baseAttack + (player.level - 1) * 4.5) * realm.powerMultiplier * bladeMult);
+}
+
+export function computePlayerDefense(player: PlayerState): number {
+  const cls = HERO_CLASSES[player.classId];
+  return Math.round(cls.baseDefense + (player.level - 1) * 1.6 + player.realmIndex * 3);
+}
+
+export function createInitialPlayerState(classId: HeroClassId, difficulty: PlayerState['difficulty'] = 'tu_la'): PlayerState {
+  const maxHp = computeMaxHp(classId, 1, 0);
+  const maxMp = computeMaxMp(classId, 1, 0);
+  return {
+    classId,
+    difficulty,
+    currentMapId: 1,
+    highestMapCleared: 0,
+    level: 1,
+    xp: 0,
+    xpToNext: 100,
+    realmIndex: 0,
+    hp: maxHp,
+    maxHp,
+    mp: maxMp,
+    maxMp,
+    bladeSpirit: 40, // Start with enough Blade Spirit so player can try Nhị Giải right away!
+    bladeForm: 0,
+    spiritStones: 30,
+    pills: 3,
+    hasBossKey: false,
+    shieldTimer: 0,
+    hasteTimer: 0,
+    defeatedEnemies: 0,
+    openedChests: [],
+    bossDefeated: false,
+  };
+}
+
+export function gainBladeSpirit(player: PlayerState, amount: number): void {
+  player.bladeSpirit = Math.min(100, Math.max(0, player.bladeSpirit + amount));
+}
+
+export function cycleBladeForm(player: PlayerState): BladeTransformOutcome {
+  if (player.bladeForm === 0) {
+    if (player.bladeSpirit >= BLADE_FORMS[2].minSpirit) {
+      player.bladeForm = 2;
+      return {
+        changed: true,
+        newForm: 2,
+        message: `HÓA HÌNH TỐI THƯỢNG! ${BLADE_FORMS[2].name} (+75% Sát Thương, Hút Máu & Sóng Trảm Yêu)!`,
+      };
+    }
+    if (player.bladeSpirit >= BLADE_FORMS[1].minSpirit) {
+      player.bladeForm = 1;
+      return {
+        changed: true,
+        newForm: 1,
+        message: `TRẢM YÊU ĐAO HÓA HÌNH! ${BLADE_FORMS[1].name} (+32% Sát Thương & Đao Khí Xuyên Phá)!`,
+      };
+    }
+    return {
+      changed: false,
+      newForm: 0,
+      message: `Cần ít nhất ${BLADE_FORMS[1].minSpirit} Đao Ý để Hóa Hình Trảm Yêu Đao (hiện có ${Math.floor(player.bladeSpirit)}).`,
+    };
+  }
+
+  if (player.bladeForm === 1) {
+    if (player.bladeSpirit >= BLADE_FORMS[2].minSpirit) {
+      player.bladeForm = 2;
+      return {
+        changed: true,
+        newForm: 2,
+        message: `CHUNG GIẢI HÓA HÌNH! ${BLADE_FORMS[2].name} — Đao ảnh dài 2.5m quét sạch yêu ma!`,
+      };
+    }
+    player.bladeForm = 0;
+    return {
+      changed: true,
+      newForm: 0,
+      message: 'Thu hồi đao khí — Trở về Tĩnh Đao · Thanh Phong Hoành Đao.',
+    };
+  }
+
+  player.bladeForm = 0;
+  return {
+    changed: true,
+    newForm: 0,
+    message: 'Thu hồi Huyết Nguyệt Cự Đao — Trở về Tĩnh Đao.',
+  };
+}
+
+export function tickBladeSpirit(player: PlayerState, dt: number): { reverted: boolean } {
+  const cfg = BLADE_FORMS[player.bladeForm];
+  if (cfg.drainPerSec <= 0) {
+    return { reverted: false };
+  }
+  player.bladeSpirit = Math.max(0, player.bladeSpirit - cfg.drainPerSec * dt);
+  if (player.bladeSpirit <= 0.1) {
+    player.bladeSpirit = 0;
+    player.bladeForm = 0;
+    return { reverted: true };
+  }
+  return { reverted: false };
+}
+
+export function calculateDamage(params: {
+  rawAttack: number;
+  skillMultiplier?: number;
+  targetDefense: number;
+  attackerElement: ElementType;
+  defenderElement: ElementType;
+  critChance: number;
+  rng?: () => number;
+  shieldActive?: boolean;
+}): DamageResult {
+  const rng = params.rng ?? Math.random;
+  const skillMult = params.skillMultiplier ?? 1.0;
+  const { mult: elementMultiplier, label: elementLabel } = getElementMultiplier(
+    params.attackerElement,
+    params.defenderElement
+  );
+
+  const isCrit = rng() < params.critChance;
+  const critMult = isCrit ? 1.65 : 1.0;
+  const variance = 0.92 + rng() * 0.16;
+
+  let base = Math.max(4, params.rawAttack * skillMult - params.targetDefense * 0.55);
+  base *= elementMultiplier * critMult * variance;
+  if (params.shieldActive) {
+    base *= 0.45;
+  }
+
+  return {
+    amount: Math.max(1, Math.round(base)),
+    isCrit,
+    elementMultiplier,
+    elementLabel,
+  };
+}
+
+export function grantXp(player: PlayerState, xpGain: number): { leveledUp: boolean; levelsGained: number } {
+  player.xp += Math.max(0, Math.round(xpGain));
+  let levelsGained = 0;
+
+  while (player.xp >= player.xpToNext) {
+    player.xp -= player.xpToNext;
+    player.level += 1;
+    levelsGained += 1;
+    player.xpToNext = Math.round(100 * Math.pow(1.32, player.level - 1));
+    player.maxHp = computeMaxHp(player.classId, player.level, player.realmIndex);
+    player.maxMp = computeMaxMp(player.classId, player.level, player.realmIndex);
+    player.hp = player.maxHp;
+    player.mp = player.maxMp;
+  }
+
+  return { leveledUp: levelsGained > 0, levelsGained };
+}
+
+export function canAttemptBreakthrough(player: PlayerState): { ok: boolean; reason: string; nextRealmName?: string } {
+  if (player.realmIndex >= REALMS.length - 1) {
+    return { ok: false, reason: 'Ngươi đã đạt cảnh giới chí tôn Tiên Đế!' };
+  }
+  const next = REALMS[(player.realmIndex + 1) as RealmIndex];
+  if (player.level < next.minLevel) {
+    return {
+      ok: false,
+      reason: `Cần đạt Cấp ${next.minLevel} để đột phá ${next.name} (hiện Cấp ${player.level}).`,
+      nextRealmName: next.name,
+    };
+  }
+  if (player.spiritStones < next.stoneCost) {
+    return {
+      ok: false,
+      reason: `Cần ${next.stoneCost} Linh Thạch để đột phá ${next.name} (hiện có ${player.spiritStones}).`,
+      nextRealmName: next.name,
+    };
+  }
+  return { ok: true, reason: `Sẵn sàng đột phá lên ${next.name}!`, nextRealmName: next.name };
+}
+
+export function performBreakthrough(player: PlayerState): BreakthroughOutcome {
+  const check = canAttemptBreakthrough(player);
+  if (!check.ok) {
+    return {
+      success: false,
+      newRealmName: REALMS[player.realmIndex].name,
+      message: check.reason,
+    };
+  }
+  const nextIndex = (player.realmIndex + 1) as RealmIndex;
+  const next = REALMS[nextIndex];
+  player.spiritStones -= next.stoneCost;
+  player.realmIndex = nextIndex;
+  player.maxHp = computeMaxHp(player.classId, player.level, player.realmIndex);
+  player.maxMp = computeMaxMp(player.classId, player.level, player.realmIndex);
+  player.hp = player.maxHp;
+  player.mp = player.maxMp;
+  player.bladeSpirit = 100;
+
+  return {
+    success: true,
+    newRealmName: next.name,
+    message: `ĐỘT PHÁ THÀNH CÔNG! Cảnh giới thăng lên ${next.name} — Chiến lực x${next.powerMultiplier.toFixed(2)}, đầy 100 Đao Ý!`,
+  };
+}
+
+export function useHealingPill(player: PlayerState): { used: boolean; hpHealed: number; mpRestored: number } {
+  if (player.pills <= 0) {
+    return { used: false, hpHealed: 0, mpRestored: 0 };
+  }
+  if (player.hp >= player.maxHp && player.mp >= player.maxMp) {
+    return { used: false, hpHealed: 0, mpRestored: 0 };
+  }
+  player.pills -= 1;
+  const hpTarget = Math.min(player.maxHp, player.hp + Math.round(player.maxHp * 0.48));
+  const mpTarget = Math.min(player.maxMp, player.mp + Math.round(player.maxMp * 0.35));
+  const hpHealed = hpTarget - player.hp;
+  const mpRestored = mpTarget - player.mp;
+  player.hp = hpTarget;
+  player.mp = mpTarget;
+  return { used: true, hpHealed, mpRestored };
+}
+
+export function buyPillFromElder(player: PlayerState, price = 25): boolean {
+  if (player.spiritStones < price) return false;
+  player.spiritStones -= price;
+  player.pills += 1;
+  return true;
+}
+
+export function switchHeroClass(player: PlayerState, nextClass: HeroClassId): void {
+  player.classId = nextClass;
+  player.maxHp = computeMaxHp(nextClass, player.level, player.realmIndex);
+  player.maxMp = computeMaxMp(nextClass, player.level, player.realmIndex);
+  player.hp = Math.min(player.hp, player.maxHp);
+  player.mp = Math.min(player.mp, player.maxMp);
+}
