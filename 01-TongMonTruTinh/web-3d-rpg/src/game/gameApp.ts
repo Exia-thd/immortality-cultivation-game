@@ -21,6 +21,7 @@ import {
   tickPartyOffField,
 } from '../core/genshinMechanics';
 import {
+  AttackSignalKind,
   buyPillFromElder,
   calculateDamage,
   computePlayerAttack,
@@ -29,7 +30,12 @@ import {
   cycleBladeForm,
   gainBladeSpirit,
   grantXp,
+  PARRY_GUARD_BREAK_COOLDOWN,
+  PARRY_WHIFF_COOLDOWN,
+  PARRY_WINDOW_SECONDS,
   performBreakthrough,
+  resolveDefenseOutcome,
+  resolvePlungeImpact,
   switchHeroClass,
   tickBladeSpirit,
   useHealingPill,
@@ -137,11 +143,12 @@ import { HudManager } from '../ui/hudManager';
 
 export class GameApp {
   private readonly renderer: THREE.WebGLRenderer;
-  private readonly composer: EffectComposer;
-  private readonly bloomPass: UnrealBloomPass;
-  private readonly colorGradePass: ShaderPass;
-  private readonly smaaPass: SMAAPass;
+  private composer: EffectComposer | null = null;
+  private bloomPass: UnrealBloomPass | null = null;
+  private colorGradePass: ShaderPass | null = null;
+  private smaaPass: SMAAPass | null = null;
   private readonly playerFillLight: THREE.PointLight;
+  private readonly pooledTorchLights: [THREE.PointLight, THREE.PointLight];
   private readonly scene: THREE.Scene;
   private readonly fallbackEnvMap: THREE.Texture;
   private readonly camera: THREE.PerspectiveCamera;
@@ -177,12 +184,14 @@ export class GameApp {
   private currentFlightPitch = 0;
   private qinggong: QinggongState = createInitialQinggongState();
   private windStreakTimer = 0;
-  private bufferedAction: { kind: 'basic' | 's1' | 's2' | 's3'; ttl: number } | null = null;
+  private bufferedAction: { kind: 'basic' | 'vertical' | 's1' | 's2' | 's3'; ttl: number } | null = null;
 
   private mode: 'loading' | 'title' | 'playing' = 'loading';
   private readonly keys = new Set<string>();
 
   private basicCd = 0;
+  private verticalCd = 0;
+  private plungeLightningCd = 0;
   private comboStep = 0;
   private comboResetTimer = 0;
   private skillCds: [number, number, number] = [0, 0, 0];
@@ -217,6 +226,10 @@ export class GameApp {
   private dashTimer = 0;
   private dashDir = new THREE.Vector3(0, 0, -1);
   private invulnTimer = 0;
+  private dodgeWindowTimer = 0;
+  private perfectDodgeCd = 0;
+  private parryTimer = 0;
+  private parryCd = 0;
   private lastTime = 0;
   private elapsed = 0;
   private frostSlowTimer = 0;
@@ -235,14 +248,22 @@ export class GameApp {
   private deathModalTimer: number | null = null;
   private fpsAccumTime = 0;
   private fpsAccumFrames = 0;
+  private hudAccumTime = 1;
+  private minimapAccumTime = 1;
+  private sanctuaryPristine = false;
+  private previewDebounceTimer: number | null = null;
+  private avatarSpawnSeq = 0;
+  private previewLoadChain: Promise<void> = Promise.resolve();
+  private activeZoneCharKeys = new Set<CharacterModelKey>();
   private footstepTimer = 0;
 
   constructor(private readonly canvas: HTMLCanvasElement, uiLayer: HTMLElement) {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.25));
+    this.renderer.debug.checkShaderErrors = false;
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.15));
     this.renderer.setSize(window.innerWidth, window.innerHeight);
     this.renderer.shadowMap.enabled = true;
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.shadowMap.type = THREE.PCFShadowMap;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.15;
 
@@ -253,37 +274,18 @@ export class GameApp {
     this.scene.environmentIntensity = 0.72;
     pmrem.dispose();
 
-    this.camera = new THREE.PerspectiveCamera(58, window.innerWidth / window.innerHeight, 0.2, 1450);
-
-    // D3D11/WebView2-safe Post-Processing Composer for Ultra mode (samples=0 + SMAAPass -> zero black-screen bugs!)
-    const dpr = this.renderer.getPixelRatio();
-    this.composer = new EffectComposer(this.renderer);
-    this.composer.setPixelRatio(dpr);
-    this.composer.setSize(window.innerWidth, window.innerHeight);
-    this.composer.addPass(new RenderPass(this.scene, this.camera));
-
-    // Half-resolution Bloom (4x lighter on GPU & dreamier glow!)
-    this.bloomPass = new UnrealBloomPass(
-      new THREE.Vector2(Math.max(1, Math.floor(window.innerWidth * 0.5)), Math.max(1, Math.floor(window.innerHeight * 0.5))),
-      0.3,
-      0.44,
-      0.87
-    );
-    this.composer.addPass(this.bloomPass);
-    this.composer.addPass(new OutputPass());
-    this.colorGradePass = createGenshinColorGradePass();
-    this.composer.addPass(this.colorGradePass);
-
-    // Battle-tested SMAA Anti-Aliasing pass (pure GLSL, zero D3D11 HLSL warnings!)
-    this.smaaPass = new SMAAPass(
-      Math.max(1, Math.floor(window.innerWidth * dpr)),
-      Math.max(1, Math.floor(window.innerHeight * dpr))
-    );
-    this.composer.addPass(this.smaaPass);
+    this.camera = new THREE.PerspectiveCamera(58, window.innerWidth / window.innerHeight, 0.2, 2200);
 
     // Subtle warm anime fill light following the heroine so VRM faces stay radiant in any lighting!
     this.playerFillLight = new THREE.PointLight(0xfff1dc, 1.05, 6.8, 1.8);
     this.scene.add(this.playerFillLight);
+
+    // Fixed pool of 2 world lantern/torch PointLights (ALWAYS visible=true so NUM_POINT_LIGHTS never changes
+    // and Three.js NEVER recompiles D3D11 HLSL shaders while walking around the map!)
+    const torchPoolA = new THREE.PointLight(0xffa94d, 0, 18, 1.6);
+    const torchPoolB = new THREE.PointLight(0xffa94d, 0, 18, 1.6);
+    this.scene.add(torchPoolA, torchPoolB);
+    this.pooledTorchLights = [torchPoolA, torchPoolB];
 
     this.cameraRig = new ThirdPersonCameraRig(this.camera, canvas);
     this.vfx = new VfxSystem(this.scene, this.assets);
@@ -292,7 +294,7 @@ export class GameApp {
     initLanguage();
     this.hud = new HudManager(uiLayer, {
       onSelectPreviewClass: (id) => {
-        void this.spawnPlayerAvatar(id);
+        this.requestPreviewClass(id);
       },
       onStartNewGame: (id, diff) => {
         void this.startNewGame(id, diff);
@@ -309,6 +311,7 @@ export class GameApp {
         void this.quickSwapParty(id);
       },
       onTransformBlade: () => this.tryTransformBlade(),
+      onTriggerParry: () => this.tryParry(),
       onTriggerPill: () => this.tryUsePill(),
       onToggleMute: () => this.audio.toggleMute(),
       onToggleBgm: () => this.audio.toggleBgm(),
@@ -414,12 +417,40 @@ export class GameApp {
     this.bindInput();
   }
 
+  private ensureUltraComposer(): void {
+    if (this.composer) return;
+    const dpr = this.renderer.getPixelRatio();
+    const w = Math.max(1, window.innerWidth);
+    const h = Math.max(1, window.innerHeight);
+    this.composer = new EffectComposer(this.renderer);
+    this.composer.setPixelRatio(dpr);
+    this.composer.setSize(w, h);
+    this.composer.addPass(new RenderPass(this.scene, this.camera));
+
+    this.bloomPass = new UnrealBloomPass(
+      new THREE.Vector2(Math.max(1, Math.floor(w * 0.5)), Math.max(1, Math.floor(h * 0.5))),
+      0.3,
+      0.44,
+      0.87
+    );
+    this.composer.addPass(this.bloomPass);
+    this.composer.addPass(new OutputPass());
+    this.colorGradePass = createGenshinColorGradePass();
+    this.composer.addPass(this.colorGradePass);
+
+    this.smaaPass = new SMAAPass(
+      Math.max(1, Math.floor(w * dpr)),
+      Math.max(1, Math.floor(h * dpr))
+    );
+    this.composer.addPass(this.smaaPass);
+  }
+
   private renderScene(): void {
     if (this.graphicsQuality === 'ultra') {
-      // Ultra: EffectComposer + Half-Res Bloom + Color Grading + SMAA Anti-Aliasing
-      this.composer.render();
+      this.ensureUltraComposer();
+      this.composer!.render();
     } else {
-      // Balanced & Fast: Direct Native WebGL2 4x Hardware MSAA (100% crisp, zero D3D11 composer bugs, locked 60 FPS!)
+      // Balanced & Fast: Direct Native WebGL2 Hardware MSAA (zero post-processing FBO overhead!)
       this.renderer.render(this.scene, this.camera);
     }
   }
@@ -430,18 +461,22 @@ export class GameApp {
       this.graphicsQuality === 'ultra'
         ? Math.min(rawDpr, 1.5)
         : this.graphicsQuality === 'balanced'
-          ? Math.min(rawDpr, 1.5)
+          ? Math.min(rawDpr, 1.15)
           : 1.0;
     this.renderer.setPixelRatio(targetDpr);
+    this.renderer.shadowMap.enabled = this.graphicsQuality !== 'fast';
+    if (this.graphicsQuality === 'ultra') {
+      this.ensureUltraComposer();
+    }
     this.handleResize();
     this.world?.setGraphicsQuality?.(this.graphicsQuality);
     this.hud.setGraphicsQualityLabel(this.graphicsQuality);
 
     if (showToast) {
       const msg: Record<GraphicsQualityPreset, string> = {
-        fast: '⚡ Đồ họa: Mượt (Native 4× MSAA · 2.2k cỏ · Tối đa FPS cho mọi máy!)',
-        balanced: '✨ Đồ họa: Cân Bằng (Native 4× MSAA sắc nét · 5.5k cỏ · 60 FPS Khuyến nghị)',
-        ultra: '💎 Đồ họa: Siêu Nét + Bloom (SMAA + Bloom + Shadow 2K + 9k cỏ · GPU rời)',
+        fast: '⚡ Đồ họa: Mượt (Tắt bóng đổ · 1.1k cỏ · Tối đa FPS cho mọi máy!)',
+        balanced: '✨ Đồ họa: Cân Bằng (Bóng đổ nhanh · 2.4k cỏ · 60 FPS Khuyến nghị)',
+        ultra: '💎 Đồ họa: Siêu Nét + Bloom (SMAA + Bloom + Shadow 2K + 5.5k cỏ · GPU rời)',
       };
       this.hud.showToast(msg[this.graphicsQuality]);
     }
@@ -476,15 +511,15 @@ export class GameApp {
       this.hud.setLoadingProgress(loaded, total, key);
     });
 
-    // Lightweight boot: ONLY load Central Sanctuary zone (320x320m) & its 3 native mobs!
+    // Lightweight boot: ONLY load Central Sanctuary zone & its native mobs!
     await this.loadOpenZone('sanctuary', 'tu_la');
+    this.sanctuaryPristine = true;
     await this.spawnPlayerAvatar('KiemTu');
 
     const hasSave = hasAnySavedProgress();
     this.mode = 'title';
     this.cameraRig.setAllowPointerLock(false);
     this.hud.showTitleScreen(hasSave);
-    this.assets.prefetchSecondaryHeroes();
 
     this.lastTime = performance.now();
     requestAnimationFrame((t) => this.loop(t));
@@ -497,10 +532,16 @@ export class GameApp {
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
     this.renderer.setSize(w, h);
-    this.composer.setPixelRatio(dpr);
-    this.composer.setSize(w, h);
-    this.bloomPass.setSize(Math.max(1, Math.floor(w * 0.5)), Math.max(1, Math.floor(h * 0.5)));
-    this.smaaPass.setSize(Math.max(1, Math.floor(w * dpr)), Math.max(1, Math.floor(h * dpr)));
+    if (this.composer) {
+      this.composer.setPixelRatio(dpr);
+      this.composer.setSize(w, h);
+    }
+    if (this.bloomPass) {
+      this.bloomPass.setSize(Math.max(1, Math.floor(w * 0.5)), Math.max(1, Math.floor(h * 0.5)));
+    }
+    if (this.smaaPass) {
+      this.smaaPass.setSize(Math.max(1, Math.floor(w * dpr)), Math.max(1, Math.floor(h * dpr)));
+    }
   }
 
   private bindInput(): void {
@@ -591,6 +632,7 @@ export class GameApp {
         code === 'Digit4' ||
         code === 'Digit5' ||
         code === 'KeyX' ||
+        code === 'KeyF' ||
         code === 'KeyJ' ||
         code === 'KeyG'
       ) {
@@ -643,6 +685,8 @@ export class GameApp {
       } else if (code === 'KeyJ') {
         if (!e.repeat) this.queueOrBasicAttack();
       } else if (code === 'KeyF') {
+        if (!e.repeat) this.tryParry();
+      } else if (code === 'KeyY') {
         if (!e.repeat) this.toggleWeaponMount();
       } else if (code === 'KeyV') {
         if (!e.repeat) this.toggleTargetLock();
@@ -691,7 +735,7 @@ export class GameApp {
     window.addEventListener('mouseup', (e) => {
       if (e.button === 2 && this.mode === 'playing' && !this.hud.isModalOpen() && !this.isZoneLoading) {
         if (this.cameraRig.controlMode === 'rmb_orbit' && !this.cameraRig.wasRmbDragged()) {
-          if (this.qinggong.mode === 'ground') this.tryDash();
+          this.queueOrVerticalAttack();
         }
       }
       if (e.button === 0) {
@@ -716,9 +760,9 @@ export class GameApp {
         return;
       }
       if (e.button === 2 && this.cameraRig.isLocked()) {
-        // Naraka / Genshin right-click instant Dodge-Cancel while Pointer Lock is active!
+        // Naraka Right-Click = Vertical Heavy Cleave (Chém Dọc)! Shift handles Dodge!
         e.preventDefault();
-        if (this.qinggong.mode === 'ground') this.tryDash();
+        this.queueOrVerticalAttack();
         return;
       }
       if (e.button === 0) {
@@ -803,8 +847,8 @@ export class GameApp {
     }
     this.hud.showToast(
       mode === 'rmb_orbit'
-        ? '🖱️ Chuột Tự Do (2 Màn Hình): Giữ Chuột Phải xoay 360° · Chuột Trái chém'
-        : '🖱️ Tự Khóa 360°: Nhấn WASD hoặc click là tự khóa camera ngay!'
+        ? '🖱️ Chuột Tự Do (2 Màn Hình): Giữ Chuột Phải xoay 360° · Nhấp Chuột Phải Chém Dọc · Chuột Trái Chém Ngang'
+        : '🖱️ Tự Khóa 360°: Chuột Trái Chém Ngang · Chuột Phải Chém Dọc · [Shift] Né · [F] Đỡ Đòn Xanh!'
     );
     return mode;
   }
@@ -859,31 +903,51 @@ export class GameApp {
     difficulty: DifficultyId,
     arrivalPos?: { x: number; z: number }
   ): Promise<void> {
+    const nextFrame = () => new Promise<void>((r) => requestAnimationFrame(() => r()));
     this.isZoneLoading = true;
     const zoneInfo = getOpenWorldRegion(zoneId);
     const showOverlay = this.mode === 'playing';
     if (showOverlay) {
       this.cameraRig.exitLock();
       this.hud.showZoneTransition(zoneInfo.name, zoneInfo.subtitle);
+      this.hud.setZoneTransitionProgress(8, 'Đang mở truyền tống trận...');
+      await nextFrame();
     }
 
     try {
       const blueprint = generateOpenZoneBlueprint(zoneId, difficulty);
 
-      // Lightweight zone streaming: load ONLY this zone's elders, 3–5 monsters, Asian GLB landmarks, PBR terrain & HDRI!
-      const neededChars: CharacterModelKey[] = blueprint.elders.map((el) => el.modelKey);
-      for (const sp of blueprint.enemySpawns) {
-        neededChars.push(sp.modelKeyOverride ?? ENEMY_ARCHETYPES[sp.kind].modelKey);
-      }
+      // Progressive Zone Streaming ("Load Map Từ Từ"):
+      // Load ONLY Elders + Terrain PBR + staggered Scenery upfront! Distant 2km monsters & Bosses
+      // stream in silently 1-per-frame as the player explores within 120m -> instant smooth map switches!
+      const elderChars: CharacterModelKey[] = blueprint.elders.map((el) => el.modelKey);
       const pbrKey = getZoneTerrainPbrKey(zoneId);
       const sceneryKeys = getZoneSceneryKeys(zoneId);
+
+      if (showOverlay) this.hud.setZoneTransitionProgress(18, 'Đang nạp địa hình & bầu trời...');
       await Promise.all([
-        this.assets.ensureCharactersLoaded(neededChars),
-        this.assets.ensureSceneryLoaded(sceneryKeys),
+        this.assets.ensureCharactersLoaded(elderChars),
         this.assets.loadTerrainPbrSet(pbrKey, 28),
         this.assets.loadTerrainPbrSet('cobblestone_pavement', 6),
         this.assets.loadHdriEnvironment(this.timeOfDay, this.renderer),
       ]);
+      if (showOverlay) await nextFrame();
+
+      await this.assets.ensureSceneryLoaded(sceneryKeys, (done, total) => {
+        if (!showOverlay) return;
+        const pct = 35 + Math.round((done / Math.max(1, total)) * 42);
+        this.hud.setZoneTransitionProgress(pct, `Đang nạp kiến trúc & rừng cây (${done}/${total})...`);
+      });
+
+      this.activeZoneCharKeys = new Set<CharacterModelKey>(elderChars);
+      const keepChars = new Set<CharacterModelKey>(elderChars);
+      keepChars.add(HERO_CLASSES[this.player.classId].modelKey);
+      this.assets.trimCharacterCache(keepChars, 8);
+
+      if (showOverlay) {
+        this.hud.setZoneTransitionProgress(84, 'Đang khởi tạo địa hình 2.000m × 2.000m...');
+        await nextFrame();
+      }
 
       this.lockedEnemy = null;
       this.activeThunderStorms.length = 0;
@@ -904,8 +968,16 @@ export class GameApp {
       this.enemies.setGroundHeightFn(this.world.getGroundHeight);
       this.cameraRig.setGroundHeightFn(this.world.getGroundHeight);
       this.cameraRig.setOccluders(this.world.occluderObjects);
-      this.enemies.spawnAll(blueprint.enemySpawns);
-      this.world.updateVisuals?.(this.elapsed, new THREE.Vector3(arrivalPos?.x ?? blueprint.playerSpawn.x, 0, arrivalPos?.z ?? blueprint.playerSpawn.z));
+
+      // Queue all 15+ camps & bosses for smooth proximity streaming (0ms transition cost!)
+      this.enemies.queueOpenWorldSpawns(blueprint.enemySpawns);
+
+      const spawnX = arrivalPos ? arrivalPos.x : blueprint.playerSpawn.x;
+      const spawnZ = arrivalPos ? arrivalPos.z : blueprint.playerSpawn.z;
+      const spawnY = this.world.getGroundHeight(spawnX, spawnZ);
+
+      // Build ONLY the immediate chunk around arrival point right now; outer chunks stream 1/frame!
+      this.world.updateVisuals?.(this.elapsed, new THREE.Vector3(spawnX, spawnY, spawnZ));
 
       this.currentZoneId = zoneId;
       this.currentRegionName = zoneInfo.name;
@@ -920,23 +992,24 @@ export class GameApp {
       this.frostSlowTimer = 0;
       this.quest = createInitialQuestState(blueprint.corridorKillTarget, true);
 
-      const spawnX = arrivalPos ? arrivalPos.x : blueprint.playerSpawn.x;
-      const spawnZ = arrivalPos ? arrivalPos.z : blueprint.playerSpawn.z;
-      const spawnY = this.world.getGroundHeight(spawnX, spawnZ);
-
       this.playerPos.set(spawnX, spawnY, spawnZ);
       this.playerVel.set(0, 0, 0);
       this.lungeVel.set(0, 0, 0);
       this.qinggong = createInitialQinggongState();
-      // Face cleanly inward toward the center of the new 320m zone!
+      // Face cleanly inward toward the center of the new 2,000m zone!
       const inwardYaw = Math.hypot(spawnX, spawnZ) > 5 ? Math.atan2(-spawnX, -spawnZ) : Math.PI;
       this.playerYaw = inwardYaw;
       this.cameraRig.recenterBehind(inwardYaw);
       this.cameraRig.snapTo(this.playerPos);
+
+      if (showOverlay) {
+        this.hud.setZoneTransitionProgress(100, 'Hoàn tất truyền tống!');
+        await nextFrame();
+      }
     } finally {
       this.isZoneLoading = false;
       if (showOverlay) {
-        setTimeout(() => this.hud.hideZoneTransition(), 260);
+        setTimeout(() => this.hud.hideZoneTransition(), 140);
       }
     }
   }
@@ -1024,6 +1097,7 @@ export class GameApp {
     for (const sp of blueprint.enemySpawns) {
       neededChars.push(sp.modelKeyOverride ?? ENEMY_ARCHETYPES[sp.kind].modelKey);
     }
+    this.activeZoneCharKeys = new Set<CharacterModelKey>(neededChars);
     const styleToZone: Record<string, OpenWorldRegionId> = {
       jade_bamboo: 'sanctuary',
       peach_autumn: 'peach_valley',
@@ -1127,23 +1201,100 @@ export class GameApp {
     );
   }
 
-  private async spawnPlayerAvatar(classId: HeroClassId): Promise<void> {
+  /**
+   * Debounced, serialized, race-free Title Screen hero preview switcher:
+   * - Clicking rapidly across 10+ heroes ONLY loads the final hero you land on (zero parallel 30MB VRM pile-ups!)
+   * - Automatically evicts previously previewed VRMs so RAM/VRAM never explodes!
+   */
+  private requestPreviewClass(classId: HeroClassId): void {
+    const seq = ++this.avatarSpawnSeq;
+    if (this.previewDebounceTimer !== null) {
+      window.clearTimeout(this.previewDebounceTimer);
+      this.previewDebounceTimer = null;
+    }
+
+    const cls = HERO_CLASSES[classId];
+    const outfit = getOutfitById(this.wardrobe.equippedByHero[classId]);
+    const activeModelKey = outfit ? outfit.baseModelKey : cls.modelKey;
+
+    if (this.assets.isCharacterLoaded(activeModelKey)) {
+      this.hud.hidePreviewLoading();
+      void this.spawnPlayerAvatar(classId, seq, true);
+      return;
+    }
+
+    // Show Xianxia 3D Summon Loading Card INSTANTLY and hide previous model so transition feels intentional & silky!
+    this.hud.showPreviewLoading(classId);
+    if (this.playerRoot) {
+      this.playerRoot.visible = false;
+    }
+
+    this.previewDebounceTimer = window.setTimeout(() => {
+      this.previewDebounceTimer = null;
+      if (seq !== this.avatarSpawnSeq || this.mode !== 'title') return;
+
+      this.previewLoadChain = this.previewLoadChain
+        .catch(() => {})
+        .then(async () => {
+          if (seq !== this.avatarSpawnSeq || this.mode !== 'title') return;
+          // Give WebView2 1 clean animation frame to paint the loading card before parsing GLB
+          await new Promise<void>((r) => requestAnimationFrame(() => r()));
+          if (seq !== this.avatarSpawnSeq || this.mode !== 'title') return;
+          await this.spawnPlayerAvatar(classId, seq, true);
+          if (seq === this.avatarSpawnSeq) {
+            this.hud.hidePreviewLoading();
+            this.vfx.spawnShockwave(this.playerPos, 2.2, 0x38bdf8, 0.35);
+          }
+        });
+    }, 150);
+  }
+
+  private async spawnPlayerAvatar(classId: HeroClassId, expectedSeq?: number, previewIdleOnly = false): Promise<void> {
+    const mySeq = expectedSeq ?? ++this.avatarSpawnSeq;
+    if (expectedSeq === undefined && this.previewDebounceTimer !== null) {
+      window.clearTimeout(this.previewDebounceTimer);
+      this.previewDebounceTimer = null;
+    }
+
     const cls = HERO_CLASSES[classId];
     const equippedOutfitId = this.wardrobe.equippedByHero[classId];
     const outfit = getOutfitById(equippedOutfitId);
     const activeModelKey = outfit ? outfit.baseModelKey : cls.modelKey;
     await this.assets.ensureCharactersLoaded([activeModelKey]);
 
+    // Stale request guard: if user already clicked another hero or started the game, discard!
+    if (mySeq !== this.avatarSpawnSeq) return;
+
+    // Keep RAM/VRAM strictly bounded when previewing across all 24 VRM heroes!
+    const keepKeys = new Set<CharacterModelKey>(this.activeZoneCharKeys);
+    keepKeys.add(activeModelKey);
+    this.assets.trimCharacterCache(keepKeys, this.mode === 'title' ? 7 : 8);
+
     if (this.hengdao) {
       this.hengdao.dispose();
       this.hengdao = null;
+    }
+    if (this.playerAuraRing) {
+      this.playerAuraRing.geometry.dispose();
+      (this.playerAuraRing.material as THREE.Material).dispose();
+      this.playerAuraRing = null;
+    }
+    if (this.playerShieldMesh) {
+      this.playerShieldMesh.geometry.dispose();
+      (this.playerShieldMesh.material as THREE.Material).dispose();
+      this.playerShieldMesh = null;
+    }
+    if (this.chargeAuraRing) {
+      this.chargeAuraRing.geometry.dispose();
+      (this.chargeAuraRing.material as THREE.Material).dispose();
+      this.chargeAuraRing = null;
     }
     this.playerOutfitAccessory = null;
     if (this.playerRoot) {
       this.scene.remove(this.playerRoot);
     }
 
-    const cloned = this.assets.cloneCharacter(activeModelKey, 1.74);
+    const cloned = this.assets.cloneCharacter(activeModelKey, 1.74, previewIdleOnly);
     if (outfit) {
       this.playerOutfitAccessory = applyOutfitStylingToCharacter(cloned.model, cloned.backBone, outfit);
     }
@@ -1333,7 +1484,7 @@ export class GameApp {
       await this.spawnPlayerAvatar(hid);
       this.audio.playPartySwap();
       this.persistProgress();
-      this.hud.openWardrobeModal(this.player, this.wardrobe);
+      this.hud.refreshWardrobeModal(this.player, this.wardrobe);
       this.hud.showToast(tr(`↺ Đã khôi phục trang phục gốc cho ${HERO_CLASSES[hid].heroName}`, `↺ Restored default look for ${HERO_CLASSES[hid].heroName}`));
       return;
     }
@@ -1352,7 +1503,7 @@ export class GameApp {
     this.audio.playBreakthrough();
     this.vfx.spawnShockwave(this.playerPos, 3.6, def.primaryHex, 0.52);
     this.persistProgress();
-    this.hud.openWardrobeModal(this.player, this.wardrobe, def.category);
+    this.hud.refreshWardrobeModal(this.player, this.wardrobe);
     this.hud.showToast(
       tr(`👗 Đã mặc [${def.nameVi}] cho ${HERO_CLASSES[hid].heroName}!`, `👗 Equipped [${def.nameEn}] on ${HERO_CLASSES[hid].heroName}!`)
     );
@@ -1363,7 +1514,7 @@ export class GameApp {
     this.audio.playBreakthrough();
     this.vfx.spawnShockwave(this.playerPos, 4.5, 0xf472b6, 0.6);
     this.persistProgress();
-    this.hud.openWardrobeModal(this.player, this.wardrobe);
+    this.hud.refreshWardrobeModal(this.player, this.wardrobe);
     this.hud.showToast(tr('🎁 Đã mở khóa toàn bộ 200 bộ Outfit miễn phí!', '🎁 Unlocked all 200 Outfits for free!'));
   }
 
@@ -1468,7 +1619,6 @@ export class GameApp {
     if (!this.activeSquad.includes(this.player.classId)) {
       await this.quickSwapParty(this.activeSquad[0]);
     }
-    void this.assets.ensureCharactersLoaded([HERO_CLASSES[heroId].modelKey]);
     this.audio.playPartySwap();
     this.persistProgress();
     this.hud.openSquadModal(this.activeSquad, this.partyRoster, this.player.classId);
@@ -1632,7 +1782,9 @@ export class GameApp {
       this.cameraRig.snapTo(this.playerPos);
     }
     await this.spawnPlayerAvatar(this.player.classId);
-    void this.assets.ensureCharactersLoaded(this.activeSquad.map((id) => HERO_CLASSES[id].modelKey));
+    this.sanctuaryPristine = false;
+    this.hudAccumTime = 1;
+    this.minimapAccumTime = 1;
 
     this.mode = 'playing';
     this.audio.unlockAndStartBgm();
@@ -1657,9 +1809,19 @@ export class GameApp {
     this.extraSkillCd = 0;
     this.skillForge = createInitialSkillForgeState();
     this.wardrobe = createInitialWardrobeState();
-    await this.loadOpenZone('sanctuary', difficulty);
+    if (!(this.sanctuaryPristine && this.world?.isOpenWorld && this.currentZoneId === 'sanctuary' && difficulty === 'tu_la')) {
+      await this.loadOpenZone('sanctuary', difficulty);
+    }
+    this.sanctuaryPristine = false;
+    this.hudAccumTime = 1;
+    this.minimapAccumTime = 1;
+    const startModelKey = HERO_CLASSES[classId].modelKey;
+    if (!this.assets.isCharacterLoaded(startModelKey)) {
+      this.hud.showPreviewLoading(classId);
+      await new Promise<void>((r) => requestAnimationFrame(() => r()));
+    }
     await this.spawnPlayerAvatar(classId);
-    void this.assets.ensureCharactersLoaded(this.activeSquad.map((id) => HERO_CLASSES[id].modelKey));
+    this.hud.hidePreviewLoading();
 
     this.mode = 'playing';
     this.audio.unlockAndStartBgm();
@@ -1667,8 +1829,8 @@ export class GameApp {
     this.hud.showInGameHud(classId, this.skillForge);
     this.hud.showToast(
       tr(
-        '🌍 24 Nhân Vật (21 Nữ · 3 Nam) · [O] Tủ Đồ 200 Outfit · [K] Ghép Skill · [U] Đội Hình!',
-        '🌍 24 Heroes (21F · 3M) · [O] 200 Outfits · [K] Skill Forge · [U] Squad!'
+        '🌍 36 Nhân Vật (33 Nữ · 3 Nam) · [O] Tủ Đồ 200 Outfit · [K] Ghép Skill · [U] Đội Hình!',
+        '🌍 36 Heroes (33F · 3M) · [O] 200 Outfits · [K] Skill Forge · [U] Squad!'
       )
     );
     this.persistProgress();
@@ -1939,6 +2101,8 @@ export class GameApp {
     this.dashCd = 1.15;
     this.dashTimer = 0.28;
     this.invulnTimer = 0.46;
+    this.dodgeWindowTimer = 0.36;
+    this.parryTimer = 0;
 
     const move = this.getInputDirection();
     if (move.lengthSq() > 0.01) {
@@ -1953,6 +2117,32 @@ export class GameApp {
     this.audio.playDash();
   }
 
+  /**
+   * Sekiro / Naraka Parry [F]:
+   * - Parries BLUE attacks & enemy projectiles -> 0 dmg, stuns attacker 1.85s, counter-slash, resets CD!
+   * - Trying to parry a RED Unblockable attack -> Guard Break (1.25x dmg); must Dodge [Shift / RMB]!
+   */
+  private tryParry(): void {
+    if (this.parryCd > 0 || this.parryTimer > 0 || this.player.hp <= 0) return;
+    if (this.qinggong.mode !== 'ground') return;
+
+    if (this.chargeActive) {
+      this.cancelChargeSkill(true);
+    }
+    this.playerAnimator?.cancelOneShot();
+    this.bufferedAction = null;
+    this.lungeVel.set(0, 0, 0);
+    this.dashTimer = 0;
+
+    this.drawWeaponToHand(2.6);
+    this.parryTimer = PARRY_WINDOW_SECONDS;
+    this.parryCd = PARRY_WHIFF_COOLDOWN;
+
+    this.playerAnimator?.playOnce('castRaise', 0.36, 1.85, 0.04);
+    this.audio.playParryRaise();
+    this.vfx.spawnParryBarrier(this.playerPos, this.playerYaw, PARRY_WINDOW_SECONDS);
+  }
+
   private queueOrBasicAttack(): void {
     // Aerial Plunge Slam (Không Trung Trảm) when clicking Attack high in the sky!
     if (this.world && this.qinggong.mode !== 'ground') {
@@ -1962,13 +2152,23 @@ export class GameApp {
         this.hengdao?.triggerSlashTrail(0.9);
         this.playerAnimator?.cancelOneShot();
         this.audio.playSlash();
-        this.vfx.spawnAirStepRing(this.playerPos, 0xfbbf24, 2.4);
-        this.hud.spawnFloatingNumber(
-          this.playerPos.clone().add(new THREE.Vector3(0, 2.1, 0)),
-          '⚔️ KHÔNG TRUNG TRẢM!',
-          '#fbbf24',
-          18
-        );
+        if (this.plungeLightningCd <= 0) {
+          this.vfx.spawnAirStepRing(this.playerPos, 0xfbbf24, 2.4);
+          this.hud.spawnFloatingNumber(
+            this.playerPos.clone().add(new THREE.Vector3(0, 2.1, 0)),
+            '⚔️ KHÔNG TRUNG TRẢM!',
+            '#fbbf24',
+            18
+          );
+        } else {
+          this.vfx.spawnAirStepRing(this.playerPos, 0x94a3b8, 1.5);
+          this.hud.spawnFloatingNumber(
+            this.playerPos.clone().add(new THREE.Vector3(0, 2.1, 0)),
+            `⬇️ Đáp Nhanh (Sét hồi ${this.plungeLightningCd.toFixed(1)}s)`,
+            '#94a3b8',
+            15
+          );
+        }
         return;
       }
     }
@@ -1977,6 +2177,64 @@ export class GameApp {
       return;
     }
     this.tryBasicAttack();
+  }
+
+  private queueOrVerticalAttack(): void {
+    if (this.world && this.qinggong.mode !== 'ground') {
+      this.queueOrBasicAttack();
+      return;
+    }
+    if (this.basicCd > 0 || this.verticalCd > 0 || this.dashTimer > 0) {
+      this.bufferedAction = { kind: 'vertical', ttl: 0.24 };
+      return;
+    }
+    this.tryVerticalAttack();
+  }
+
+  /** Naraka-style Right-Click Vertical Heavy Cleave (Chém Dọc / Phá Không Trảm!) */
+  private tryVerticalAttack(): void {
+    if (this.basicCd > 0 || this.verticalCd > 0 || this.player.hp <= 0) return;
+    const cls = HERO_CLASSES[this.player.classId];
+    const bladeCfg = BLADE_FORMS[this.player.bladeForm];
+    const hasteMult = this.player.hasteTimer > 0 ? 0.72 : 1.0;
+    this.basicCd = Math.max(0.36, cls.basicAttackCooldown * 1.18) * hasteMult;
+    this.verticalCd = 0.56 * hasteMult;
+    this.comboStep = 2;
+    this.comboResetTimer = 1.25;
+
+    const effectiveRange = cls.basicAttackRange + bladeCfg.rangeBonus + 0.85;
+    const nearest = this.findCombatTarget(effectiveRange + 4.0);
+    if (nearest) {
+      this.playerYaw = Math.atan2(nearest.position.x - this.playerPos.x, nearest.position.z - this.playerPos.z);
+    } else {
+      const fwd = this.cameraRig.getForwardFlat();
+      this.playerYaw = Math.atan2(fwd.x, fwd.z);
+    }
+
+    const attackDir = new THREE.Vector3(Math.sin(this.playerYaw), 0, Math.cos(this.playerYaw));
+    this.lungeVel.copy(attackDir).multiplyScalar(6.4);
+
+    this.drawWeaponToHand(2.8);
+    this.playerAnimator?.playOnce('attack3', 0.38, 1.55, 0.05);
+    this.hengdao?.triggerSlashTrail(0.58);
+    this.audio.playSlash();
+
+    const slashColor = this.player.bladeForm > 0 ? bladeCfg.colorHex : parseInt(cls.accentColor.slice(1), 16);
+    this.vfx.spawnVerticalSlashArc(this.playerPos, this.playerYaw, slashColor, effectiveRange);
+    this.applyConeMeleeDamage(effectiveRange, Math.PI * 0.44, 1.36, cls.element);
+    gainBladeSpirit(this.player, 6);
+
+    if (this.player.bladeForm > 0) {
+      this.vfx.spawnBladeWave({
+        origin: this.playerPos.clone().add(new THREE.Vector3(0, 1.25, 0)).addScaledVector(attackDir, 0.9),
+        direction: attackDir,
+        speed: this.player.bladeForm === 2 ? 18.5 : 15.5,
+        damage: Math.round(computePlayerAttack(this.player) * (this.player.bladeForm === 2 ? 1.22 : 1.0)),
+        element: this.player.bladeForm === 2 ? 'Hoa' : cls.element,
+        color: bladeCfg.colorHex,
+        scale: this.player.bladeForm === 2 ? 1.4 : 1.05,
+      });
+    }
   }
 
   private queueOrCastSkill(slot: 1 | 2 | 3): void {
@@ -3298,16 +3556,103 @@ export class GameApp {
     this.persistProgress();
   }
 
-  private damagePlayer(rawDamage: number, attackerElement: ElementType): void {
-    if (this.invulnTimer > 0 || this.player.hp <= 0) return;
+  private damagePlayer(
+    rawDamage: number,
+    attackerElement: ElementType,
+    signal: AttackSignalKind = 'red',
+    attacker?: EnemyEntity
+  ): void {
+    if (this.player.hp <= 0) return;
+
+    const outcome = resolveDefenseOutcome({
+      signal,
+      parryActive: this.parryTimer > 0,
+      dodgeActive: this.dodgeWindowTimer > 0,
+    });
+
+    if (outcome.kind === 'perfect_dodge') {
+      if (this.perfectDodgeCd <= 0) {
+        this.perfectDodgeCd = 0.45;
+        this.dashCd = Math.max(0, this.dashCd - 0.5);
+        this.hitStopTimer = Math.max(this.hitStopTimer, 0.055);
+        gainBladeSpirit(this.player, outcome.bladeSpiritGain);
+        this.player.mp = Math.min(this.player.maxMp, this.player.mp + outcome.mpGain);
+        grantPartyElementalEnergy(this.partyRoster, this.player.classId, outcome.burstEnergyGain, 0);
+        this.audio.playPerfectDodge();
+        this.vfx.spawnShockwave(this.playerPos, 3.2, 0x22d3ee, 0.35);
+        this.hud.spawnFloatingNumber(
+          this.playerPos.clone().add(new THREE.Vector3(0, 2.4, 0)),
+          signal === 'red' ? '✨ NÉ ĐÒN ĐỎ HOÀN MỸ!' : '✨ NÉ HOÀN MỸ!',
+          '#38bdf8',
+          19
+        );
+      }
+      return;
+    }
+
+    if (outcome.kind === 'parried') {
+      this.parryTimer = 0;
+      if (outcome.resetParryCd) this.parryCd = 0;
+      this.invulnTimer = Math.max(this.invulnTimer, 0.55);
+      this.hitStopTimer = Math.max(this.hitStopTimer, 0.09);
+      this.cameraRig.addShake(0.32);
+      sharedStyleUniforms.uImpactPulse.value = Math.max(sharedStyleUniforms.uImpactPulse.value, 0.78);
+      gainBladeSpirit(this.player, outcome.bladeSpiritGain);
+      this.player.mp = Math.min(this.player.maxMp, this.player.mp + outcome.mpGain);
+      grantPartyElementalEnergy(this.partyRoster, this.player.classId, outcome.burstEnergyGain, 0);
+      this.audio.playParryClash();
+      this.vfx.spawnParryClashBurst(this.playerPos);
+      this.hengdao?.triggerSlashTrail(0.65);
+      this.playerAnimator?.playOnce('attack2', 0.34, 1.8, 0.03);
+      this.hud.spawnFloatingNumber(
+        this.playerPos.clone().add(new THREE.Vector3(0, 2.55, 0)),
+        '🛡️ PHẢN ĐÒN HOÀN MỸ!',
+        '#38bdf8',
+        21
+      );
+
+      if (attacker && attacker.state !== 'dead') {
+        attacker.state = 'stunned';
+        attacker.stunTimer = Math.max(attacker.stunTimer, outcome.stunAttackerSec);
+        attacker.animator.playOnce('hit', 0.48, 1.0);
+        this.playerYaw = Math.atan2(attacker.position.x - this.playerPos.x, attacker.position.z - this.playerPos.z);
+        this.dealDamageToEnemy(attacker, 1.65, HERO_CLASSES[this.player.classId].element, 1.0);
+        this.hud.spawnFloatingNumber(
+          attacker.position.clone().add(new THREE.Vector3(0, attacker.archetype.targetHeight + 0.55, 0)),
+          '💫 CHOÁNG · PHẢN TRẢM!',
+          '#fbbf24',
+          17
+        );
+      }
+      return;
+    }
+
+    if (outcome.kind === 'guard_broken') {
+      this.parryTimer = 0;
+      this.parryCd = PARRY_GUARD_BREAK_COOLDOWN;
+      this.invulnTimer = 0;
+      this.audio.playGuardBreak();
+      this.vfx.spawnGuardBreakShatter(this.playerPos);
+      this.cameraRig.addShake(0.38);
+      this.hud.spawnFloatingNumber(
+        this.playerPos.clone().add(new THREE.Vector3(0, 2.55, 0)),
+        '💥 PHÁ THỦ! ĐÒN ĐỎ PHẢI NÉ!',
+        '#ef4444',
+        20
+      );
+    } else if (this.invulnTimer > 0) {
+      return;
+    }
+
     const cls = HERO_CLASSES[this.player.classId];
+    const scaledRaw = Math.round(rawDamage * outcome.damageMultiplier);
     const res = calculateDamage({
-      rawAttack: rawDamage,
+      rawAttack: scaledRaw,
       targetDefense: computePlayerDefense(this.player),
       attackerElement,
       defenderElement: cls.element,
       critChance: 0.1,
-      shieldActive: this.player.shieldTimer > 0,
+      shieldActive: this.player.shieldTimer > 0 && outcome.kind !== 'guard_broken',
     });
 
     this.player.hp = Math.max(0, this.player.hp - res.amount);
@@ -3443,7 +3788,11 @@ export class GameApp {
     let alive = 0;
     for (const id of guardIds) {
       const e = this.enemies.enemies.find((en) => en.id === id);
-      if (e && e.state !== 'dead') alive += 1;
+      if (e) {
+        if (e.state !== 'dead') alive += 1;
+      } else if (this.enemies.pendingSpawns.some((sp) => sp.id === id)) {
+        alive += 1;
+      }
     }
     return alive;
   }
@@ -3642,9 +3991,32 @@ export class GameApp {
       } else {
         const dist = Math.hypot(this.playerPos.x - p.position.x, this.playerPos.z - p.position.z);
         if (dist <= p.radius + 0.55) {
-          this.damagePlayer(p.damage, p.element);
-          this.vfx.spawnBurst(p.position, p.color, 8);
-          this.vfx.removeProjectile(i);
+          if (this.parryTimer > 0) {
+            // Deflect enemy projectile right back at the enemy for 2.2x damage!
+            p.fromPlayer = true;
+            p.velocity.negate().multiplyScalar(1.65);
+            p.damage = Math.round(Math.max(p.damage * 2.2, computePlayerAttack(this.player) * 1.4));
+            p.color = 0x38bdf8;
+            p.life = Math.max(p.life, 2.0);
+            this.parryTimer = 0;
+            this.parryCd = 0;
+            this.invulnTimer = Math.max(this.invulnTimer, 0.35);
+            this.hitStopTimer = Math.max(this.hitStopTimer, 0.06);
+            gainBladeSpirit(this.player, 18);
+            this.player.mp = Math.min(this.player.maxMp, this.player.mp + 15);
+            this.audio.playParryClash();
+            this.vfx.spawnParryClashBurst(this.playerPos);
+            this.hud.spawnFloatingNumber(
+              this.playerPos.clone().add(new THREE.Vector3(0, 2.45, 0)),
+              '🛡️ PHẢN TIỄN!',
+              '#38bdf8',
+              20
+            );
+          } else {
+            this.damagePlayer(p.damage, p.element, 'blue');
+            this.vfx.spawnBurst(p.position, p.color, 8);
+            this.vfx.removeProjectile(i);
+          }
         }
       }
     }
@@ -3832,15 +4204,43 @@ export class GameApp {
       this.world.nextMapPortal.innerCore.scale.setScalar(pulse);
     }
 
-    for (const t of this.world.torches) {
-      const dist = t.position.distanceTo(this.playerPos);
-      if (dist < 28) {
-        t.light.visible = true;
+    // Keep exactly 2 pooled PointLights attached to the 2 nearest lanterns within 28m (never toggling .visible!)
+    let best1Idx = -1;
+    let best2Idx = -1;
+    let best1DistSq = 28 * 28;
+    let best2DistSq = 28 * 28;
+    const torches = this.world.torches;
+    for (let i = 0; i < torches.length; i++) {
+      const t = torches[i];
+      const dx = t.position.x - this.playerPos.x;
+      const dz = t.position.z - this.playerPos.z;
+      const dSq = dx * dx + dz * dz;
+      if (dSq < best1DistSq) {
+        best2DistSq = best1DistSq;
+        best2Idx = best1Idx;
+        best1DistSq = dSq;
+        best1Idx = i;
+      } else if (dSq < best2DistSq) {
+        best2DistSq = dSq;
+        best2Idx = i;
+      }
+      if (dSq < 32 * 32) {
         const flicker = Math.sin(this.elapsed * 9 + t.phase) * 0.14 + Math.cos(this.elapsed * 15 + t.phase) * 0.08;
-        t.light.intensity = t.baseIntensity * (1 + flicker);
         t.flame.scale.setScalar(0.95 + flicker);
+      }
+    }
+    const winners = [best1Idx, best2Idx];
+    for (let p = 0; p < 2; p++) {
+      const pl = this.pooledTorchLights[p];
+      const idx = winners[p];
+      if (idx >= 0) {
+        const t = torches[idx];
+        const flicker = Math.sin(this.elapsed * 9 + t.phase) * 0.14 + Math.cos(this.elapsed * 15 + t.phase) * 0.08;
+        pl.position.copy(t.position);
+        if (t.color !== undefined) pl.color.setHex(t.color);
+        pl.intensity = t.baseIntensity * (1 + flicker);
       } else {
-        t.light.visible = false;
+        pl.intensity = 0;
       }
     }
   }
@@ -3905,7 +4305,13 @@ export class GameApp {
       }
 
       this.basicCd = Math.max(0, this.basicCd - simDt);
+      this.verticalCd = Math.max(0, this.verticalCd - simDt);
+      this.plungeLightningCd = Math.max(0, this.plungeLightningCd - simDt);
       this.dashCd = Math.max(0, this.dashCd - simDt);
+      this.dodgeWindowTimer = Math.max(0, this.dodgeWindowTimer - dt);
+      this.perfectDodgeCd = Math.max(0, this.perfectDodgeCd - dt);
+      this.parryTimer = Math.max(0, this.parryTimer - dt);
+      this.parryCd = Math.max(0, this.parryCd - simDt);
       this.partySwapCd = Math.max(0, this.partySwapCd - dt);
       this.chargeCd = Math.max(0, this.chargeCd - simDt);
       this.invulnTimer = Math.max(0, this.invulnTimer - simDt);
@@ -3945,6 +4351,9 @@ export class GameApp {
           if (act === 'basic' && this.basicCd <= 0) {
             this.bufferedAction = null;
             this.tryBasicAttack();
+          } else if (act === 'vertical' && this.basicCd <= 0 && this.verticalCd <= 0) {
+            this.bufferedAction = null;
+            this.tryVerticalAttack();
           } else if (act === 's1' || act === 's2' || act === 's3') {
             this.bufferedAction = null;
             this.castSkill(Number(act[1]) as 1 | 2 | 3);
@@ -4075,20 +4484,34 @@ export class GameApp {
           this.world.getGroundHeight(this.playerPos.x, this.playerPos.z);
         this.playerPos.y = Math.max(finalGroundY, qRes.nextY);
 
-        // Handle Landing & Aerial Plunge Slam AoE Impact!
+        // Handle Landing & Aerial Plunge Slam AoE Impact (with 6s Lightning/Damage Cooldown!)
         if (qRes.landed) {
           if (qRes.plungeImpactMultiplier > 0) {
-            const bladeCfg = BLADE_FORMS[this.player.bladeForm];
-            const plungeCol = this.player.bladeForm > 0 ? bladeCfg.colorHex : 0xa855f7;
-            this.audio.playLightning(true);
-            this.cameraRig.addShake(0.42);
-            this.vfx.spawnLightningBolt(this.playerPos, plungeCol, 1.4, true);
-            this.vfx.spawnThunderDomain(this.playerPos, 6.2, 1.25, plungeCol);
-            this.vfx.spawnShockwave(this.playerPos, 6.2, plungeCol, 0.65);
-            this.vfx.spawnBurst(this.playerPos.clone().add(new THREE.Vector3(0, 0.6, 0)), plungeCol, 24);
-            this.playerAnimator?.playOnce('attack3', 0.34, 1.5, 0.05);
-            this.applyRadiusDamage(this.playerPos, 5.6, qRes.plungeImpactMultiplier, 'Loi');
-            gainBladeSpirit(this.player, 24);
+            const plungeRes = resolvePlungeImpact(qRes.plungeImpactMultiplier, this.plungeLightningCd);
+            if (plungeRes.spawnsLightning && plungeRes.dealsDamage) {
+              this.plungeLightningCd = plungeRes.nextCooldown;
+              const bladeCfg = BLADE_FORMS[this.player.bladeForm];
+              const plungeCol = this.player.bladeForm > 0 ? bladeCfg.colorHex : 0xa855f7;
+              this.audio.playLightning(true);
+              this.cameraRig.addShake(0.42);
+              this.vfx.spawnLightningBolt(this.playerPos, plungeCol, 1.4, true);
+              this.vfx.spawnThunderDomain(this.playerPos, 6.2, 1.25, plungeCol);
+              this.vfx.spawnShockwave(this.playerPos, 6.2, plungeCol, 0.65);
+              this.vfx.spawnBurst(this.playerPos.clone().add(new THREE.Vector3(0, 0.6, 0)), plungeCol, 24);
+              this.playerAnimator?.playOnce('attack3', 0.34, 1.5, 0.05);
+              this.applyRadiusDamage(this.playerPos, 5.6, qRes.plungeImpactMultiplier, 'Loi');
+              gainBladeSpirit(this.player, 24);
+            } else {
+              // On cooldown: clean drop landing only — ZERO lightning VFX and ZERO AoE damage!
+              this.vfx.spawnAirStepRing(this.playerPos, 0xcbd5e1, 1.45);
+              this.playerAnimator?.playOnce('attack3', 0.26, 1.6, 0.05);
+              this.hud.spawnFloatingNumber(
+                this.playerPos.clone().add(new THREE.Vector3(0, 2.2, 0)),
+                `⏳ Không Trung Trảm hồi chiêu (${this.plungeLightningCd.toFixed(1)}s)`,
+                '#94a3b8',
+                15
+              );
+            }
           } else {
             this.vfx.spawnAirStepRing(this.playerPos, 0xcbd5e1, 1.35);
           }
@@ -4229,8 +4652,9 @@ export class GameApp {
         bossGateLocked,
         this.player.difficulty,
         {
-          onMeleeHitPlayer: (enemy, dmg) => this.damagePlayer(dmg, enemy.archetype.element),
-          onSkillHitPlayer: (dmg, elem) => this.damagePlayer(dmg, elem),
+          onMeleeHitPlayer: (enemy, dmg, signal) => this.damagePlayer(dmg, enemy.archetype.element, signal, enemy),
+          onSkillHitPlayer: (dmg, elem, signal, attacker) => this.damagePlayer(dmg, elem, signal, attacker),
+          onAttackSignal: (signal) => this.audio.playAttackWarning(signal),
           onBossSummonMinions: (origin) => {
             const count = this.player.difficulty === 'dia_nguc' ? 3 : 2;
             const bossSpawn = bp.enemySpawns.find((s) => s.kind === 'boss');
@@ -4309,56 +4733,68 @@ export class GameApp {
       }
       this.cameraRig.update(this.playerPos, dt, this.playerVel, this.world.colliders);
 
-      const interact = this.hud.isModalOpen() ? null : this.findNearestInteractable();
-      const chargeEval = evaluateChargeTier(this.chargeElapsed);
-      this.hud.updateHud(
-        this.player,
-        this.quest,
-        bp,
-        {
-          s1: this.skillCds[0],
-          s2: this.skillCds[1],
-          s3: this.skillCds[2],
-          ult: this.ultCd,
-          charge: this.chargeCd,
-          extra: this.extraSkillCd,
-          dash: this.dashCd,
-        },
-        interact?.label ?? null,
-        boss,
-        playerInBossZone,
-        this.world.isOpenWorld ? this.currentRegionName : undefined,
-        this.timeOfDay,
-        {
-          stamina: this.qinggong.stamina,
-          maxStamina: this.qinggong.maxStamina,
-          mode: this.qinggong.mode,
-          altitude: Math.max(0, this.playerPos.y - this.world.getGroundHeight(this.playerPos.x, this.playerPos.z)),
-        },
-        {
-          active: this.chargeActive,
-          progress: chargeEval.progress,
-          tier: chargeEval.tier,
-          inPerfectWindow: chargeEval.inPerfectWindow,
-        },
-        this.partyRoster,
-        this.activeSquad
-      );
+      // Throttle DOM HUD updates (~15 Hz) and 2D Minimap redraws (~12 Hz) to avoid 60 FPS layout/paint overhead!
+      this.hudAccumTime += dt;
+      if (this.hudAccumTime >= 0.066 || this.chargeActive) {
+        this.hudAccumTime = 0;
+        const interact = this.hud.isModalOpen() ? null : this.findNearestInteractable();
+        const chargeEval = evaluateChargeTier(this.chargeElapsed);
+        this.hud.updateHud(
+          this.player,
+          this.quest,
+          bp,
+          {
+            s1: this.skillCds[0],
+            s2: this.skillCds[1],
+            s3: this.skillCds[2],
+            ult: this.ultCd,
+            charge: this.chargeCd,
+            extra: this.extraSkillCd,
+            parry: this.parryCd,
+            parryActive: this.parryTimer > 0,
+            dash: this.dashCd,
+          },
+          interact?.label ?? null,
+          boss,
+          playerInBossZone,
+          this.world.isOpenWorld ? this.currentRegionName : undefined,
+          this.timeOfDay,
+          {
+            stamina: this.qinggong.stamina,
+            maxStamina: this.qinggong.maxStamina,
+            mode: this.qinggong.mode,
+            altitude: Math.max(0, this.playerPos.y - this.world.getGroundHeight(this.playerPos.x, this.playerPos.z)),
+          },
+          {
+            active: this.chargeActive,
+            progress: chargeEval.progress,
+            tier: chargeEval.tier,
+            inPerfectWindow: chargeEval.inPerfectWindow,
+          },
+          this.partyRoster,
+          this.activeSquad
+        );
+      }
       this.hud.updateWorldOverlays(dt, this.camera, this.enemies.enemies, this.lockedEnemy);
-      this.hud.renderMinimap(
-        bp,
-        this.world.minimapRooms,
-        this.playerPos,
-        this.playerYaw,
-        this.world.elder.position,
-        this.world.chests,
-        this.enemies.enemies,
-        this.world.nextMapPortal.active,
-        this.world.shrines,
-        this.world.altars,
-        this.world.waypoints,
-        this.world.zonePortals
-      );
+      this.minimapAccumTime += dt;
+      if (this.minimapAccumTime >= 0.083) {
+        this.minimapAccumTime = 0;
+        this.hud.renderMinimap(
+          bp,
+          this.world.minimapRooms,
+          this.playerPos,
+          this.playerYaw,
+          this.world.elder.position,
+          this.world.chests,
+          this.enemies.enemies,
+          this.world.nextMapPortal.active,
+          this.world.shrines,
+          this.world.altars,
+          this.world.waypoints,
+          this.world.zonePortals,
+          this.enemies.pendingSpawns
+        );
+      }
 
       this.audio.updateBgm(dt, playerInBossZone, this.world.isOpenWorld);
       this.renderScene();

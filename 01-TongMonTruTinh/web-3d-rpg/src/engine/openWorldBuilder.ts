@@ -12,7 +12,7 @@ import {
 } from '../core/openWorldGenerator';
 import { AssetLibrary, getZoneTerrainPbrKey, NatureModelKey, SceneryModelKey } from './assetLoader';
 import { CharacterAnimator } from './animator';
-import { buildInstancedFlora, FloraPlacement } from './instancedFlora';
+import { createProgressiveChunkedFlora, FloraPlacement } from './instancedFlora';
 import { createInstancedGrassField } from './instancedGrass';
 import { createSkyAtmosphere } from './skyAtmosphere';
 import { applySlopeTerrainShader, sharedStyleUniforms } from './stylizedShaders';
@@ -180,24 +180,21 @@ export function buildOpenZone(
     worldGroup.add(flame);
 
     if (withLight) {
-      const light = new THREE.PointLight(0xffa94d, 3.2, 18, 1.6);
-      light.position.copy(flame.position);
-      worldGroup.add(light);
       torches.push({
-        light,
         flame,
-        position: new THREE.Vector3(x, ly, z),
+        position: flame.position.clone(),
         baseIntensity: 3.2,
         phase: rng() * Math.PI * 2,
+        color: 0xffa94d,
       });
     }
   };
 
   // =========================================================================
-  // 1. MASSIVE 1,600m x 1,600m PBR HEIGHTFIELD TERRAIN (210x210 single draw-call)
+  // 1. MASSIVE 2,000m x 2,000m PBR HEIGHTFIELD TERRAIN (184x184 single draw-call)
   // =========================================================================
-  const terrainSize = OPEN_ZONE_HALF_SIZE * 2; // 1,600m
-  const segs = 210;
+  const terrainSize = OPEN_ZONE_HALF_SIZE * 2; // 2,000m
+  const segs = 184;
   const terrainGeo = new THREE.PlaneGeometry(terrainSize, terrainSize, segs, segs);
   terrainGeo.rotateX(-Math.PI / 2);
 
@@ -205,10 +202,10 @@ export function buildOpenZone(
   const pbrSet = assets.getTerrainPbrSet(pbrKey);
   const hasPbr = Boolean(pbrSet);
 
-  // Tile PBR textures densely enough for crisp grass/snow/rock micro-detail across 1,600m!
+  // Tile PBR textures densely enough for crisp grass/snow/rock micro-detail across 2,000m!
   if (pbrSet) {
     for (const tex of [pbrSet.map, pbrSet.normalMap, pbrSet.roughnessMap]) {
-      tex.repeat.set(96, 96);
+      tex.repeat.set(160, 160);
     }
   }
 
@@ -1119,8 +1116,8 @@ export function buildOpenZone(
   const flora = getRegionFlora(zoneId);
   const floraPlacements: FloraPlacement[] = [];
 
-  // Biome-Clustered Natural Flora (1,500 placements across 1,040m -> 2.4x denser groves & flower meadows!)
-  for (let i = 0; i < 1500; i++) {
+  // Biome-Clustered Natural Flora (2,400 placements across 2,000m -> streamed progressively in 4x4 chunks!)
+  for (let i = 0; i < 2400; i++) {
     const angle = rng() * Math.PI * 2;
     const rad = 32 + Math.sqrt(rng()) * (OPEN_ZONE_PLAYABLE_RADIUS - 36);
     const fx = Math.cos(angle) * rad;
@@ -1223,31 +1220,35 @@ export function buildOpenZone(
     }
   }
 
-  // 34 Monumental 3D Horizon Mountain Ranges instanced into just 2 draw calls!
-  for (let i = 0; i < 34; i++) {
-    const a = (i / 34) * Math.PI * 2 + rng() * 0.1;
-    const dist = OPEN_ZONE_HALF_SIZE + 28 + rng() * 95;
+  // 44 Monumental 3D Horizon Mountain Ranges instanced around the 2km perimeter!
+  for (let i = 0; i < 44; i++) {
+    const a = (i / 44) * Math.PI * 2 + rng() * 0.08;
+    const dist = OPEN_ZONE_HALF_SIZE + 35 + rng() * 140;
     const mKey = i % 2 === 0 ? 'Mountain01' : 'Mountain02';
     floraPlacements.push({
       key: `scenery:${mKey}`,
       x: Math.cos(a) * dist,
-      y: -12,
+      y: -16,
       z: Math.sin(a) * dist,
       rotY: rng() * Math.PI * 2,
-      scale: 115 + rng() * 95,
+      scale: 165 + rng() * 135,
       castShadow: false,
     });
   }
 
-  const instancedFlora = buildInstancedFlora(floraPlacements, (rawKey) => {
-    if (rawKey.startsWith('scenery:')) {
-      const sk = rawKey.slice('scenery:'.length) as SceneryModelKey;
-      const casts = sk === 'Sakura' || sk.startsWith('ArtTree') || sk === 'AbmTree01' || sk === 'AeroTree01' || sk === 'HoloTree01';
-      return assets.cloneScenery(sk, 1.0, casts);
-    }
-    const nk = rawKey.slice('nature:'.length) as NatureModelKey;
-    return assets.cloneNature(nk, false);
-  });
+  const instancedFlora = createProgressiveChunkedFlora(
+    floraPlacements,
+    (rawKey) => {
+      if (rawKey.startsWith('scenery:')) {
+        const sk = rawKey.slice('scenery:'.length) as SceneryModelKey;
+        const casts = sk === 'Sakura' || sk.startsWith('ArtTree') || sk === 'AbmTree01' || sk === 'AeroTree01' || sk === 'HoloTree01';
+        return assets.cloneScenery(sk, 1.0, casts);
+      }
+      const nk = rawKey.slice('nature:'.length) as NatureModelKey;
+      return assets.cloneNature(nk, false);
+    },
+    500
+  );
   worldGroup.add(instancedFlora.group);
   disposables.push(instancedFlora);
 
@@ -1364,6 +1365,7 @@ export function buildOpenZone(
     if (playerPos) {
       sharedStyleUniforms.uPlayerPos.value.copy(playerPos);
       grassField.update(playerPos);
+      instancedFlora.update(playerPos);
       skyAtmosphere.update(elapsed, playerPos, sunOffset, lastTimeOfDay);
     }
   };

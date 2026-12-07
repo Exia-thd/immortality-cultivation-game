@@ -4,9 +4,9 @@ import {
   computePlayerAttack,
   computePlayerDefense,
 } from '../core/combatMath';
-import { DungeonBlueprint, findNextMapByEnvironment, MAX_MAP_ID } from '../core/dungeonGenerator';
+import { DungeonBlueprint, EnemySpawnBlueprint, findNextMapByEnvironment, MAX_MAP_ID } from '../core/dungeonGenerator';
 import { ALL_HERO_IDS, ELEMENT_BADGES } from '../core/genshinMechanics';
-import { OPEN_WORLD_REGIONS, OpenWorldRegionId } from '../core/openWorldGenerator';
+import { OPEN_WORLD_REGIONS, OPEN_ZONE_PLAYABLE_RADIUS, OpenWorldRegionId } from '../core/openWorldGenerator';
 import { QinggongMode } from '../core/qinggongPhysics';
 import { getQuestObjective } from '../core/questSystem';
 import {
@@ -74,6 +74,7 @@ export interface HudCallbacks {
   onReleaseChargeSkill: () => void;
   onSwapPartyMember: (id: HeroClassId) => void;
   onTransformBlade: () => void;
+  onTriggerParry: () => void;
   onTriggerPill: () => void;
   onToggleMute: () => boolean;
   onToggleBgm: () => boolean;
@@ -143,13 +144,24 @@ export class HudManager {
   private chargeGaugeEl!: HTMLDivElement;
   private qinggongRowEl!: HTMLDivElement;
   private menuDrawerEl!: HTMLDivElement;
+  private previewLoadingEl!: HTMLDivElement;
   private lastPartyKey = '';
+  private wardrobeCategory: OutfitCategory = 'sexy_beach';
+  private wardrobeSubFilter: 'all' | OutfitSubGroup = 'all';
+  private wardrobeSearch = '';
+  private wardrobeScrollTop = 0;
+  private wardrobeRenderGridFn: ((player: PlayerState, wardrobe: OutfitWardrobeState) => void) | null = null;
   private hudMinimalHidden = false;
   private readonly activeToasts: Array<{ key: string; el: HTMLDivElement; timer: number }> = [];
   private minimapCtx!: CanvasRenderingContext2D;
 
   private readonly floatingTexts: FloatingText[] = [];
-  private readonly enemyBarMap = new Map<string, HTMLDivElement>();
+  private readonly enemyBarMap = new Map<
+    string,
+    { el: HTMLDivElement; fillEl: HTMLElement; badgeEl: HTMLElement | null; lastWidth: string; lastBadge: string; visible: boolean }
+  >();
+  private readonly projVec = new THREE.Vector3();
+  private readonly activeEnemyIds = new Set<string>();
   private selectedClass: HeroClassId = 'KiemTu';
   private selectedDifficulty: DifficultyId = 'tu_la';
 
@@ -169,8 +181,8 @@ export class HudManager {
       <div id="title-screen" class="title-screen interactive hidden">
         <div class="title-header" style="display:flex;justify-content:space-between;align-items:flex-start;gap:14px">
           <div>
-            <h1 id="title-h1">ĐẠI LỤC THANH VÂN 3D — 6 ĐẠI VÙNG &amp; 24 NHÂN VẬT (21 NỮ · 3 NAM)</h1>
-            <p id="title-sub">21 Nữ Hiệp (Phượng Kim Hoàng · Tử Vi Nhi · Bạch Ngưng Băng · Bikini · Hở Eo) · Tủ Đồ 200 Outfit [O] · Ghép Skill [K] · 9,999 Bí Cảnh</p>
+            <h1 id="title-h1">ĐẠI LỤC THANH VÂN 3D — 6 ĐẠI VÙNG &amp; 36 NHÂN VẬT (33 NỮ · 3 NAM)</h1>
+            <p id="title-sub">33 Nữ Hiệp (Shirayume · Mielsie · Vampire · Hoodie · Jett · Nữ Võ Sĩ · Tiên Hiệp) · Tủ Đồ 200 Outfit [O] · Ghép Skill [K]</p>
           </div>
           <div id="title-lang-switch" class="lang-pill-group">
             <button id="btn-lang-vi" class="lang-pill active">🇻🇳 Tiếng Việt</button>
@@ -183,10 +195,10 @@ export class HudManager {
             <h3>Điều Khiển Naraka × Where Winds Meet</h3>
             <div><span class="kbd">WASD</span> / <span class="kbd">Nhấp</span> <strong>Tự Khóa Camera 360°</strong> · Giữ <span class="kbd">Alt</span> hiện chuột · Chế độ 2 màn hình trong <span class="kbd">☰</span></div>
             <div><span class="kbd">Space</span> <strong>Nhảy 3 Tầng → Bay Khinh Công!</strong> · <span class="kbd">G</span> <strong>Ngự Phong Bay 360°</strong></div>
-            <div><span class="kbd">Shift</span> / <span class="kbd">Chuột Phải</span> <strong>Lộn né</strong> · <span class="kbd">Chuột Trái</span> / <span class="kbd">J</span> Chém Hoành Đao</div>
-            <div><span class="kbd">1</span> <span class="kbd">2</span> <span class="kbd">3</span> Skill · <span class="kbd">4</span> <strong>Đại Chiêu 24 Nhân Vật</strong> · <span class="kbd">X</span> <strong>Bí Kíp / Ghép Chiêu!</strong></div>
+            <div><span class="kbd">LMB</span> Chém Ngang · <span class="kbd">RMB</span> <strong>Chém Dọc</strong> · <span class="kbd">F</span> <strong>Đỡ Đòn Xanh</strong> · <span class="kbd">Shift</span> <strong>Né Đòn Đỏ</strong></div>
+            <div><span class="kbd">1</span> <span class="kbd">2</span> <span class="kbd">3</span> Skill · <span class="kbd">4</span> <strong>Đại Chiêu 36 Nhân Vật</strong> · <span class="kbd">X</span> <strong>Bí Kíp / Ghép Chiêu!</strong></div>
             <div><span class="kbd">O</span> <strong>Tủ Đồ 200 Outfit (100 Sexy · 100 Tiên Hiệp)</strong> · <span class="kbd">K</span> <strong>Nâng &amp; Ghép Skill</strong></div>
-            <div><span class="kbd">F1</span>–<span class="kbd">F4</span> / <span class="kbd">Z</span> <strong>Đổi Đội</strong> · <span class="kbd">U</span> <strong>24 Nhân Vật &amp; .VRM</strong> · <span class="kbd">P</span> <strong>Lưu</strong> · <span class="kbd">H</span> <strong>Ẩn HUD</strong></div>
+            <div><span class="kbd">F1</span>–<span class="kbd">F4</span> / <span class="kbd">Z</span> <strong>Đổi Đội</strong> · <span class="kbd">U</span> <strong>36 Nhân Vật &amp; .VRM</strong> · <span class="kbd">P</span> <strong>Lưu</strong> · <span class="kbd">H</span> <strong>Ẩn HUD</strong></div>
             <div><span class="kbd">Q</span> Đan Dược · <span class="kbd">R</span> Hóa Hình Đao · <span class="kbd">T</span> Bầu Trời · <span class="kbd">N</span> Bản Đồ 6 Vùng</div>
             <h3 id="title-diff-heading" style="margin-top:12px">Chọn Độ Khó Khởi Đầu</h3>
             <div id="title-diff-row" class="diff-pill-row"></div>
@@ -196,6 +208,17 @@ export class HudManager {
           <button id="btn-start" class="btn-primary">🌍 Khám Phá 6 Đại Vùng Thanh Vân</button>
           <button id="btn-continue" class="btn-secondary hidden">Tiếp Tục Hành Trình Đã Lưu</button>
           <button id="btn-title-saves" class="btn-secondary">💾 Quản Lý 3 Ô Lưu</button>
+        </div>
+        <div id="preview-loading-card" class="preview-loading-card hidden">
+          <div class="preview-rune-wrap">
+            <div class="preview-rune-ring"></div>
+            <div class="preview-rune-ring-inner"></div>
+            <div id="preview-load-icon" class="preview-load-icon">⚔️</div>
+          </div>
+          <div id="preview-load-name" class="preview-load-name">Phượng Kim Hoàng</div>
+          <div id="preview-load-sub" class="preview-load-sub">Hỏa · Tiên Hiệp</div>
+          <div class="preview-load-bar-track"><div class="preview-load-bar-fill"></div></div>
+          <div id="preview-load-status" class="preview-load-status">✨ Đang triệu hồi ngoại hình 3D...</div>
         </div>
       </div>
 
@@ -263,7 +286,7 @@ export class HudManager {
           <div class="hud-minimal-controls">
             <div class="hud-quick-icons">
               <button id="btn-map-compass" class="icon-btn" title="Bản Đồ 6 Vùng & 9,999 Bí Cảnh (Phím N)">🗺️</button>
-              <button id="btn-squad" class="icon-btn" title="Đội Hình 24 Nhân Vật & Nạp .VRM (Phím U)">👥</button>
+              <button id="btn-squad" class="icon-btn" title="Đội Hình 36 Nhân Vật & Nạp .VRM (Phím U)">👥</button>
               <button id="btn-wardrobe" class="icon-btn icon-btn-pink" title="Tủ Đồ 200 Outfit Sexy & Tiên Hiệp (Phím O)">👗</button>
               <button id="btn-skill-forge" class="icon-btn icon-btn-accent" title="Nâng Cấp Skill · 8 Bí Kíp · Lò Ghép Chiêu (Phím K)">✨</button>
               <button id="btn-menu-drawer" class="icon-btn" title="Mở Menu Cài Đặt & Lưu Game">☰</button>
@@ -287,7 +310,7 @@ export class HudManager {
         <div id="crosshair-dot" class="crosshair-dot hidden"></div>
         <div id="lock-reticle" class="lock-reticle hidden"></div>
         <div id="flight-badge" class="flight-badge hidden">☁️ NGỰ PHONG KHINH CÔNG</div>
-        <div id="pointer-hint" class="pointer-hint">🖱️ Nhấn <strong>WASD</strong> / Nhấp để khóa Camera · <strong>[O]</strong> 200 Outfit · <strong>[K]</strong> Ghép Skill · <strong>[U]</strong> 24 Nhân Vật</div>
+        <div id="pointer-hint" class="pointer-hint">🖱️ Nhấn <strong>WASD</strong> / Nhấp để khóa Camera · <strong>[O]</strong> 200 Outfit · <strong>[K]</strong> Ghép Skill · <strong>[U]</strong> 36 Nhân Vật</div>
         <div id="interact-prompt" class="interact-prompt hidden">[E] Tương tác</div>
 
         <div id="party-rail" class="party-rail interactive"></div>
@@ -304,6 +327,8 @@ export class HudManager {
         <div class="zone-trans-sub">ĐANG TRUYỀN TỐNG QUA SƠN MÔN...</div>
         <div id="zone-trans-title" class="zone-trans-title">Thúy Trúc Tiên Lâm</div>
         <div id="zone-trans-desc" class="zone-trans-desc"></div>
+        <div class="zone-trans-bar-track"><div id="zone-trans-bar-fill" class="zone-trans-bar-fill"></div></div>
+        <div id="zone-trans-status" class="zone-trans-status">Đang tải...</div>
       </div>
 
       <div id="toast-stack" class="toast-stack"></div>
@@ -328,6 +353,7 @@ export class HudManager {
     this.chargeGaugeEl = this.root.querySelector('#charge-gauge-wrap')!;
     this.qinggongRowEl = this.root.querySelector('#qinggong-row')!;
     this.menuDrawerEl = this.root.querySelector('#hud-menu-drawer')!;
+    this.previewLoadingEl = this.root.querySelector('#preview-loading-card')!;
     const miniCanvas = this.root.querySelector('#minimap-canvas') as HTMLCanvasElement;
     this.minimapCtx = miniCanvas.getContext('2d')!;
 
@@ -430,17 +456,21 @@ export class HudManager {
   private renderClassCards(): void {
     const list = this.root.querySelector('#class-list')!;
     list.innerHTML = '';
-    (Object.keys(HERO_CLASSES) as HeroClassId[]).forEach((id) => {
+    ALL_HERO_IDS.forEach((id) => {
       const cls = HERO_CLASSES[id];
       const genderBadge =
         cls.gender === 'female'
           ? `<span class="gender-pill female">♀ Nữ</span>`
           : `<span class="gender-pill male">♂ Nam</span>`;
+      const newBadge = cls.modelKey.startsWith('Sf')
+        ? `<span class="gender-pill" style="background:linear-gradient(135deg,#f59e0b,#ec4899);color:#fff;font-weight:700">✨ MỚI</span>`
+        : '';
       const card = document.createElement('div');
       card.className = `class-card ${id === this.selectedClass ? 'selected' : ''}`;
+      card.dataset.heroId = id;
       card.innerHTML = `
         <div class="class-card-top">
-          <span>${cls.heroName} ${genderBadge}</span>
+          <span>${cls.heroName} ${genderBadge} ${newBadge}</span>
           <span class="class-badge">${cls.styleTag} · ${cls.element}</span>
         </div>
         <div class="class-desc">${cls.roleSummary}</div>
@@ -450,8 +480,11 @@ export class HudManager {
         </div>
       `;
       card.addEventListener('click', () => {
+        if (this.selectedClass === id) return;
         this.selectedClass = id;
-        this.renderClassCards();
+        list.querySelectorAll('.class-card').forEach((el) => {
+          el.classList.toggle('selected', (el as HTMLElement).dataset.heroId === id);
+        });
         this.cb.onSelectPreviewClass(id);
       });
       list.appendChild(card);
@@ -497,14 +530,14 @@ export class HudManager {
     const h1 = this.root.querySelector('#title-h1');
     if (h1) {
       h1.textContent = isEn
-        ? 'AZURE CLOUD CONTINENT 3D — 6 REALMS & 24 HEROES (21F · 3M)'
-        : 'ĐẠI LỤC THANH VÂN 3D — 6 ĐẠI VÙNG & 24 NHÂN VẬT (21 NỮ · 3 NAM)';
+        ? 'AZURE CLOUD CONTINENT 3D — 6 REALMS & 36 HEROES (33F · 3M)'
+        : 'ĐẠI LỤC THANH VÂN 3D — 6 ĐẠI VÙNG & 36 NHÂN VẬT (33 NỮ · 3 NAM)';
     }
     const sub = this.root.querySelector('#title-sub');
     if (sub) {
       sub.textContent = isEn
-        ? '21 Heroines (Chinese Goddesses · Bikini · Midriff · Slit Gowns) · 200 Outfits [O] · Skill Forge [K] · 9,999 Secret Realms'
-        : '21 Nữ Hiệp (Phượng Kim Hoàng · Tử Vi Nhi · Bạch Ngưng Băng · Bikini · Hở Eo) · Tủ Đồ 200 Outfit [O] · Ghép Skill [K] · 9,999 Bí Cảnh';
+        ? '33 Heroines (Shirayume · Mielsie · Vampire · Hoodie · Jett · Fighters · Bikini) · 200 Outfits [O] · Skill Forge [K]'
+        : '33 Nữ Hiệp (Shirayume · Mielsie · Vampire · Hoodie · Jett · Nữ Võ Sĩ · Tiên Hiệp) · Tủ Đồ 200 Outfit [O] · Ghép Skill [K]';
     }
     const diffHead = this.root.querySelector('#title-diff-heading');
     if (diffHead) diffHead.textContent = isEn ? 'Select Starting Difficulty' : 'Chọn Độ Khó Khởi Đầu';
@@ -525,8 +558,8 @@ export class HudManager {
     if (hudBtn) hudBtn.textContent = isEn ? '👁️ Toggle HUD (H)' : '👁️ Ẩn HUD (H)';
 
     this.pointerHintEl.innerHTML = isEn
-      ? '🖱️ Press <strong>WASD</strong> / Click to Lock Camera · <strong>[O]</strong> 200 Outfits · <strong>[K]</strong> Skill Forge · <strong>[U]</strong> 24 Heroes'
-      : '🖱️ Nhấn <strong>WASD</strong> / Nhấp để khóa Camera · <strong>[O]</strong> 200 Outfit · <strong>[K]</strong> Ghép Skill · <strong>[U]</strong> 24 Nhân Vật';
+      ? '🖱️ Press <strong>WASD</strong> / Click to Lock Camera · <strong>[O]</strong> 200 Outfits · <strong>[K]</strong> Skill Forge · <strong>[U]</strong> 36 Heroes'
+      : '🖱️ Nhấn <strong>WASD</strong> / Nhấp để khóa Camera · <strong>[O]</strong> 200 Outfit · <strong>[K]</strong> Ghép Skill · <strong>[U]</strong> 36 Nhân Vật';
 
     this.setSensitivityLabel(sens);
     this.setCameraControlModeLabel(camMode);
@@ -583,11 +616,38 @@ export class HudManager {
   showZoneTransition(title: string, subtitle: string): void {
     this.root.querySelector('#zone-trans-title')!.textContent = title;
     this.root.querySelector('#zone-trans-desc')!.textContent = subtitle;
+    this.setZoneTransitionProgress(5, 'Đang mở truyền tống trận...');
     this.zoneTransEl.classList.remove('hidden');
+  }
+
+  setZoneTransitionProgress(percent: number, statusText?: string): void {
+    const fill = this.zoneTransEl.querySelector('#zone-trans-bar-fill') as HTMLElement | null;
+    if (fill) fill.style.width = `${Math.max(4, Math.min(100, Math.round(percent)))}%`;
+    const st = this.zoneTransEl.querySelector('#zone-trans-status');
+    if (st && statusText) st.textContent = statusText;
   }
 
   hideZoneTransition(): void {
     this.zoneTransEl.classList.add('hidden');
+  }
+
+  showPreviewLoading(classId: HeroClassId): void {
+    const cls = HERO_CLASSES[classId];
+    const badge = ELEMENT_BADGES[cls.element];
+    const iconEl = this.previewLoadingEl.querySelector('#preview-load-icon') as HTMLElement | null;
+    const nameEl = this.previewLoadingEl.querySelector('#preview-load-name') as HTMLElement | null;
+    const subEl = this.previewLoadingEl.querySelector('#preview-load-sub') as HTMLElement | null;
+    const statusEl = this.previewLoadingEl.querySelector('#preview-load-status') as HTMLElement | null;
+    if (iconEl) iconEl.textContent = badge.icon;
+    if (nameEl) nameEl.textContent = cls.heroName;
+    if (subEl) subEl.textContent = `${badge.label} · ${cls.styleTag}`;
+    if (statusEl) statusEl.textContent = tr('✨ Đang triệu hồi ngoại hình 3D...', '✨ Summoning 3D Hero Model...');
+    this.previewLoadingEl.style.borderColor = cls.ultimate.colorCss;
+    this.previewLoadingEl.classList.remove('hidden');
+  }
+
+  hidePreviewLoading(): void {
+    this.previewLoadingEl.classList.add('hidden');
   }
 
   showTitleScreen(hasSave: boolean): void {
@@ -595,6 +655,7 @@ export class HudManager {
     this.hudWrap.classList.add('hidden');
     this.titleEl.classList.remove('hidden');
     this.modalEl.classList.add('hidden');
+    this.hidePreviewLoading();
     const contBtn = this.root.querySelector('#btn-continue')!;
     contBtn.classList.toggle('hidden', !hasSave);
   }
@@ -602,6 +663,7 @@ export class HudManager {
   showInGameHud(classId: HeroClassId, skillForge?: SkillForgeState): void {
     this.loadingEl.classList.add('hidden');
     this.titleEl.classList.add('hidden');
+    this.hidePreviewLoading();
     this.hudWrap.classList.remove('hidden');
     this.rebuildHotbar(classId, skillForge);
   }
@@ -623,10 +685,10 @@ export class HudManager {
       : 'Bí Kíp / Hợp Kích (Phím X · Mở [K] để Nâng Cấp & Ghép Skill)';
 
     bar.innerHTML = `
-      <div class="skill-slot" data-slot="basic" title="Chém Hoành Đao Combo 3 Đòn (Chuột trái / J)">
-        <span class="skill-key">LMB</span>
+      <div class="skill-slot" data-slot="basic" title="Chém Ngang Combo 3 (Chuột Trái / J) · Chém Dọc Phá Không Trảm (Chuột Phải)">
+        <span class="skill-key">L/R</span>
         <span class="skill-icon">⚔️</span>
-        <span class="skill-cost">Hoành Đao</span>
+        <span class="skill-cost">Ngang/Dọc</span>
       </div>
       ${cls.skills
         .map((s) => {
@@ -667,7 +729,13 @@ export class HudManager {
         <span class="skill-icon">🔥</span>
         <span class="skill-cost" id="hotbar-blade-txt">Hóa Hình</span>
       </div>
-      <div class="skill-slot" data-slot="dash" title="Lộn né tức thì — Dodge-Cancel mọi đòn (Shift / Chuột Phải)">
+      <div class="skill-slot" id="slot-parry" data-slot="parry" style="border-color:#38bdf8" title="🛡️ Đỡ Đòn Xanh / Phản Tiễn (Phím F) · Choáng địch 1.85s + Phản Trảm! Lưu ý: Đòn Đỏ không đỡ được — phải né [Shift]!">
+        <span class="skill-key">F</span>
+        <span class="skill-icon">🛡️</span>
+        <span class="skill-cost">Đỡ Xanh</span>
+        <div class="skill-cd-overlay hidden" id="cd-slot-parry"></div>
+      </div>
+      <div class="skill-slot" data-slot="dash" title="💨 Lướt né tức thì — Né Đòn Đỏ & Dodge-Cancel mọi đòn (Phím Shift)">
         <span class="skill-key">SHF</span>
         <span class="skill-icon">💨</span>
         <span class="skill-cost">Né</span>
@@ -702,6 +770,8 @@ export class HudManager {
           this.cb.onTriggerExtraSkill();
         } else if (slot === 'morph') {
           this.cb.onTransformBlade();
+        } else if (slot === 'parry') {
+          this.cb.onTriggerParry();
         } else if (slot === 'pill') {
           this.cb.onTriggerPill();
         }
@@ -713,7 +783,7 @@ export class HudManager {
     player: PlayerState,
     quest: QuestState,
     blueprint: DungeonBlueprint,
-    cooldowns: { s1: number; s2: number; s3: number; ult: number; charge: number; extra?: number; dash: number },
+    cooldowns: { s1: number; s2: number; s3: number; ult: number; charge: number; extra?: number; parry?: number; parryActive?: boolean; dash: number },
     interactLabel: string | null,
     boss: EnemyEntity | undefined,
     playerInBossZone: boolean,
@@ -846,7 +916,10 @@ export class HudManager {
     setCd('cd-slot-4', cooldowns.ult);
     setCd('cd-slot-5', cooldowns.charge);
     setCd('cd-slot-x', cooldowns.extra ?? 0);
+    setCd('cd-slot-parry', cooldowns.parry ?? 0);
     setCd('cd-slot-dash', cooldowns.dash);
+    const parrySlotEl = this.root.querySelector('#slot-parry');
+    if (parrySlotEl) parrySlotEl.classList.toggle('parry-active', Boolean(cooldowns.parryActive));
 
     // Update 3-Tier Charged Skill Curved/Segmented Gauge
     if (chargeInfo?.active) {
@@ -950,7 +1023,8 @@ export class HudManager {
     shrines: readonly ShrineInstance[] = [],
     altars: readonly AltarInstance[] = [],
     waypoints: readonly WaypointInstance[] = [],
-    zonePortals: readonly ZonePortalInstance[] = []
+    zonePortals: readonly ZonePortalInstance[] = [],
+    pendingSpawns: readonly EnemySpawnBlueprint[] = []
   ): void {
     const ctx = this.minimapCtx;
     const W = 144;
@@ -980,7 +1054,7 @@ export class HudManager {
     const toY = (wz: number) => (isOpenWorld ? cy + (wz - playerPos.z) * scale : offY + (wz - b.minZ) * scale);
 
     if (isOpenWorld) {
-      // Soft dark translucent radar background & playable 720m zone boundary circle
+      // Soft dark translucent radar background & playable 900m zone boundary circle
       ctx.fillStyle = 'rgba(8, 15, 28, 0.72)';
       ctx.fillRect(0, 0, W, H);
 
@@ -988,7 +1062,7 @@ export class HudManager {
       ctx.fillStyle = baseColor;
       ctx.globalAlpha = 0.45;
       ctx.beginPath();
-      ctx.arc(toX(0), toY(0), 720 * scale, 0, Math.PI * 2);
+      ctx.arc(toX(0), toY(0), OPEN_ZONE_PLAYABLE_RADIUS * scale, 0, Math.PI * 2);
       ctx.fill();
       ctx.globalAlpha = 1;
       ctx.strokeStyle = 'rgba(148,163,184,0.38)';
@@ -1107,7 +1181,13 @@ export class HudManager {
       ctx.fill();
     }
 
-    // Alive enemies
+    // Alive enemies + unstreamed distant camp/boss markers on radar
+    for (const sp of pendingSpawns) {
+      ctx.fillStyle = sp.kind === 'boss' ? '#f43f5e' : sp.kind === 'miniboss' ? '#c084fc' : sp.eliteAffix ? '#fb923c' : '#ef4444';
+      ctx.beginPath();
+      ctx.arc(toX(sp.x), toY(sp.z), sp.kind === 'boss' ? 4.8 : sp.kind === 'miniboss' ? 3.8 : 2.1, 0, Math.PI * 2);
+      ctx.fill();
+    }
     for (const e of enemies) {
       if (e.state === 'dead') continue;
       ctx.fillStyle = e.archetype.isBoss
@@ -1168,7 +1248,7 @@ export class HudManager {
   ): void {
     const w = window.innerWidth;
     const h = window.innerHeight;
-    const proj = new THREE.Vector3();
+    const proj = this.projVec;
 
     // Naraka / AAA Lock-On target reticle projected smoothly onto locked enemy chest!
     if (lockedEnemy && lockedEnemy.state !== 'dead') {
@@ -1210,45 +1290,80 @@ export class HudManager {
       }
     }
 
-    const activeIds = new Set<string>();
+    const activeIds = this.activeEnemyIds;
+    activeIds.clear();
+    const camPos = camera.position;
     for (const e of enemies) {
       if (e.state === 'dead' || e.archetype.isBoss) continue;
+      // Fast distance check BEFORE creating DOM nodes or projecting 3D -> 2D!
+      const dx = camPos.x - e.position.x;
+      const dy = camPos.y - e.position.y;
+      const dz = camPos.z - e.position.z;
+      const distSq = dx * dx + dy * dy + dz * dz;
+      let rec = this.enemyBarMap.get(e.id);
+      if (distSq > 26 * 26) {
+        if (rec && rec.visible) {
+          rec.el.style.display = 'none';
+          rec.visible = false;
+        }
+        if (rec) activeIds.add(e.id);
+        continue;
+      }
+
       activeIds.add(e.id);
-      let bar = this.enemyBarMap.get(e.id);
-      if (!bar) {
-        bar = document.createElement('div');
+      if (!rec) {
+        const bar = document.createElement('div');
         bar.className = 'enemy-hp-float';
         const nameCol = e.archetype.isMiniBoss ? '#e879f9' : e.eliteAffix ? '#fdba74' : '#f8fafc';
         bar.innerHTML = `<div class="enemy-hp-name" style="color:${nameCol}">${e.displayName}<span class="enemy-aura-badge"></span></div><div class="enemy-hp-bar"><div class="enemy-hp-fill"></div></div>`;
         this.worldLayer.appendChild(bar);
-        this.enemyBarMap.set(e.id, bar);
+        rec = {
+          el: bar,
+          fillEl: bar.querySelector('.enemy-hp-fill') as HTMLElement,
+          badgeEl: bar.querySelector('.enemy-aura-badge') as HTMLElement | null,
+          lastWidth: '',
+          lastBadge: '',
+          visible: true,
+        };
+        this.enemyBarMap.set(e.id, rec);
       }
 
       proj
         .set(e.position.x, e.position.y + e.archetype.targetHeight + 0.38, e.position.z)
         .project(camera);
-      const dist = camera.position.distanceTo(e.position);
-      if (proj.z > 1 || dist > 26) {
-        bar.style.display = 'none';
+      if (proj.z > 1) {
+        if (rec.visible) {
+          rec.el.style.display = 'none';
+          rec.visible = false;
+        }
       } else {
-        bar.style.display = 'block';
-        bar.style.left = `${(proj.x * 0.5 + 0.5) * w}px`;
-        bar.style.top = `${(-proj.y * 0.5 + 0.5) * h}px`;
-        const fill = bar.querySelector('.enemy-hp-fill') as HTMLElement;
-        fill.style.width = `${Math.max(0, (e.hp / e.maxHp) * 100)}%`;
-        const badgeEl = bar.querySelector('.enemy-aura-badge') as HTMLElement | null;
-        if (badgeEl) {
+        if (!rec.visible) {
+          rec.el.style.display = 'block';
+          rec.visible = true;
+        }
+        rec.el.style.left = `${(proj.x * 0.5 + 0.5) * w}px`;
+        rec.el.style.top = `${(-proj.y * 0.5 + 0.5) * h}px`;
+        const widthStr = `${Math.max(0, (e.hp / e.maxHp) * 100).toFixed(1)}%`;
+        if (rec.lastWidth !== widthStr) {
+          rec.fillEl.style.width = widthStr;
+          rec.lastWidth = widthStr;
+        }
+        if (rec.badgeEl) {
           const auraIcon = e.auraElement ? ELEMENT_BADGES[e.auraElement].icon : '';
           const shredIcon = e.defShredTimer > 0 ? '💔' : '';
           const burnIcon = e.burningTimer > 0 ? '🔥' : '';
-          badgeEl.textContent = `${auraIcon}${shredIcon}${burnIcon}`;
+          const badgeStr = `${auraIcon}${shredIcon}${burnIcon}`;
+          if (rec.lastBadge !== badgeStr) {
+            rec.badgeEl.textContent = badgeStr;
+            rec.lastBadge = badgeStr;
+          }
         }
       }
     }
 
-    for (const [id, el] of this.enemyBarMap.entries()) {
+    for (const [id, rec] of this.enemyBarMap.entries()) {
       if (!activeIds.has(id)) {
-        el.remove();
+        rec.el.remove();
         this.enemyBarMap.delete(id);
       }
     }
@@ -2032,11 +2147,14 @@ export class HudManager {
   openWardrobeModal(
     player: PlayerState,
     wardrobe: OutfitWardrobeState,
-    initialCategory: OutfitCategory = 'sexy_beach'
+    initialCategory?: OutfitCategory
   ): void {
-    let category: OutfitCategory = initialCategory;
-    let subFilter: 'all' | OutfitSubGroup = 'all';
-    let searchQuery = '';
+    // Only override category if explicitly requested AND different; preserve subFilter, search & scroll across equips!
+    if (initialCategory && initialCategory !== this.wardrobeCategory) {
+      this.wardrobeCategory = initialCategory;
+      this.wardrobeSubFilter = 'all';
+      this.wardrobeScrollTop = 0;
+    }
 
     const subGroupsByCat: Record<OutfitCategory, Array<{ id: 'all' | OutfitSubGroup; vi: string; en: string }>> = {
       sexy_beach: [
@@ -2055,121 +2173,212 @@ export class HudManager {
       ],
     };
 
-    const render = () => {
-      const hero = HERO_CLASSES[player.classId];
-      const equippedId = wardrobe.equippedByHero[player.classId];
-      const isEn = getLanguage() === 'en';
-      const q = searchQuery.trim().toLowerCase();
+    const normalizeSearch = (s: string) =>
+      s
+        .toLowerCase()
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .replace(/đ/g, 'd')
+        .trim();
 
-      const filtered = OUTFIT_CATALOG.filter((o) => {
-        if (o.category !== category) return false;
-        if (subFilter !== 'all' && o.subGroup !== subFilter) return false;
-        if (q && !o.nameVi.toLowerCase().includes(q) && !o.nameEn.toLowerCase().includes(q)) return false;
+    let currentPlayer = player;
+    let currentWardrobe = wardrobe;
+
+    const getFiltered = () => {
+      const q = normalizeSearch(this.wardrobeSearch);
+      return OUTFIT_CATALOG.filter((o) => {
+        if (o.category !== this.wardrobeCategory) return false;
+        if (this.wardrobeSubFilter !== 'all' && o.subGroup !== this.wardrobeSubFilter) return false;
+        if (q) {
+          const hayVi = normalizeSearch(o.nameVi);
+          const hayEn = normalizeSearch(o.nameEn);
+          if (!hayVi.includes(q) && !hayEn.includes(q)) return false;
+        }
         return true;
       });
+    };
 
-      const subPills = subGroupsByCat[category]
+    const hero = HERO_CLASSES[player.classId];
+    this.modalEl.classList.add('wardrobe-side-mode');
+    this.modalEl.innerHTML = `
+      <div class="modal-card wardrobe-panel">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:6px">
+          <h2 style="margin:0;font-size:18px">${tr('👗 Tủ Đồ 200 Outfit [O]', '👗 200-Outfit Wardrobe [O]')}</h2>
+          <span id="w-stones-pill" class="realm-pill" style="color:#7dd3fc;border-color:rgba(56,189,248,0.45)">💎 ${player.spiritStones}</span>
+        </div>
+        <div style="display:flex;justify-content:space-between;align-items:center;font-size:11.5px;color:#cbd5e1;margin-bottom:8px">
+          <span>${tr('Đang thay đồ 3D trực tiếp cho', 'Live 3D Wardrobe for')}: <strong id="w-hero-name" style="color:#fde68a">${hero.heroName}</strong></span>
+          <span id="w-result-count" style="color:#94a3b8;font-size:11px"></span>
+        </div>
+        <div class="diff-pill-row" style="margin-bottom:7px">
+          <button class="diff-pill w-cat ${this.wardrobeCategory === 'sexy_beach' ? 'active' : ''}" data-cat="sexy_beach">${tr('👙 100 Đồ Sexy · Biển', '👙 100 Sexy · Beach')}</button>
+          <button class="diff-pill w-cat ${this.wardrobeCategory === 'fantasy_elegant' ? 'active' : ''}" data-cat="fantasy_elegant">${tr('👑 100 Tiên Hiệp · Đẹp', '👑 100 Fantasy · Chic')}</button>
+        </div>
+        <div id="w-chip-row" class="wardrobe-chip-row"></div>
+        <div style="display:flex;gap:6px;margin-bottom:8px">
+          <input id="w-search" class="map-input" style="padding:6px 10px;font-size:12px" placeholder="${tr('Tìm tên bộ đồ (VD: Bikini, Tu Vi, Phuong, Ren...)', 'Search outfits (Bikini, Vivian, Phoenix, Lace...)')}" value="${this.wardrobeSearch.replace(/"/g, '&quot;')}" />
+          <button id="w-search-clear" class="preset-btn ${this.wardrobeSearch ? '' : 'hidden'}" title="${tr('Xóa từ khóa tìm kiếm', 'Clear search')}">✕</button>
+          <button id="w-random" class="preset-btn" title="${tr('Mặc ngẫu nhiên 1 bộ trong danh sách lọc hiện tại', 'Equip random outfit')}">🎲</button>
+        </div>
+        <div id="w-outfit-grid" class="outfit-grid"></div>
+        <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:10px">
+          <button id="w-unlock-all" class="btn-secondary ${wardrobe.allUnlocked ? 'hidden' : ''}" style="padding:8px 10px;font-size:12px;border-color:#f472b6;color:#fbcfe8">${tr('🎁 Mở Hết 200 Bộ', '🎁 Unlock All 200')}</button>
+          <button id="w-default" class="btn-secondary" style="padding:8px 10px;font-size:12px">${tr('↺ Đồ Gốc', '↺ Default')}</button>
+          <button id="m-wardrobe-close" class="btn-primary" style="flex:1;padding:8px 12px;font-size:13px">${tr('Xong (Esc)', 'Done (Esc)')}</button>
+        </div>
+      </div>
+    `;
+
+    const chipRow = this.modalEl.querySelector('#w-chip-row') as HTMLElement;
+    const gridEl = this.modalEl.querySelector('#w-outfit-grid') as HTMLElement;
+    const searchEl = this.modalEl.querySelector('#w-search') as HTMLInputElement;
+    const clearSearchBtn = this.modalEl.querySelector('#w-search-clear') as HTMLButtonElement;
+    const stonesPill = this.modalEl.querySelector('#w-stones-pill') as HTMLElement;
+    const heroNameEl = this.modalEl.querySelector('#w-hero-name') as HTMLElement;
+    const countEl = this.modalEl.querySelector('#w-result-count') as HTMLElement;
+    const unlockAllBtn = this.modalEl.querySelector('#w-unlock-all') as HTMLButtonElement;
+
+    const renderSubChips = () => {
+      const isEn = getLanguage() === 'en';
+      // Ensure subFilter belongs to current category (if not, fall back to 'all')
+      const validIds = subGroupsByCat[this.wardrobeCategory].map((g) => g.id);
+      if (!validIds.includes(this.wardrobeSubFilter)) {
+        this.wardrobeSubFilter = 'all';
+      }
+      chipRow.innerHTML = subGroupsByCat[this.wardrobeCategory]
         .map(
           (g) =>
-            `<button class="wardrobe-chip ${subFilter === g.id ? 'active' : ''}" data-sub="${g.id}">${isEn ? g.en : g.vi}</button>`
+            `<button class="wardrobe-chip ${this.wardrobeSubFilter === g.id ? 'active' : ''}" data-sub="${g.id}">${isEn ? g.en : g.vi}</button>`
         )
         .join('');
+      chipRow.querySelectorAll('.wardrobe-chip').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          this.wardrobeSubFilter = (btn.getAttribute('data-sub') as 'all' | OutfitSubGroup) || 'all';
+          this.wardrobeScrollTop = 0;
+          renderSubChips();
+          renderGridOnly(currentPlayer, currentWardrobe, true);
+        });
+      });
+    };
 
-      const cardsHtml = filtered
-        .map((o) => {
-          const unlocked = isOutfitUnlocked(wardrobe, o.id);
-          const active = equippedId === o.id;
-          const accBadge = o.accessory !== 'none' ? '✨' : '';
-          const pHex = `#${o.primaryHex.toString(16).padStart(6, '0')}`;
-          const sHex = `#${o.secondaryHex.toString(16).padStart(6, '0')}`;
-          return `
-            <button class="outfit-card ${active ? 'active' : ''}" data-oid="${o.id}" title="${isEn ? o.nameEn : o.nameVi}">
-              <div class="outfit-swatch" style="background:linear-gradient(135deg,${pHex},${sHex})">${accBadge}</div>
-              <div class="outfit-meta">
-                <div class="outfit-name">${isEn ? o.nameEn : o.nameVi}</div>
-                <div class="outfit-status" style="color:${active ? '#fde047' : unlocked ? '#6ee7b7' : '#7dd3fc'}">
-                  ${active ? tr('✅ Đang Mặc', '✅ Equipped') : unlocked ? tr('Mặc Ngay', 'Equip') : `💎 ${o.unlockStoneCost}`}
+    const renderGridOnly = (p: PlayerState, w: OutfitWardrobeState, resetScroll = false) => {
+      currentPlayer = p;
+      currentWardrobe = w;
+      const isEn = getLanguage() === 'en';
+      const equippedId = w.equippedByHero[p.classId];
+      const filtered = getFiltered();
+      const savedScroll = resetScroll ? 0 : gridEl.scrollTop || this.wardrobeScrollTop;
+
+      stonesPill.textContent = `💎 ${p.spiritStones}`;
+      heroNameEl.textContent = HERO_CLASSES[p.classId].heroName;
+      countEl.textContent = `${filtered.length} ${tr('bộ', 'items')}`;
+      unlockAllBtn.classList.toggle('hidden', w.allUnlocked);
+      clearSearchBtn.classList.toggle('hidden', !this.wardrobeSearch);
+
+      gridEl.innerHTML =
+        filtered
+          .map((o) => {
+            const unlocked = isOutfitUnlocked(w, o.id);
+            const active = equippedId === o.id;
+            const accBadge = o.accessory !== 'none' ? '✨' : '';
+            const pHex = `#${o.primaryHex.toString(16).padStart(6, '0')}`;
+            const sHex = `#${o.secondaryHex.toString(16).padStart(6, '0')}`;
+            return `
+              <button class="outfit-card ${active ? 'active' : ''}" data-oid="${o.id}" title="${isEn ? o.nameEn : o.nameVi}">
+                <div class="outfit-swatch" style="background:linear-gradient(135deg,${pHex},${sHex})">${accBadge}</div>
+                <div class="outfit-meta">
+                  <div class="outfit-name">${isEn ? o.nameEn : o.nameVi}</div>
+                  <div class="outfit-status" style="color:${active ? '#fde047' : unlocked ? '#6ee7b7' : '#7dd3fc'}">
+                    ${active ? tr('✅ Đang Mặc', '✅ Equipped') : unlocked ? tr('Mặc Ngay', 'Equip') : `💎 ${o.unlockStoneCost}`}
+                  </div>
                 </div>
-              </div>
-            </button>
-          `;
-        })
-        .join('');
+              </button>
+            `;
+          })
+          .join('') || `<div style="color:#94a3b8;font-size:12px">${tr('Không tìm thấy bộ đồ phù hợp', 'No matching outfits')}</div>`;
 
-      this.modalEl.classList.add('wardrobe-side-mode');
-      this.modalEl.innerHTML = `
-        <div class="modal-card wardrobe-panel">
-          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:6px">
-            <h2 style="margin:0;font-size:18px">${tr('👗 Tủ Đồ 200 Outfit [O]', '👗 200-Outfit Wardrobe [O]')}</h2>
-            <span class="realm-pill" style="color:#7dd3fc;border-color:rgba(56,189,248,0.45)">💎 ${player.spiritStones}</span>
-          </div>
-          <div style="font-size:11.5px;color:#cbd5e1;margin-bottom:8px">
-            ${tr('Đang thay đồ 3D trực tiếp cho', 'Live 3D Wardrobe for')}: <strong style="color:#fde68a">${hero.heroName}</strong>
-          </div>
-          <div class="diff-pill-row" style="margin-bottom:7px">
-            <button class="diff-pill w-cat ${category === 'sexy_beach' ? 'active' : ''}" data-cat="sexy_beach">${tr('👙 100 Đồ Sexy · Biển', '👙 100 Sexy · Beach')}</button>
-            <button class="diff-pill w-cat ${category === 'fantasy_elegant' ? 'active' : ''}" data-cat="fantasy_elegant">${tr('👑 100 Tiên Hiệp · Đẹp', '👑 100 Fantasy · Chic')}</button>
-          </div>
-          <div class="wardrobe-chip-row">${subPills}</div>
-          <div style="display:flex;gap:6px;margin-bottom:8px">
-            <input id="w-search" class="map-input" style="padding:6px 10px;font-size:12px" placeholder="${tr('Tìm tên bộ đồ (VD: Bikini, Tử Vi, Phượng, Ren...)', 'Search outfits (Bikini, Vivian, Phoenix, Lace...)')}" value="${searchQuery.replace(/"/g, '&quot;')}" />
-            <button id="w-random" class="preset-btn" title="${tr('Mặc ngẫu nhiên 1 bộ trong tab hiện tại', 'Equip random outfit')}">🎲</button>
-          </div>
-          <div class="outfit-grid">${cardsHtml || `<div style="color:#94a3b8;font-size:12px">${tr('Không tìm thấy bộ đồ phù hợp', 'No matching outfits')}</div>`}</div>
-          <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:10px">
-            ${!wardrobe.allUnlocked ? `<button id="w-unlock-all" class="btn-secondary" style="padding:8px 10px;font-size:12px;border-color:#f472b6;color:#fbcfe8">${tr('🎁 Mở Hết 200 Bộ', '🎁 Unlock All 200')}</button>` : ''}
-            <button id="w-default" class="btn-secondary" style="padding:8px 10px;font-size:12px">${tr('↺ Đồ Gốc', '↺ Default')}</button>
-            <button id="m-wardrobe-close" class="btn-primary" style="flex:1;padding:8px 12px;font-size:13px">${tr('Xong (Esc)', 'Done (Esc)')}</button>
-          </div>
-        </div>
-      `;
-
-      this.modalEl.querySelectorAll('.w-cat').forEach((btn) => {
+      gridEl.querySelectorAll('.outfit-card').forEach((btn) => {
         btn.addEventListener('click', () => {
-          category = (btn.getAttribute('data-cat') as OutfitCategory) || 'sexy_beach';
-          subFilter = 'all';
-          render();
-        });
-      });
-      this.modalEl.querySelectorAll('.wardrobe-chip').forEach((btn) => {
-        btn.addEventListener('click', () => {
-          subFilter = (btn.getAttribute('data-sub') as 'all' | OutfitSubGroup) || 'all';
-          render();
-        });
-      });
-      const searchEl = this.modalEl.querySelector('#w-search') as HTMLInputElement;
-      searchEl.addEventListener('input', () => {
-        searchQuery = searchEl.value;
-        render();
-        const fresh = this.modalEl.querySelector('#w-search') as HTMLInputElement | null;
-        if (fresh) {
-          fresh.focus();
-          fresh.setSelectionRange(fresh.value.length, fresh.value.length);
-        }
-      });
-      this.modalEl.querySelector('#w-random')!.addEventListener('click', () => {
-        const pool = filtered.filter((o) => isOutfitUnlocked(wardrobe, o.id));
-        const pick = (pool.length > 0 ? pool : filtered)[Math.floor(Math.random() * (pool.length > 0 ? pool.length : filtered.length))];
-        if (pick) this.cb.onEquipOutfit(pick.id);
-      });
-      this.modalEl.querySelectorAll('.outfit-card').forEach((btn) => {
-        btn.addEventListener('click', () => {
+          this.wardrobeScrollTop = gridEl.scrollTop;
           this.cb.onEquipOutfit(btn.getAttribute('data-oid') || null);
         });
       });
-      const unlockAllBtn = this.modalEl.querySelector('#w-unlock-all');
-      if (unlockAllBtn) {
-        unlockAllBtn.addEventListener('click', () => this.cb.onUnlockAllOutfits());
-      }
-      this.modalEl.querySelector('#w-default')!.addEventListener('click', () => this.cb.onEquipOutfit(null));
-      this.modalEl.querySelector('#m-wardrobe-close')!.addEventListener('click', () => this.cb.onCloseModal());
+
+      gridEl.scrollTop = savedScroll;
+      this.wardrobeScrollTop = savedScroll;
     };
 
-    render();
+    this.wardrobeRenderGridFn = (p, w) => renderGridOnly(p, w, false);
+
+    gridEl.addEventListener('scroll', () => {
+      this.wardrobeScrollTop = gridEl.scrollTop;
+    });
+
+    this.modalEl.querySelectorAll('.w-cat').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const nextCat = (btn.getAttribute('data-cat') as OutfitCategory) || 'sexy_beach';
+        if (nextCat === this.wardrobeCategory) return;
+        this.wardrobeCategory = nextCat;
+        this.wardrobeSubFilter = 'all';
+        this.wardrobeScrollTop = 0;
+        this.modalEl.querySelectorAll('.w-cat').forEach((cBtn) => {
+          cBtn.classList.toggle('active', cBtn.getAttribute('data-cat') === this.wardrobeCategory);
+        });
+        renderSubChips();
+        renderGridOnly(currentPlayer, currentWardrobe, true);
+      });
+    });
+
+    searchEl.addEventListener('input', () => {
+      this.wardrobeSearch = searchEl.value;
+      this.wardrobeScrollTop = 0;
+      renderGridOnly(currentPlayer, currentWardrobe, true);
+    });
+
+    clearSearchBtn.addEventListener('click', () => {
+      this.wardrobeSearch = '';
+      searchEl.value = '';
+      this.wardrobeScrollTop = 0;
+      renderGridOnly(currentPlayer, currentWardrobe, true);
+      searchEl.focus();
+    });
+
+    this.modalEl.querySelector('#w-random')!.addEventListener('click', () => {
+      const filtered = getFiltered();
+      if (filtered.length === 0) return;
+      const pool = filtered.filter((o) => isOutfitUnlocked(currentWardrobe, o.id));
+      const src = pool.length > 0 ? pool : filtered;
+      const pick = src[Math.floor(Math.random() * src.length)];
+      if (pick) {
+        this.wardrobeScrollTop = gridEl.scrollTop;
+        this.cb.onEquipOutfit(pick.id);
+      }
+    });
+
+    unlockAllBtn.addEventListener('click', () => {
+      this.wardrobeScrollTop = gridEl.scrollTop;
+      this.cb.onUnlockAllOutfits();
+    });
+    this.modalEl.querySelector('#w-default')!.addEventListener('click', () => {
+      this.wardrobeScrollTop = gridEl.scrollTop;
+      this.cb.onEquipOutfit(null);
+    });
+    this.modalEl.querySelector('#m-wardrobe-close')!.addEventListener('click', () => this.cb.onCloseModal());
+
+    renderSubChips();
+    renderGridOnly(player, wardrobe, false);
     this.modalEl.classList.remove('hidden');
   }
 
+  /** Updates Wardrobe badges & Spirit Stones IN-PLACE without resetting category, sub-filter, search, or scroll! */
+  refreshWardrobeModal(player: PlayerState, wardrobe: OutfitWardrobeState): void {
+    if (this.isModalOpen() && this.wardrobeRenderGridFn && this.modalEl.querySelector('#w-outfit-grid')) {
+      this.wardrobeRenderGridFn(player, wardrobe);
+    }
+  }
+
   closeModal(): void {
+    this.wardrobeRenderGridFn = null;
     this.modalEl.classList.remove('wardrobe-side-mode');
     this.modalEl.classList.add('hidden');
   }

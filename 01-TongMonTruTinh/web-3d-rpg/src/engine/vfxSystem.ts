@@ -103,6 +103,22 @@ interface TransientEffect {
   update: (t: number, dt: number) => void;
 }
 
+function disposeVfxObject(root: THREE.Object3D): void {
+  root.traverse((obj) => {
+    const anyObj = obj as { geometry?: THREE.BufferGeometry; material?: THREE.Material | THREE.Material[] };
+    if (anyObj.geometry) {
+      anyObj.geometry.dispose();
+    }
+    if (anyObj.material) {
+      if (Array.isArray(anyObj.material)) {
+        for (const m of anyObj.material) m?.dispose();
+      } else {
+        anyObj.material.dispose();
+      }
+    }
+  });
+}
+
 export class VfxSystem {
   readonly projectiles: Projectile[] = [];
   readonly telegraphs: TelegraphZone[] = [];
@@ -125,13 +141,25 @@ export class VfxSystem {
   clearTransientForMapChange(): void {
     while (this.projectiles.length > 0) this.removeProjectile(0);
     while (this.lootDrops.length > 0) this.removeLoot(0);
-    for (const z of this.telegraphs) this.scene.remove(z.group);
+    for (const z of this.telegraphs) {
+      this.scene.remove(z.group);
+      disposeVfxObject(z.group);
+    }
     this.telegraphs.length = 0;
-    for (const hp of this.hazardPools) this.scene.remove(hp.group);
+    for (const hp of this.hazardPools) {
+      this.scene.remove(hp.group);
+      disposeVfxObject(hp.group);
+    }
     this.hazardPools.length = 0;
-    for (const fx of this.effects) this.scene.remove(fx.obj);
+    for (const fx of this.effects) {
+      this.scene.remove(fx.obj);
+      disposeVfxObject(fx.obj);
+    }
     this.effects.length = 0;
-    for (const orb of this.energyOrbs) this.scene.remove(orb.mesh);
+    for (const orb of this.energyOrbs) {
+      this.scene.remove(orb.mesh);
+      disposeVfxObject(orb.mesh);
+    }
     this.energyOrbs.length = 0;
   }
 
@@ -246,6 +274,47 @@ export class VfxSystem {
       elapsed: 0,
       duration: fx.duration,
       update: fx.update,
+    });
+  }
+
+  /** Naraka-style Vertical Overhead Cleave (Chém Dọc / Phá Không Trảm!) slicing straight down into the ground */
+  spawnVerticalSlashArc(origin: THREE.Vector3, yaw: number, color: number, radius = 3.2): void {
+    const fx = createShaderSlashArc(origin, yaw, color, radius * 1.05, Math.PI * 0.48);
+    this.scene.add(fx.group);
+    this.effects.push({
+      obj: fx.group,
+      elapsed: 0,
+      duration: fx.duration,
+      update: fx.update,
+    });
+
+    // Crisp ground fissure streak extending forward along the vertical blade cut!
+    const len = radius * 1.15;
+    const gy = this.groundY(origin.x, origin.z);
+    const dirX = Math.sin(yaw);
+    const dirZ = Math.cos(yaw);
+    const streakGeo = new THREE.PlaneGeometry(0.42, len);
+    const streakMat = new THREE.MeshBasicMaterial({
+      color,
+      side: THREE.DoubleSide,
+      transparent: true,
+      opacity: 0.9,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    const streak = new THREE.Mesh(streakGeo, streakMat);
+    streak.rotation.x = -Math.PI / 2;
+    streak.rotation.z = -yaw;
+    streak.position.set(origin.x + dirX * (len * 0.52), gy + 0.12, origin.z + dirZ * (len * 0.52));
+    this.scene.add(streak);
+    this.effects.push({
+      obj: streak,
+      elapsed: 0,
+      duration: 0.34,
+      update: (t) => {
+        streak.scale.set(1 - t * 0.65, 0.4 + Math.min(1, t * 3.5) * 0.6, 1);
+        streakMat.opacity = 0.9 * (1 - t);
+      },
     });
   }
 
@@ -385,7 +454,31 @@ export class VfxSystem {
                                             ? createDragonEmperorSealUltimate(center, gy, radius)
                                             : kind === 'abyss_armor_breaker'
                                               ? createAbyssArmorBreakerUltimate(center, gy, radius)
-                                              : createStarlightRainUltimate(center, gy, radius);
+                                              : kind === 'wind_blade_storm'
+                                                ? createOceanBreezeVortexUltimate(center, gy, radius)
+                                                : kind === 'school_sakura_barrage'
+                                                  ? createSakuraCharmTempestUltimate(center, gy, radius)
+                                                  : kind === 'bushido_thunder_fang'
+                                                    ? createKimonoIaidoUltimate(center, gy, radius)
+                                                    : kind === 'summer_spike_tsunami'
+                                                      ? createTropicalWaveUltimate(center, gy, radius)
+                                                      : kind === 'neon_punk_shockwave'
+                                                        ? createAmethystBladeSanctumUltimate(center, gy, radius)
+                                                        : kind === 'crimson_velvet_burst'
+                                                          ? createBloodMoonUltimate(center, gy, radius)
+                                                          : kind === 'violet_acrobat_nova'
+                                                            ? createShadowVelvetStormUltimate(center, gy, radius)
+                                                            : kind === 'candy_dream_vortex'
+                                                              ? createDreamButterflyStormUltimate(center, gy, radius)
+                                                              : kind === 'ninefold_wraith_eclipse'
+                                                                ? createNineTailFoxFireUltimate(center, gy, radius)
+                                                                : kind === 'snowberry_frost_bloom'
+                                                                  ? createFrostDomainUltimate(center, gy, radius)
+                                                                  : kind === 'vampire_crimson_domain'
+                                                                    ? createAbyssalEmpressDomainUltimate(center, gy, radius)
+                                                                    : kind === 'hoodie_azure_pulse'
+                                                                      ? createWaterDragonUltimate(center, gy, radius)
+                                                                      : createStarlightRainUltimate(center, gy, radius);
     this.scene.add(handle.group);
     this.effects.push({
       obj: handle.group,
@@ -418,6 +511,141 @@ export class VfxSystem {
       flare01: this.assets.getVfxTexture('flare_01'),
       light02: this.assets.getVfxTexture('light_02'),
     };
+  }
+
+  /**
+   * 3D Sekiro/Naraka Attack Signal Glint:
+   * - 'blue' (Đòn Xanh): Crisp Electric-Cyan 4-point star glint + ring -> Parryable with [F]!
+   * - 'red'  (Đòn Đỏ):   Ominous Crimson-Red danger X-glint + pulsing ring -> Unblockable, MUST Dodge [Shift]!
+   */
+  spawnAttackSignalFlash(position: THREE.Vector3, signal: 'blue' | 'red', duration = 0.45): void {
+    const color = signal === 'blue' ? 0x38bdf8 : 0xef4444;
+    const coreColor = signal === 'blue' ? 0xe0f2fe : 0xfecaca;
+    const group = new THREE.Group();
+    group.position.set(position.x, position.y + 1.55, position.z);
+
+    const beamGeoA = new THREE.PlaneGeometry(signal === 'red' ? 2.1 : 1.75, 0.18);
+    const beamMat = new THREE.MeshBasicMaterial({
+      color,
+      side: THREE.DoubleSide,
+      transparent: true,
+      opacity: 0.96,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    const beamA = new THREE.Mesh(beamGeoA, beamMat);
+    const beamB = new THREE.Mesh(beamGeoA.clone(), beamMat.clone());
+    beamB.rotation.z = Math.PI * 0.5;
+    if (signal === 'red') {
+      beamA.rotation.z = Math.PI * 0.25;
+      beamB.rotation.z = -Math.PI * 0.25;
+    }
+
+    const core = new THREE.Mesh(
+      new THREE.OctahedronGeometry(signal === 'red' ? 0.3 : 0.24, 0),
+      new THREE.MeshBasicMaterial({
+        color: coreColor,
+        transparent: true,
+        opacity: 0.98,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      })
+    );
+
+    const ring = new THREE.Mesh(
+      new THREE.RingGeometry(0.42, signal === 'red' ? 0.68 : 0.58, 20),
+      new THREE.MeshBasicMaterial({
+        color,
+        side: THREE.DoubleSide,
+        transparent: true,
+        opacity: 0.9,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      })
+    );
+
+    group.add(beamA, beamB, core, ring);
+    this.scene.add(group);
+
+    this.effects.push({
+      obj: group,
+      elapsed: 0,
+      duration: Math.max(0.22, duration),
+      update: (t, dt) => {
+        const pulse = t < 0.25 ? 0.45 + (t / 0.25) * 0.85 : 1.3 - (t - 0.25) * 0.55;
+        group.scale.setScalar(Math.max(0.15, pulse));
+        group.rotation.y += dt * (signal === 'red' ? 6.5 : 4.5);
+        ring.scale.setScalar(0.85 + t * 1.15);
+        const alpha = Math.max(0, 1 - Math.pow(t, 1.8));
+        (beamA.material as THREE.MeshBasicMaterial).opacity = 0.96 * alpha;
+        (beamB.material as THREE.MeshBasicMaterial).opacity = 0.96 * alpha;
+        (core.material as THREE.MeshBasicMaterial).opacity = 0.98 * alpha;
+        (ring.material as THREE.MeshBasicMaterial).opacity = 0.9 * alpha;
+      },
+    });
+  }
+
+  /** Shimmering Cyan Jade defensive parry arc raised in front of the heroine when pressing [F] */
+  spawnParryBarrier(position: THREE.Vector3, yaw: number, duration = 0.45): void {
+    const group = new THREE.Group();
+    group.position.set(position.x, position.y + 1.1, position.z);
+    group.rotation.y = yaw;
+
+    const arcGeo = new THREE.CylinderGeometry(1.15, 1.15, 1.45, 18, 1, true, -Math.PI * 0.38, Math.PI * 0.76);
+    const arcMat = new THREE.MeshBasicMaterial({
+      color: 0x38bdf8,
+      side: THREE.DoubleSide,
+      transparent: true,
+      opacity: 0.52,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    const arcMesh = new THREE.Mesh(arcGeo, arcMat);
+    group.add(arcMesh);
+
+    const rimGeo = new THREE.TorusGeometry(1.16, 0.045, 6, 20, Math.PI * 0.76);
+    const rimMat = new THREE.MeshBasicMaterial({
+      color: 0xe0f2fe,
+      transparent: true,
+      opacity: 0.92,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    const rim = new THREE.Mesh(rimGeo, rimMat);
+    rim.rotation.x = Math.PI * 0.5;
+    rim.rotation.z = Math.PI * 0.12;
+    group.add(rim);
+
+    this.scene.add(group);
+    this.effects.push({
+      obj: group,
+      elapsed: 0,
+      duration,
+      update: (t) => {
+        const s = 0.85 + Math.min(1, t * 5) * 0.2;
+        group.scale.setScalar(s);
+        const fade = t < 0.7 ? 1 : Math.max(0, (1 - t) / 0.3);
+        arcMat.opacity = 0.52 * fade;
+        rimMat.opacity = 0.92 * fade;
+      },
+    });
+  }
+
+  /** Explosive Gold + Cyan spark burst & concentric ring on Perfect Parry! */
+  spawnParryClashBurst(position: THREE.Vector3): void {
+    const center = position.clone().add(new THREE.Vector3(0, 1.18, 0));
+    this.spawnShockwave(position, 4.4, 0x38bdf8, 0.38);
+    this.spawnShockwave(position, 3.0, 0xfbbf24, 0.3);
+    this.spawnBurst(center, 0xfef08a, 18);
+    this.spawnBurst(center, 0x38bdf8, 14);
+  }
+
+  /** Crimson guard-shatter burst when an Unblockable Red Attack breaks through a Parry attempt! */
+  spawnGuardBreakShatter(position: THREE.Vector3): void {
+    const center = position.clone().add(new THREE.Vector3(0, 1.15, 0));
+    this.spawnShockwave(position, 3.8, 0xef4444, 0.42);
+    this.spawnBurst(center, 0xef4444, 20);
+    this.spawnBurst(center, 0xf97316, 10);
   }
 
   spawnLightningBolt(target: THREE.Vector3, color = 0xa855f7, scale = 1.0, withFlashLight = true): void {
@@ -706,7 +934,10 @@ export class VfxSystem {
     // Cap simultaneous pools so framerate stays locked at 60 FPS even in Địa Ngục mode
     if (this.hazardPools.length >= 12) {
       const oldest = this.hazardPools.shift();
-      if (oldest) this.scene.remove(oldest.group);
+      if (oldest) {
+        this.scene.remove(oldest.group);
+        disposeVfxObject(oldest.group);
+      }
     }
 
     const group = new THREE.Group();
@@ -778,6 +1009,7 @@ export class VfxSystem {
     const p = this.projectiles[index];
     if (!p) return;
     this.scene.remove(p.mesh);
+    disposeVfxObject(p.mesh);
     this.projectiles.splice(index, 1);
   }
 
@@ -785,6 +1017,9 @@ export class VfxSystem {
     const l = this.lootDrops[index];
     if (!l) return;
     this.scene.remove(l.mesh);
+    // Dispose only the glow ring (child[1]); child[0] is a cached AssetLibrary prop clone!
+    const ring = l.mesh.children[1];
+    if (ring) disposeVfxObject(ring);
     this.lootDrops.splice(index, 1);
   }
 
@@ -999,6 +1234,7 @@ export class VfxSystem {
         const dist = Math.hypot(dx, dy, dz);
         if (dist < 0.85 || orb.age > 3.6) {
           this.scene.remove(orb.mesh);
+          disposeVfxObject(orb.mesh);
           this.energyOrbs.splice(i, 1);
           onOrbCollected?.(orb.energyValue, orb.mpValue);
           continue;
@@ -1021,6 +1257,7 @@ export class VfxSystem {
       fx.update(t, dt);
       if (fx.elapsed >= fx.duration) {
         this.scene.remove(fx.obj);
+        disposeVfxObject(fx.obj);
         this.effects.splice(i, 1);
       }
     }
@@ -1037,6 +1274,7 @@ export class VfxSystem {
       }
       if (z.elapsed >= z.duration) {
         this.scene.remove(z.group);
+        disposeVfxObject(z.group);
         this.telegraphs.splice(i, 1);
         if (z.kind === 'circle') {
           this.spawnShockwave(z.position, z.radius * 1.15, z.color, 0.45);
@@ -1059,6 +1297,7 @@ export class VfxSystem {
       });
       if (pool.elapsed >= pool.duration) {
         this.scene.remove(pool.group);
+        disposeVfxObject(pool.group);
         this.hazardPools.splice(i, 1);
       }
     }

@@ -464,12 +464,9 @@ export function createSkyThunderStrike(
     group.add(sm);
   }
 
-  let flashLight: THREE.PointLight | null = null;
-  if (withFlashLight) {
-    flashLight = new THREE.PointLight(color, 22 * scale, 30 * scale, 1.5);
-    flashLight.position.set(target.x, groundY + 3.4, target.z);
-    group.add(flashLight);
-  }
+  // Note: intentionally omit dynamic THREE.PointLight per strike — adding/removing PointLights changes
+  // Three.js NUM_POINT_LIGHTS #define and triggers multi-second D3D11 HLSL shader recompilations!
+  void withFlashLight;
 
   let elapsedSec = 0;
   return {
@@ -525,10 +522,6 @@ export function createSkyThunderStrike(
         }
         sp.mesh.rotation.z += dt * 12;
         sp.mesh.scale.setScalar(Math.max(0.1, 1 - t * 0.9));
-      }
-
-      if (flashLight) {
-        flashLight.intensity = 22 * scale * Math.exp(-10 * t);
       }
     },
   };

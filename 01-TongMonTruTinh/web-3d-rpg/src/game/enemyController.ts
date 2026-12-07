@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { raycastColliders2D, resolveCircleCollisions } from '../core/collision';
+import { AttackSignalKind } from '../core/combatMath';
 import { EnemySpawnBlueprint } from '../core/dungeonGenerator';
 import {
   BoxCollider2D,
@@ -11,7 +12,7 @@ import {
   EnemyArchetype,
   EnemyKind,
 } from '../core/types';
-import { AssetLibrary } from '../engine/assetLoader';
+import { AssetLibrary, CharacterModelKey } from '../engine/assetLoader';
 import { CharacterAnimator } from '../engine/animator';
 import { VfxSystem } from '../engine/vfxSystem';
 
@@ -42,6 +43,8 @@ export interface EnemyEntity {
   state: EnemyAiState;
   attackTimer: number;
   windupTimer: number;
+  windupSignal: AttackSignalKind;
+  chargeSignal: AttackSignalKind;
   skillTimer: number;
   eliteSkillTimer: number;
   skillLockTimer: number;
@@ -71,8 +74,9 @@ export interface EnemyEntity {
 }
 
 export interface EnemyUpdateCallbacks {
-  onMeleeHitPlayer: (enemy: EnemyEntity, damage: number) => void;
-  onSkillHitPlayer: (damage: number, element: ElementType) => void;
+  onMeleeHitPlayer: (enemy: EnemyEntity, damage: number, signal: AttackSignalKind) => void;
+  onSkillHitPlayer: (damage: number, element: ElementType, signal: AttackSignalKind, attacker?: EnemyEntity) => void;
+  onAttackSignal?: (signal: AttackSignalKind) => void;
   onBossSummonMinions: (origin: THREE.Vector3) => void;
   onBossRoarToast: (text: string) => void;
   onSkillCallout: (pos: THREE.Vector3, text: string, colorCss: string) => void;
@@ -80,7 +84,11 @@ export interface EnemyUpdateCallbacks {
 
 export class EnemyManager {
   readonly enemies: EnemyEntity[] = [];
+  readonly pendingSpawns: EnemySpawnBlueprint[] = [];
   private groundHeightFn: (x: number, z: number) => number = () => 0;
+  private streamGeneration = 0;
+  private streamingModelChain: Promise<void> = Promise.resolve();
+  private readonly queuedModelKeys = new Set<CharacterModelKey>();
 
   constructor(
     private readonly scene: THREE.Scene,
@@ -93,8 +101,15 @@ export class EnemyManager {
   }
 
   clear(): void {
+    this.streamGeneration++;
+    this.pendingSpawns.length = 0;
+    this.queuedModelKeys.clear();
     for (const e of this.enemies) {
       this.scene.remove(e.root);
+      if (e.auraMesh) {
+        e.auraMesh.geometry.dispose();
+        (e.auraMesh.material as THREE.Material).dispose();
+      }
     }
     this.enemies.length = 0;
   }
@@ -103,6 +118,65 @@ export class EnemyManager {
     this.clear();
     for (const sp of spawns) {
       this.spawnFromBlueprint(sp);
+    }
+  }
+
+  /**
+   * Progressive Open World Enemy Streaming ("Load Map Từ Từ"):
+   * Stores all 40+ enemy camps as lightweight blueprints (0ms, 0 VRAM on map switch) and streams
+   * nearby enemies lazily (1 enemy/frame, serialized model loads) as the player explores!
+   */
+  queueOpenWorldSpawns(spawns: readonly EnemySpawnBlueprint[]): void {
+    this.clear();
+    for (const sp of spawns) {
+      this.pendingSpawns.push(sp);
+    }
+  }
+
+  private streamNearbySpawns(playerPos: THREE.Vector3, streamRadius = 120): void {
+    if (this.pendingSpawns.length === 0) return;
+    const radSq = streamRadius * streamRadius;
+
+    // Pick closest pending enemy within streamRadius that has its model ready (spawn at most 1 per frame!)
+    let readyIdx = -1;
+    let readyDistSq = radSq;
+    let neededKey: CharacterModelKey | null = null;
+    let neededDistSq = radSq;
+
+    for (let i = 0; i < this.pendingSpawns.length; i++) {
+      const sp = this.pendingSpawns[i];
+      const dx = sp.x - playerPos.x;
+      const dz = sp.z - playerPos.z;
+      const dSq = dx * dx + dz * dz;
+      if (dSq > radSq) continue;
+
+      const modelKey = sp.modelKeyOverride ?? ENEMY_ARCHETYPES[sp.kind].modelKey;
+      if (this.assets.isCharacterLoaded(modelKey)) {
+        if (dSq < readyDistSq) {
+          readyDistSq = dSq;
+          readyIdx = i;
+        }
+      } else if (!this.queuedModelKeys.has(modelKey) && dSq < neededDistSq) {
+        neededDistSq = dSq;
+        neededKey = modelKey;
+      }
+    }
+
+    if (readyIdx >= 0) {
+      const [sp] = this.pendingSpawns.splice(readyIdx, 1);
+      this.spawnFromBlueprint(sp);
+    }
+
+    if (neededKey) {
+      const keyToLoad = neededKey;
+      const gen = this.streamGeneration;
+      this.queuedModelKeys.add(keyToLoad);
+      this.streamingModelChain = this.streamingModelChain
+        .catch(() => {})
+        .then(async () => {
+          if (gen !== this.streamGeneration) return;
+          await this.assets.ensureCharactersLoaded([keyToLoad]);
+        });
     }
   }
 
@@ -171,6 +245,8 @@ export class EnemyManager {
       state: 'patrol',
       attackTimer: 0.4 + Math.random() * 0.5,
       windupTimer: 0,
+      windupSignal: 'blue',
+      chargeSignal: 'red',
       skillTimer: 2.2 + Math.random() * 2.4,
       eliteSkillTimer: 4.0 + Math.random() * 2.5,
       skillLockTimer: 0,
@@ -301,6 +377,10 @@ export class EnemyManager {
     callbacks: EnemyUpdateCallbacks,
     isOpenWorld = false
   ): void {
+    if (isOpenWorld && this.pendingSpawns.length > 0) {
+      this.streamNearbySpawns(playerPos, 120);
+    }
+
     const playerInBossRoom =
       isOpenWorld ||
       (!bossGateLocked &&
@@ -338,7 +418,13 @@ export class EnemyManager {
         continue;
       }
 
-      // Open-World Distance Culling: sleep distant camps beyond 54m so 60+ monsters cost 0 CPU until you approach!
+      // Open-World Distance Culling: hide & sleep distant camps so 35+ SkinnedMeshes don't burn GPU/shadow pass from 200m away!
+      if (isOpenWorld && horizDistSq > 72 * 72) {
+        if (enemy.root.visible) enemy.root.visible = false;
+        if (enemy.state !== 'patrol') enemy.state = 'patrol';
+        continue;
+      }
+      if (!enemy.root.visible) enemy.root.visible = true;
       if (isOpenWorld && horizDistSq > 54 * 54) {
         if (enemy.state !== 'patrol') enemy.state = 'patrol';
         continue;
@@ -426,8 +512,8 @@ export class EnemyManager {
           enemy.animator.updateLocomotion(1.0);
           if (!enemy.chargeHitPlayer && dist <= (enemy.archetype.isMiniBoss ? 2.1 : 1.65)) {
             enemy.chargeHitPlayer = true;
-            callbacks.onSkillHitPlayer(Math.round(enemy.attack * 1.4), enemy.archetype.element);
-            this.vfx.spawnBurst(playerPos.clone().add(new THREE.Vector3(0, 1.1, 0)), 0xf97316, 10);
+            callbacks.onSkillHitPlayer(Math.round(enemy.attack * 1.4), enemy.archetype.element, enemy.chargeSignal, enemy);
+            this.vfx.spawnBurst(playerPos.clone().add(new THREE.Vector3(0, 1.1, 0)), enemy.chargeSignal === 'blue' ? 0x38bdf8 : 0xf97316, 10);
           }
           if (enemy.chargeTimer <= 0) {
             enemy.state = 'chase';
@@ -461,7 +547,9 @@ export class EnemyManager {
           if (impactDist <= impactRad) {
             callbacks.onSkillHitPlayer(
               Math.round(enemy.attack * (enemy.archetype.isBoss ? 1.85 : 1.5)),
-              enemy.archetype.element
+              enemy.archetype.element,
+              'red',
+              enemy
             );
           }
         }
@@ -517,17 +605,38 @@ export class EnemyManager {
             this.triggerEliteSkill(enemy, playerPos, difficulty, callbacks);
           }
 
-          // Standard Attack Windup
+          // Standard Attack Windup (🔵 Blue = Parryable [F] · 🔴 Red = Heavy Unblockable -> Dodge [Shift]!)
           if (dist <= enemy.archetype.attackRange && enemy.attackTimer <= 0) {
+            const redChance = enemy.archetype.isBoss
+              ? 0.34
+              : enemy.archetype.isMiniBoss
+                ? 0.3
+                : enemy.eliteAffix || enemy.archetype.kind === 'warrior' || enemy.archetype.kind === 'mutant'
+                  ? 0.22
+                  : 0.1;
+            const signal: AttackSignalKind = !enemy.archetype.isRanged && Math.random() < redChance ? 'red' : 'blue';
+            enemy.windupSignal = signal;
             enemy.state = 'windup';
-            enemy.windupTimer = enemy.windupTime;
+            enemy.windupTimer = signal === 'red' ? Math.max(0.62, enemy.windupTime * 1.32) : Math.max(0.42, enemy.windupTime);
             enemy.animator.playOnce(
-              enemy.archetype.isRanged ? 'cast' : 'attack1',
-              enemy.windupTime + 0.25,
-              1.35
+              enemy.archetype.isRanged ? 'cast' : signal === 'red' ? 'attack3' : 'attack1',
+              enemy.windupTimer + 0.25,
+              signal === 'red' ? 1.05 : 1.3
             );
             if (!enemy.archetype.isRanged) {
-              this.vfx.spawnShockwave(enemy.position, enemy.archetype.attackRange * 0.82, 0xf97316, enemy.windupTime);
+              this.vfx.spawnAttackSignalFlash(enemy.position, signal, enemy.windupTimer);
+              this.vfx.spawnShockwave(
+                enemy.position,
+                enemy.archetype.attackRange * (signal === 'red' ? 0.96 : 0.82),
+                signal === 'red' ? 0xef4444 : 0x38bdf8,
+                enemy.windupTimer
+              );
+              callbacks.onAttackSignal?.(signal);
+              if (signal === 'red') {
+                callbacks.onSkillCallout(enemy.position, '🔴 ĐÒN ĐỎ · NÉ! [SHIFT]', '#f87171');
+              }
+            } else {
+              this.vfx.spawnAttackSignalFlash(enemy.position, 'blue', 0.35);
             }
           } else if (dist > enemy.archetype.attackRange * 0.82) {
             const dir = toPlayer.clone().normalize();
@@ -565,9 +674,10 @@ export class EnemyManager {
               });
             }
           } else if (dist <= enemy.archetype.attackRange + 0.95) {
-            callbacks.onMeleeHitPlayer(enemy, enemy.attack);
+            const hitDmg = enemy.windupSignal === 'red' ? Math.round(enemy.attack * 1.38) : enemy.attack;
+            callbacks.onMeleeHitPlayer(enemy, hitDmg, enemy.windupSignal);
             if (enemy.lifesteal > 0) {
-              enemy.hp = Math.min(enemy.maxHp, enemy.hp + Math.round(enemy.attack * enemy.lifesteal));
+              enemy.hp = Math.min(enemy.maxHp, enemy.hp + Math.round(hitDmg * enemy.lifesteal));
             }
           }
           enemy.attackTimer = enemy.attackCooldown;
@@ -603,14 +713,17 @@ export class EnemyManager {
     const kind = enemy.archetype.kind;
     const aimYaw = Math.atan2(playerPos.x - enemy.position.x, playerPos.z - enemy.position.z);
 
-    // 1. SKELETON MINION: Cốt Trảo Đột Kích (Bone Lunge along Red Lane)
+    // 1. SKELETON MINION: Cốt Trảo Đột Kích (Blue Parryable Bone Lunge!)
     if (kind === 'minion' && dist >= 3.2 && dist <= 8.0) {
       enemy.skillTimer = 5.2 * diffCdMult;
       enemy.state = 'skill_cast';
       enemy.skillLockTimer = 0.56;
+      enemy.chargeSignal = 'blue';
       enemy.yaw = aimYaw;
       enemy.animator.playOnce('attack2', 0.6, 1.1);
-      callbacks.onSkillCallout(enemy.position, '⚠️ Cốt Trảo Đột Kích!', '#fb923c');
+      this.vfx.spawnAttackSignalFlash(enemy.position, 'blue', 0.55);
+      callbacks.onAttackSignal?.('blue');
+      callbacks.onSkillCallout(enemy.position, '🔵 Cốt Trảo Đột Kích! [F Đỡ]', '#38bdf8');
 
       const dir = new THREE.Vector3(Math.sin(aimYaw), 0, Math.cos(aimYaw));
       this.vfx.spawnLineTelegraph(
@@ -627,9 +740,9 @@ export class EnemyManager {
           enemy.chargeSpeed = 14.5;
           enemy.chargeTimer = 0.34;
           enemy.chargeHitPlayer = false;
-          this.vfx.spawnSlashArc(enemy.position, aimYaw, 0xf97316, 2.4);
+          this.vfx.spawnSlashArc(enemy.position, aimYaw, 0x38bdf8, 2.4);
         },
-        0xf97316
+        0x38bdf8
       );
       return true;
     }
@@ -658,14 +771,17 @@ export class EnemyManager {
       return true;
     }
 
-    // 1C. SHADOW NINJA (Ảnh Sát Yêu Nhẫn): Thuấn Bộ Lôi Trảm (Lightning dash + 2 thunder mines!)
+    // 1C. SHADOW NINJA (Ảnh Sát Yêu Nhẫn): Thuấn Bộ Lôi Trảm (Blue Parryable Lightning Dash + Red Thunder Mines!)
     if (kind === 'ninja' && dist >= 2.6 && dist <= 10.5) {
       enemy.skillTimer = 4.6 * diffCdMult;
       enemy.state = 'skill_cast';
       enemy.skillLockTimer = 0.54;
+      enemy.chargeSignal = 'blue';
       enemy.yaw = aimYaw;
       enemy.animator.playOnce('attack2', 0.5, 1.5);
-      callbacks.onSkillCallout(enemy.position, '⚡ Thuấn Bộ Lôi Trảm!', '#38bdf8');
+      this.vfx.spawnAttackSignalFlash(enemy.position, 'blue', 0.52);
+      callbacks.onAttackSignal?.('blue');
+      callbacks.onSkillCallout(enemy.position, '🔵 Thuấn Bộ Lôi Trảm! [F Đỡ]', '#38bdf8');
       const dir = new THREE.Vector3(Math.sin(aimYaw), 0, Math.cos(aimYaw));
       const startPos = enemy.position.clone();
       this.vfx.spawnLineTelegraph(
@@ -693,10 +809,10 @@ export class EnemyManager {
               (p, rad, dmg) => {
                 this.vfx.spawnLightningBolt(p, 0x38bdf8);
                 if (Math.hypot(playerPos.x - p.x, playerPos.z - p.z) <= rad + 0.3) {
-                  callbacks.onSkillHitPlayer(dmg, 'Loi');
+                  callbacks.onSkillHitPlayer(dmg, 'Loi', 'red', enemy);
                 }
               },
-              0x38bdf8
+              0xef4444
             );
           }
         },
@@ -735,10 +851,10 @@ export class EnemyManager {
         (pos, rad, dmg) => {
           this.vfx.spawnSwordRain(pos, rad, 0x38bdf8);
           if (Math.hypot(playerPos.x - pos.x, playerPos.z - pos.z) <= rad + 0.3) {
-            callbacks.onSkillHitPlayer(dmg, 'Thuy');
+            callbacks.onSkillHitPlayer(dmg, 'Thuy', 'red', enemy);
           }
         },
-        0x38bdf8
+        0xef4444
       );
       return true;
     }
@@ -792,11 +908,11 @@ export class EnemyManager {
             const fwd = new THREE.Vector3(Math.sin(aimYaw), 0, Math.cos(aimYaw));
             const ang = Math.acos(THREE.MathUtils.clamp(fwd.dot(toP.normalize()), -1, 1));
             if (ang <= coneAngle * 0.52) {
-              callbacks.onSkillHitPlayer(Math.round(enemy.attack * 1.3), 'Moc');
+              callbacks.onSkillHitPlayer(Math.round(enemy.attack * 1.3), 'Moc', 'red', enemy);
             }
           }
         },
-        0x22c55e
+        0xef4444
       );
       return true;
     }
@@ -812,7 +928,9 @@ export class EnemyManager {
       enemy.leapDuration = 0.88;
       enemy.yaw = aimYaw;
       enemy.animator.playOnce('spin', 0.85, 1.25);
-      callbacks.onSkillCallout(enemy.position, '💥 Cuồng Nộ Nhảy Giậm!', '#f97316');
+      callbacks.onSkillCallout(enemy.position, '🔴 Cuồng Nộ Nhảy Giậm! [NÉ]', '#ef4444');
+      this.vfx.spawnAttackSignalFlash(enemy.position, 'red', 0.72);
+      callbacks.onAttackSignal?.('red');
       this.vfx.spawnTelegraph(
         enemy.leapTarget.clone(),
         3.7,
@@ -821,7 +939,7 @@ export class EnemyManager {
         () => {
           // Resolved on landing in 'leaping' state!
         },
-        0xf97316
+        0xef4444
       );
       return true;
     }
@@ -853,7 +971,7 @@ export class EnemyManager {
             enemy.animator.playOnce('attack3', 0.38, 1.6);
             this.vfx.spawnSlashArc(enemy.position, enemy.yaw, 0xf43f5e, 2.7);
             if (Math.hypot(playerPos.x - pos.x, playerPos.z - pos.z) <= rad + 0.3) {
-              callbacks.onSkillHitPlayer(dmg, 'Ma');
+              callbacks.onSkillHitPlayer(dmg, 'Ma', 'red', enemy);
             }
           },
           0xf43f5e
@@ -892,7 +1010,9 @@ export class EnemyManager {
         enemy.state = 'skill_cast';
         enemy.skillLockTimer = 0.98;
         enemy.animator.playOnce('castRaise', 0.95, 1.0);
-        callbacks.onSkillCallout(enemy.position, '⚠️ Địa Liệt Chấn Thiên!', '#f97316');
+        callbacks.onSkillCallout(enemy.position, '🔴 Địa Liệt Chấn Thiên! [NÉ]', '#ef4444');
+        this.vfx.spawnAttackSignalFlash(enemy.position, 'red', 0.85);
+        callbacks.onAttackSignal?.('red');
         const slamOrigin = enemy.position.clone();
         this.vfx.spawnTelegraph(
           slamOrigin,
@@ -903,19 +1023,22 @@ export class EnemyManager {
             if (enemy.state === 'dead') return;
             enemy.animator.playOnce('attack3', 0.4, 1.5);
             if (Math.hypot(playerPos.x - pos.x, playerPos.z - pos.z) <= rad + 0.35) {
-              callbacks.onSkillHitPlayer(dmg, 'Tho');
+              callbacks.onSkillHitPlayer(dmg, 'Tho', 'red', enemy);
             }
           },
-          0xf97316
+          0xef4444
         );
         return true;
       } else {
-        // Juggernaut Charge!
+        // Juggernaut Charge! (RED UNBLOCKABLE!)
         enemy.state = 'skill_cast';
         enemy.skillLockTimer = 0.88;
+        enemy.chargeSignal = 'red';
         enemy.yaw = aimYaw;
         enemy.animator.playOnce('castRaise', 0.8, 1.1);
-        callbacks.onSkillCallout(enemy.position, '⚠️ Cuồng Bạo Xung Phong!', '#ef4444');
+        this.vfx.spawnAttackSignalFlash(enemy.position, 'red', 0.8);
+        callbacks.onAttackSignal?.('red');
+        callbacks.onSkillCallout(enemy.position, '🔴 Cuồng Bạo Xung Phong! [NÉ]', '#ef4444');
         const dir = new THREE.Vector3(Math.sin(aimYaw), 0, Math.cos(aimYaw));
         this.vfx.spawnLineTelegraph(
           enemy.position,
@@ -979,7 +1102,7 @@ export class EnemyManager {
           Math.round(enemy.attack * 1.15),
           (pos, rad, dmg) => {
             if (Math.hypot(playerPos.x - pos.x, playerPos.z - pos.z) <= rad + 0.3) {
-              callbacks.onSkillHitPlayer(dmg, 'Ma');
+              callbacks.onSkillHitPlayer(dmg, 'Ma', 'red', enemy);
             }
             this.vfx.spawnHazardPool(pos, rad, 4.2, Math.round(enemy.attack * 0.35), 0xa855f7, 'Ma');
           },
@@ -1041,12 +1164,15 @@ export class EnemyManager {
         }
         return true;
       } else if (pattern === 1) {
-        // Juggernaut Charge
+        // Juggernaut Charge (RED UNBLOCKABLE!)
         enemy.state = 'skill_cast';
         enemy.skillLockTimer = 0.85;
+        enemy.chargeSignal = 'red';
         enemy.yaw = aimYaw;
         enemy.animator.playOnce('castRaise', 0.8, 1.15);
-        callbacks.onSkillCallout(enemy.position, '⚠️ Thủ Lĩnh Xung Phong!', '#f97316');
+        this.vfx.spawnAttackSignalFlash(enemy.position, 'red', 0.8);
+        callbacks.onAttackSignal?.('red');
+        callbacks.onSkillCallout(enemy.position, '🔴 Thủ Lĩnh Xung Phong! [NÉ]', '#ef4444');
         const dir = new THREE.Vector3(Math.sin(aimYaw), 0, Math.cos(aimYaw));
         this.vfx.spawnLineTelegraph(
           enemy.position,
@@ -1063,15 +1189,17 @@ export class EnemyManager {
             enemy.chargeTimer = 0.6;
             enemy.chargeHitPlayer = false;
           },
-          0xf97316
+          0xef4444
         );
         return true;
       } else {
-        // Triple Seismic Slam Ring
+        // Triple Seismic Slam Ring (RED UNBLOCKABLE!)
         enemy.state = 'skill_cast';
         enemy.skillLockTimer = 0.95;
         enemy.animator.playOnce('spin', 0.9, 1.15);
-        callbacks.onSkillCallout(enemy.position, '💥 Chấn Thiên Đại Địa!', '#c084fc');
+        this.vfx.spawnAttackSignalFlash(enemy.position, 'red', 0.85);
+        callbacks.onAttackSignal?.('red');
+        callbacks.onSkillCallout(enemy.position, '🔴 Chấn Thiên Đại Địa! [NÉ]', '#ef4444');
         this.vfx.spawnTelegraph(
           enemy.position.clone(),
           4.4,
@@ -1079,10 +1207,10 @@ export class EnemyManager {
           Math.round(enemy.attack * 1.5),
           (pos, rad, dmg) => {
             if (Math.hypot(playerPos.x - pos.x, playerPos.z - pos.z) <= rad + 0.35) {
-              callbacks.onSkillHitPlayer(dmg, 'Tho');
+              callbacks.onSkillHitPlayer(dmg, 'Tho', 'red', enemy);
             }
           },
-          0xc084fc
+          0xef4444
         );
         return true;
       }
@@ -1121,7 +1249,9 @@ export class EnemyManager {
         enemy.skillLockTimer = 1.05;
         enemy.yaw = aimYaw;
         enemy.animator.playOnce('castRaise', 0.95, 1.1);
-        callbacks.onSkillCallout(enemy.position, '⚠️ MA QUANG HOÀNH TRẢM!', '#f43f5e');
+        this.vfx.spawnAttackSignalFlash(enemy.position, 'red', 0.9);
+        callbacks.onAttackSignal?.('red');
+        callbacks.onSkillCallout(enemy.position, '🔴 MA QUANG HOÀNH TRẢM! [NÉ]', '#ef4444');
         const coneAngle = (110 * Math.PI) / 180;
         const coneRad = 8.8;
         const origin = enemy.position.clone();
@@ -1154,7 +1284,7 @@ export class EnemyManager {
               const fwd = new THREE.Vector3(Math.sin(aimYaw), 0, Math.cos(aimYaw));
               const ang = Math.acos(THREE.MathUtils.clamp(fwd.dot(toP.normalize()), -1, 1));
               if (ang <= coneAngle * 0.52) {
-                callbacks.onSkillHitPlayer(Math.round(enemy.attack * 1.65), 'Ma');
+                callbacks.onSkillHitPlayer(Math.round(enemy.attack * 1.65), 'Ma', 'red', enemy);
               }
             }
           },
@@ -1171,7 +1301,9 @@ export class EnemyManager {
         enemy.leapDuration = 1.02;
         enemy.yaw = aimYaw;
         enemy.animator.playOnce('spin', 1.0, 1.2);
-        callbacks.onSkillCallout(enemy.position, '☄️ THIÊN MA GIÁNG THẾ!', '#f97316');
+        this.vfx.spawnAttackSignalFlash(enemy.position, 'red', 0.9);
+        callbacks.onAttackSignal?.('red');
+        callbacks.onSkillCallout(enemy.position, '🔴 THIÊN MA GIÁNG THẾ! [NÉ]', '#ef4444');
         this.vfx.spawnTelegraph(
           enemy.leapTarget.clone(),
           4.9,
@@ -1206,7 +1338,7 @@ export class EnemyManager {
             (pos, rad, dmg) => {
               this.vfx.spawnLightningBolt(pos, 0xe879f9);
               if (Math.hypot(playerPos.x - pos.x, playerPos.z - pos.z) <= rad + 0.35) {
-                callbacks.onSkillHitPlayer(dmg, 'Loi');
+                callbacks.onSkillHitPlayer(dmg, 'Loi', 'red', enemy);
               }
             },
             0xe879f9
@@ -1269,7 +1401,7 @@ export class EnemyManager {
             Math.round(enemy.attack * 1.2),
             (p, rad, dmg) => {
               if (Math.hypot(playerPos.x - p.x, playerPos.z - p.z) <= rad + 0.3) {
-                callbacks.onSkillHitPlayer(dmg, 'Hoa');
+                callbacks.onSkillHitPlayer(dmg, 'Hoa', 'red', enemy);
               }
               this.vfx.spawnHazardPool(p, rad, 5.2, Math.round(enemy.attack * 0.42), 0xf97316, 'Hoa');
             },
@@ -1303,7 +1435,7 @@ export class EnemyManager {
         Math.round(enemy.attack * 1.4),
         (pos, rad, dmg) => {
           if (Math.hypot(playerPos.x - pos.x, playerPos.z - pos.z) <= rad + 0.3) {
-            callbacks.onSkillHitPlayer(dmg, 'Hoa');
+            callbacks.onSkillHitPlayer(dmg, 'Hoa', 'red', enemy);
           }
         },
         0xef4444
@@ -1317,7 +1449,7 @@ export class EnemyManager {
         Math.round(enemy.attack * 1.25),
         (pos, rad, dmg) => {
           if (Math.hypot(playerPos.x - pos.x, playerPos.z - pos.z) <= rad + 0.3) {
-            callbacks.onSkillHitPlayer(dmg, 'Tho');
+            callbacks.onSkillHitPlayer(dmg, 'Tho', 'red', enemy);
           }
         },
         0xfbbf24
@@ -1334,7 +1466,7 @@ export class EnemyManager {
           (pos, rad, dmg) => {
             this.vfx.spawnLightningBolt(pos, 0x22d3ee);
             if (Math.hypot(playerPos.x - pos.x, playerPos.z - pos.z) <= rad + 0.3) {
-              callbacks.onSkillHitPlayer(dmg, 'Loi');
+              callbacks.onSkillHitPlayer(dmg, 'Loi', 'red', enemy);
             }
           },
           0x22d3ee
@@ -1349,7 +1481,7 @@ export class EnemyManager {
         Math.round(enemy.attack * 1.3),
         (pos, rad, dmg) => {
           if (Math.hypot(playerPos.x - pos.x, playerPos.z - pos.z) <= rad + 0.3) {
-            callbacks.onSkillHitPlayer(dmg, 'Ma');
+            callbacks.onSkillHitPlayer(dmg, 'Ma', 'red', enemy);
             if (enemy.state !== 'dead') {
               enemy.hp = Math.min(enemy.maxHp, enemy.hp + Math.round(enemy.maxHp * 0.16));
             }

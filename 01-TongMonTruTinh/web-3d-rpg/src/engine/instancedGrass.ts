@@ -96,11 +96,11 @@ export function createInstancedGrassField(params: {
   isBlockedForGrass: (x: number, z: number) => boolean;
   initialCount?: number;
 }): InstancedGrassField {
-  const ultraInstances = 9000;
-  const balancedInstances = 5500;
-  const fastInstances = 2200;
+  const ultraInstances = 5500;
+  const balancedInstances = 2400;
+  const fastInstances = 1100;
   const maxInstances = ultraInstances;
-  const radius = 54;
+  const radius = 48;
   const palette = getZoneGrassPalette(params.zoneId);
   const geo = createGrassBladeGeometry(palette.bladeHeight);
 
@@ -227,13 +227,15 @@ export function createInstancedGrassField(params: {
   let lastCenterX = 99999;
   let lastCenterZ = 99999;
   let activeCount = mesh.count;
+  let pendingRebuild = false;
+  let rebuildCursor = 0;
+  const BLADES_PER_FRAME = 450;
 
-  const rebuildWindow = (cx: number, cz: number): void => {
-    lastCenterX = cx;
-    lastCenterZ = cz;
+  const updateRange = (startIdx: number, endIdx: number, cx: number, cz: number): void => {
     const minGrassY = params.hasWater ? WATER_LEVEL + 0.55 : -999;
+    const limit = Math.min(endIdx, activeCount);
 
-    for (let i = 0; i < activeCount; i++) {
+    for (let i = startIdx; i < limit; i++) {
       // Snap local blade world coords to a stable 0.5m grid so blades stay rooted in place as the window slides!
       const rawX = cx + offsetsX[i];
       const rawZ = cz + offsetsZ[i];
@@ -241,7 +243,6 @@ export function createInstancedGrassField(params: {
       const gz = Math.floor(rawZ * 2) * 0.5 + (offsetsZ[i] - Math.floor(offsetsZ[i])) * 0.45;
 
       const gy = params.getGroundHeight(gx, gz);
-      // Skip underwater, steep cliffs (height delta check), or roads/plazas
       if (gy < minGrassY || params.isBlockedForGrass(gx, gz)) {
         dummy.position.set(gx, -500, gz);
         dummy.scale.setScalar(0.0001);
@@ -268,22 +269,41 @@ export function createInstancedGrassField(params: {
     mesh.instanceMatrix.needsUpdate = true;
   };
 
-  rebuildWindow(0, 0);
+  const rebuildWindowFull = (cx: number, cz: number): void => {
+    lastCenterX = cx;
+    lastCenterZ = cz;
+    pendingRebuild = false;
+    rebuildCursor = 0;
+    updateRange(0, activeCount, cx, cz);
+  };
+
+  rebuildWindowFull(0, 0);
 
   return {
     mesh,
     update: (playerPos: THREE.Vector3) => {
       const dx = playerPos.x - lastCenterX;
       const dz = playerPos.z - lastCenterZ;
-      if (dx * dx + dz * dz > 36) {
-        // Re-center every 6m of travel
-        rebuildWindow(Math.round(playerPos.x / 6) * 6, Math.round(playerPos.z / 6) * 6);
+      if (dx * dx + dz * dz > 64) {
+        // Queue time-sliced re-center every 8m of travel (zero single-frame CPU hitch!)
+        lastCenterX = Math.round(playerPos.x / 8) * 8;
+        lastCenterZ = Math.round(playerPos.z / 8) * 8;
+        pendingRebuild = true;
+        rebuildCursor = 0;
+      }
+      if (pendingRebuild) {
+        const nextEnd = Math.min(activeCount, rebuildCursor + BLADES_PER_FRAME);
+        updateRange(rebuildCursor, nextEnd, lastCenterX, lastCenterZ);
+        rebuildCursor = nextEnd;
+        if (rebuildCursor >= activeCount) {
+          pendingRebuild = false;
+        }
       }
     },
     setQuality: (quality: GraphicsQualityPreset) => {
       activeCount = quality === 'ultra' ? ultraInstances : quality === 'balanced' ? balancedInstances : fastInstances;
       mesh.count = activeCount;
-      rebuildWindow(lastCenterX, lastCenterZ);
+      rebuildWindowFull(lastCenterX, lastCenterZ);
     },
     dispose: () => {
       geo.dispose();

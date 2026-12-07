@@ -114,6 +114,8 @@ import {
   getElementMultiplier,
   grantXp,
   performBreakthrough,
+  resolveDefenseOutcome,
+  resolvePlungeImpact,
   switchHeroClass,
   tickBladeSpirit,
   useHealingPill,
@@ -669,9 +671,9 @@ describe('Thanh Van Bi Canh 3D - Core RPG Engine & Transforming Hengdao', () => 
     expect(clamped.position.y).toBeGreaterThanOrEqual(groundAtCam + 0.57);
   });
 
-  it('generates 6 distinct 1,040m x 1,040m Open Zones with compass-symmetric portals, separated Boss plateaus, dual Male/Female Elders & walkable sky islands', () => {
+  it('generates 6 distinct 2,000m x 2,000m Open Zones with compass-symmetric portals, separated Boss plateaus, dual Male/Female Elders & 6 walkable sky islands', () => {
     expect(OPEN_WORLD_REGIONS.length).toBe(6);
-    expect(OPEN_ZONE_HALF_SIZE).toBeGreaterThanOrEqual(520);
+    expect(OPEN_ZONE_HALF_SIZE).toBeGreaterThanOrEqual(1000);
 
     const allEnemyKindsAcrossWorld = new Set<string>();
     const allPlateauNames = new Set<string>();
@@ -686,7 +688,7 @@ describe('Thanh Van Bi Canh 3D - Core RPG Engine & Transforming Hengdao', () => 
       expect(bp.portals.length).toBeGreaterThanOrEqual(2);
       expect(bp.waypoints.length).toBe(5);
       expect(bp.plateaus.length).toBe(4);
-      expect(bp.floatingIslands.length).toBe(4);
+      expect(bp.floatingIslands.length).toBe(6);
       expect(bp.elders.length).toBeGreaterThanOrEqual(1);
       for (const pl of bp.plateaus) allPlateauNames.add(pl.name);
 
@@ -726,9 +728,9 @@ describe('Thanh Van Bi Canh 3D - Core RPG Engine & Transforming Hengdao', () => 
         expect(getZoneTerrainHeight(region.id, br.x, br.z)).toBeGreaterThan(WATER_LEVEL + 0.5);
       }
 
-      // Sealed camp chests + 4 Sky Island chests!
+      // Sealed camp chests + 6 Sky Island chests!
       expect(bp.campChests.length).toBeGreaterThanOrEqual(7);
-      expect(bp.chests.length).toBe(bp.campChests.length + 4);
+      expect(bp.chests.length).toBe(bp.campChests.length + bp.floatingIslands.length);
       for (const cc of bp.campChests) {
         expect(cc.guardIds.length).toBeGreaterThanOrEqual(3);
         expect(bp.chests.some((c) => c.id === cc.chestId)).toBe(true);
@@ -963,10 +965,10 @@ describe('Thanh Van Bi Canh 3D - Core RPG Engine & Transforming Hengdao', () => 
     expect(burning.applyBurningSec).toBeGreaterThanOrEqual(4);
   });
 
-  it('manages 24-Hero Genshin Quick-Swap Party state, off-field cooldowns, energy orb sharing & zone grass palettes', () => {
+  it('manages 36-Hero Genshin Quick-Swap Party state, off-field cooldowns, energy orb sharing & zone grass palettes', () => {
     const p = createInitialPlayerState('KiemTu', 'tu_la');
     const roster = createPartyRoster(p);
-    expect(Object.keys(roster).length).toBe(24);
+    expect(Object.keys(roster).length).toBe(36);
     expect(Object.keys(roster).sort()).toEqual([...ALL_HERO_IDS].sort());
 
     const activeCds: { skillCds: [number, number, number]; ultCd: number; chargeCd: number } = {
@@ -1048,8 +1050,12 @@ describe('Thanh Van Bi Canh 3D - Core RPG Engine & Transforming Hengdao', () => 
     expect(() => audio.updateBgm(0.016, true, true)).not.toThrow();
   });
 
-  it('defines 24 unique VRM Heroes (21 Female + 3 Male with Chinese Donghua Goddesses, Bikini, Midriff, Kimono & Hanfu), 24 unique Ultimates & 4 Water Reactions', () => {
-    expect(ALL_HERO_IDS.length).toBe(24);
+  it('defines 36 unique Playable Heroes (33 Female + 3 Male with 12 newest Sketchfab Heroines sorted first), 36 unique Ultimates & 4 Water Reactions', () => {
+    expect(ALL_HERO_IDS.length).toBe(36);
+    // All 12 newest Sketchfab heroines are placed first in the hero selection roster!
+    for (let i = 0; i < 12; i++) {
+      expect(HERO_CLASSES[ALL_HERO_IDS[i]].modelKey.startsWith('Sf')).toBe(true);
+    }
     const modelKeys = new Set<string>();
     const ultKinds = new Set<string>();
     let femaleCount = 0;
@@ -1064,10 +1070,10 @@ describe('Thanh Van Bi Canh 3D - Core RPG Engine & Transforming Hengdao', () => 
       modelKeys.add(hero.modelKey);
       ultKinds.add(hero.ultimate.kind);
     }
-    expect(femaleCount).toBe(21);
+    expect(femaleCount).toBe(33);
     expect(maleCount).toBe(3);
-    expect(modelKeys.size).toBe(24);
-    expect(ultKinds.size).toBe(24);
+    expect(modelKeys.size).toBe(36);
+    expect(ultKinds.size).toBe(36);
 
     const squad = buildDefaultSquadFor('ThuyTien');
     expect(squad.length).toBe(4);
@@ -1334,5 +1340,93 @@ describe('Thanh Van Bi Canh 3D - Core RPG Engine & Transforming Hengdao', () => 
     expect(tr('Xin chào', 'Hello')).toBe('Hello');
     expect(getRealmLabel(0, 'Luyện Khí')).toBe('Qi Condensation');
     setLanguage('vi');
+  });
+
+  it('resolves Blue-Parry vs Red-Unblockable defense outcomes cleanly (Parry, Guard Break, Perfect Dodge)', () => {
+    // Blue attack + active Parry -> Parried! 0 dmg, stuns attacker, resets parry CD, grants Spirit & MP
+    const parried = resolveDefenseOutcome({ signal: 'blue', parryActive: true, dodgeActive: false });
+    expect(parried.kind).toBe('parried');
+    expect(parried.damageMultiplier).toBe(0);
+    expect(parried.stunAttackerSec).toBeGreaterThan(1.5);
+    expect(parried.resetParryCd).toBe(true);
+    expect(parried.bladeSpiritGain).toBeGreaterThanOrEqual(20);
+
+    // Red attack + active Parry -> Guard Broken! Unblockable deals 1.25x dmg & does not reset parry CD
+    const broken = resolveDefenseOutcome({ signal: 'red', parryActive: true, dodgeActive: false });
+    expect(broken.kind).toBe('guard_broken');
+    expect(broken.damageMultiplier).toBeGreaterThan(1.0);
+    expect(broken.stunAttackerSec).toBe(0);
+    expect(broken.resetParryCd).toBe(false);
+
+    // Red attack + active Dodge -> Perfect Dodge! 0 dmg + generous rewards
+    const dodgedRed = resolveDefenseOutcome({ signal: 'red', parryActive: false, dodgeActive: true });
+    expect(dodgedRed.kind).toBe('perfect_dodge');
+    expect(dodgedRed.damageMultiplier).toBe(0);
+    expect(dodgedRed.mpGain).toBeGreaterThanOrEqual(18);
+
+    // Unprotected hit
+    const rawHit = resolveDefenseOutcome({ signal: 'blue', parryActive: false, dodgeActive: false });
+    expect(rawHit.kind).toBe('hit');
+    expect(rawHit.damageMultiplier).toBe(1.0);
+
+    // Aerial Plunge Slam Cooldown: deals damage + spawns lightning ONLY when cooldown <= 0
+    const plungeReady = resolvePlungeImpact(1.8, 0);
+    expect(plungeReady.triggered).toBe(true);
+    expect(plungeReady.dealsDamage).toBe(true);
+    expect(plungeReady.spawnsLightning).toBe(true);
+    expect(plungeReady.nextCooldown).toBeGreaterThanOrEqual(5);
+
+    const plungeOnCd = resolvePlungeImpact(1.8, 3.2);
+    expect(plungeOnCd.triggered).toBe(true);
+    expect(plungeOnCd.dealsDamage).toBe(false);
+    expect(plungeOnCd.spawnsLightning).toBe(false);
+    expect(plungeOnCd.nextCooldown).toBeCloseTo(3.2, 2);
+  });
+
+  it('ships all 12 rigged, lightweight Sketchfab GLB heroines with full humanoid skeletons on disk', async () => {
+    const fsMod = 'node:fs';
+    const urlMod = 'node:url';
+    const fs = (await import(/* @vite-ignore */ fsMod)) as {
+      existsSync(p: string): boolean;
+      readFileSync(p: string): Uint8Array;
+    };
+    const { fileURLToPath } = (await import(/* @vite-ignore */ urlMod)) as {
+      fileURLToPath(u: URL): string;
+    };
+    const expectedFiles = [
+      'sf_shirayume_wraith.glb',
+      'sf_mielsie_snowberry.glb',
+      'sf_vampire_girl.glb',
+      'sf_asian_hoodie.glb',
+      'sf_jett_valorant.glb',
+      'sf_school_fighter.glb',
+      'sf_japanese_fighter.glb',
+      'sf_volleyball_girl.glb',
+      'sf_punk_girl.glb',
+      'sf_sexy_girl.glb',
+      'sf_leggings_girl.glb',
+      'sf_just_a_girl.glb',
+    ];
+    const requiredBones = ['hips', 'spine', 'head', 'leftarm', 'rightarm', 'righthand', 'leftupleg', 'leftleg', 'rightupleg', 'rightleg'];
+    const decoder = new TextDecoder('utf-8');
+    for (const file of expectedFiles) {
+      const fullPath = fileURLToPath(new URL(`../public/models/sketchfab/${file}`, import.meta.url));
+      expect(fs.existsSync(fullPath)).toBe(true);
+      const bytes = fs.readFileSync(fullPath);
+      expect(bytes.byteLength).toBeGreaterThan(200_000);
+      expect(bytes.byteLength).toBeLessThan(5 * 1024 * 1024);
+      const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+      expect(dv.getUint32(0, true)).toBe(0x46546c67);
+      const jsonLen = dv.getUint32(12, true);
+      const json = JSON.parse(decoder.decode(bytes.subarray(20, 20 + jsonLen)));
+      expect(Array.isArray(json.skins) && json.skins.length).toBeGreaterThanOrEqual(1);
+      expect(json.skins[0].joints.length).toBeGreaterThanOrEqual(20);
+      const normNodes = new Set<string>(
+        (json.nodes as Array<{ name?: string }>).filter((n) => n.name).map((n) => normalizeBoneName(n.name!))
+      );
+      for (const bone of requiredBones) {
+        expect(normNodes.has(bone)).toBe(true);
+      }
+    }
   });
 });

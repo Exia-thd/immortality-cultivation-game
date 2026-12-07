@@ -52,9 +52,9 @@ public partial class MainWindow : Window
             );
             Directory.CreateDirectory(userDataDir);
 
-            // Force hardware Direct3D11 GPU rasterization & zero-copy compositing for silky 60 FPS!
+            // Prefer discrete GPU (e.g. NVIDIA GTX on Optimus laptops) & avoid --enable-zero-copy D3D11 stalls!
             var envOptions = new CoreWebView2EnvironmentOptions(
-                "--enable-gpu-rasterization --enable-zero-copy --ignore-gpu-blocklist --use-angle=d3d11 --autoplay-policy=no-user-gesture-required"
+                "--force_high_performance_gpu --enable-gpu-rasterization --ignore-gpu-blocklist --use-angle=d3d11 --autoplay-policy=no-user-gesture-required"
             );
 
             var env = await CoreWebView2Environment.CreateAsync(null, userDataDir, envOptions);

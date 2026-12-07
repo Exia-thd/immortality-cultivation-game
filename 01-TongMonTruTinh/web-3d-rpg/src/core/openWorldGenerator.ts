@@ -21,8 +21,8 @@ import {
   MonsterModelKey,
 } from './types';
 
-export const OPEN_ZONE_HALF_SIZE = 520; // Lush 1,040m x 1,040m Open Zone (2.4x denser flora & scenic landmarks!)
-export const OPEN_ZONE_PLAYABLE_RADIUS = 460;
+export const OPEN_ZONE_HALF_SIZE = 1000; // Vast 2,000m x 2,000m Open Zone (~4x area, progressive 4x4 chunk streaming!)
+export const OPEN_ZONE_PLAYABLE_RADIUS = 900;
 export const WATER_LEVEL = -1.2;
 
 export type OpenWorldRegionId =
@@ -160,7 +160,7 @@ export const OPEN_WORLD_REGIONS: readonly OpenWorldRegion[] = [
     tierLevel: 1,
     skyHex: 0x62b4e6,
     fogHex: 0x9ad7f5,
-    fogDensity: 0.00145,
+    fogDensity: 0.00095,
     groundHex: 0x4c8549,
     accentHex: 0xb0a68b,
     hemiSkyHex: 0xe0f2fe,
@@ -185,7 +185,7 @@ export const OPEN_WORLD_REGIONS: readonly OpenWorldRegion[] = [
     tierLevel: 2,
     skyHex: 0x3b8c7c,
     fogHex: 0x65b8a6,
-    fogDensity: 0.00175,
+    fogDensity: 0.00115,
     groundHex: 0x2f6845,
     accentHex: 0x668265,
     hemiSkyHex: 0xa7f3d0,
@@ -200,7 +200,7 @@ export const OPEN_WORLD_REGIONS: readonly OpenWorldRegion[] = [
     miniBossModel: 'Ninja',
     bossName: 'Trúc Lâm Ma Tướng',
     bossModel: 'Brute',
-    bossPos: { x: 185, z: -185 },
+    bossPos: { x: 340, z: -340 },
   },
   {
     id: 'peach_valley',
@@ -213,7 +213,7 @@ export const OPEN_WORLD_REGIONS: readonly OpenWorldRegion[] = [
     tierLevel: 3,
     skyHex: 0xe39582,
     fogHex: 0xebb1a0,
-    fogDensity: 0.00155,
+    fogDensity: 0.00105,
     groundHex: 0x6a833d,
     accentHex: 0xc29f7d,
     hemiSkyHex: 0xfde68a,
@@ -228,7 +228,7 @@ export const OPEN_WORLD_REGIONS: readonly OpenWorldRegion[] = [
     miniBossModel: 'Paladin',
     bossName: 'Huyết Hầu Sơn Vương',
     bossModel: 'Maw',
-    bossPos: { x: -190, z: -195 },
+    bossPos: { x: -350, z: -360 },
   },
   {
     id: 'snow_peaks',
@@ -241,7 +241,7 @@ export const OPEN_WORLD_REGIONS: readonly OpenWorldRegion[] = [
     tierLevel: 4,
     skyHex: 0x99c4e6,
     fogHex: 0xc4e2f7,
-    fogDensity: 0.00165,
+    fogDensity: 0.0011,
     groundHex: 0xe2efff,
     accentHex: 0x94a3b8,
     hemiSkyHex: 0xf0f9ff,
@@ -256,7 +256,7 @@ export const OPEN_WORLD_REGIONS: readonly OpenWorldRegion[] = [
     miniBossModel: 'Warrok',
     bossName: 'Tuyết Sơn Ma Hoàng',
     bossModel: 'Brute',
-    bossPos: { x: 0, z: -220 },
+    bossPos: { x: 0, z: -410 },
   },
   {
     id: 'volcanic_basin',
@@ -269,7 +269,7 @@ export const OPEN_WORLD_REGIONS: readonly OpenWorldRegion[] = [
     tierLevel: 5,
     skyHex: 0x7a2b1d,
     fogHex: 0xa34332,
-    fogDensity: 0.00185,
+    fogDensity: 0.0012,
     groundHex: 0x47261c,
     accentHex: 0x733a27,
     hemiSkyHex: 0xfdba74,
@@ -284,7 +284,7 @@ export const OPEN_WORLD_REGIONS: readonly OpenWorldRegion[] = [
     miniBossModel: 'Mutant',
     bossName: 'Xích Viêm Ma Đế',
     bossModel: 'Demon',
-    bossPos: { x: 195, z: 185 },
+    bossPos: { x: 360, z: 345 },
   },
   {
     id: 'thunder_ruins',
@@ -297,7 +297,7 @@ export const OPEN_WORLD_REGIONS: readonly OpenWorldRegion[] = [
     tierLevel: 6,
     skyHex: 0x3f2a66,
     fogHex: 0x5c4291,
-    fogDensity: 0.00175,
+    fogDensity: 0.00115,
     groundHex: 0x3c3454,
     accentHex: 0x605480,
     hemiSkyHex: 0xd8b4fe,
@@ -312,7 +312,7 @@ export const OPEN_WORLD_REGIONS: readonly OpenWorldRegion[] = [
     miniBossModel: 'Wizard',
     bossName: 'Khô Mộc Yêu Vương',
     bossModel: 'Pumpkinhulk',
-    bossPos: { x: 180, z: -185 },
+    bossPos: { x: 335, z: -350 },
   },
 ] as const;
 
@@ -324,8 +324,8 @@ export function isValidZoneId(id: string | undefined): id is OpenWorldRegionId {
   return OPEN_WORLD_REGIONS.some((r) => r.id === id);
 }
 
-const PORTAL_DIST = 412;
-const ARRIVAL_DIST = 382;
+const PORTAL_DIST = 820;
+const ARRIVAL_DIST = 770;
 
 function makePortal(
   fromZone: OpenWorldRegionId,
@@ -391,93 +391,105 @@ export function getZonePlateaus(zoneId: OpenWorldRegionId): PlateauSpec[] {
   switch (zoneId) {
     case 'sanctuary':
       return [
-        { id: 'sanctuary-p1', name: 'Đỉnh Vọng Vân (Đông Bắc)', x: 205, z: -195, radius: 52, height: 24, monument: 'BellStructure' },
-        { id: 'sanctuary-p2', name: 'Kiếm Đài Thanh Phong (Tây Bắc)', x: -215, z: -175, radius: 50, height: 22, monument: 'Dragon' },
-        { id: 'sanctuary-p3', name: 'Linh Dược Viên (Đông Nam)', x: 195, z: 210, radius: 48, height: 18, monument: 'MainAltar' },
-        { id: 'sanctuary-p4', name: 'Tàng Kinh Cổ Các (Tây Nam)', x: -210, z: 195, radius: 48, height: 20, monument: 'ArchBanner' },
+        { id: 'sanctuary-p1', name: 'Đỉnh Vọng Vân (Đông Bắc)', x: 360, z: -345, radius: 64, height: 26, monument: 'BellStructure' },
+        { id: 'sanctuary-p2', name: 'Kiếm Đài Thanh Phong (Tây Bắc)', x: -380, z: -315, radius: 62, height: 24, monument: 'Dragon' },
+        { id: 'sanctuary-p3', name: 'Linh Dược Viên (Đông Nam)', x: 345, z: 375, radius: 58, height: 20, monument: 'MainAltar' },
+        { id: 'sanctuary-p4', name: 'Tàng Kinh Cổ Các (Tây Nam)', x: -375, z: 345, radius: 58, height: 22, monument: 'ArchBanner' },
       ];
     case 'bamboo_forest':
       return [
-        { id: 'bamboo-p1', name: 'Trúc Lâm Ma Điện (Đông Bắc)', x: 185, z: -185, radius: 56, height: 26, monument: 'MainAltar' },
-        { id: 'bamboo-p2', name: 'Thanh Trúc Cổ Đình (Tây Bắc)', x: -205, z: -210, radius: 48, height: 22, monument: 'ArchBanner' },
-        { id: 'bamboo-p3', name: 'U Tuyền Trúc Khê (Đông Nam)', x: 225, z: 180, radius: 46, height: 19, monument: 'Shrine' },
-        { id: 'bamboo-p4', name: 'Kiếm Sư Tĩnh Thất (Tây Nam)', x: -190, z: 195, radius: 48, height: 21, monument: 'BellStructure' },
+        { id: 'bamboo-p1', name: 'Trúc Lâm Ma Điện (Đông Bắc)', x: 340, z: -340, radius: 68, height: 28, monument: 'MainAltar' },
+        { id: 'bamboo-p2', name: 'Thanh Trúc Cổ Đình (Tây Bắc)', x: -370, z: -375, radius: 58, height: 24, monument: 'ArchBanner' },
+        { id: 'bamboo-p3', name: 'U Tuyền Trúc Khê (Đông Nam)', x: 405, z: 325, radius: 56, height: 21, monument: 'Shrine' },
+        { id: 'bamboo-p4', name: 'Kiếm Sư Tĩnh Thất (Tây Nam)', x: -345, z: 350, radius: 58, height: 23, monument: 'BellStructure' },
       ];
     case 'peach_valley':
       return [
-        { id: 'peach-p1', name: 'Huyết Hầu Sơn Đỉnh (Tây Bắc)', x: -190, z: -195, radius: 56, height: 25, monument: 'MainAltar' },
-        { id: 'peach-p2', name: 'Anh Đào Nguyệt Các (Đông Bắc)', x: 200, z: -185, radius: 50, height: 21, monument: 'ArchBanner' },
-        { id: 'peach-p3', name: 'Hồ Tiên Hoa Viên (Đông Nam)', x: 190, z: 205, radius: 48, height: 18, monument: 'Shrine' },
-        { id: 'peach-p4', name: 'Hoàng Hôn Cổ Tự (Tây Nam)', x: -215, z: 175, radius: 48, height: 22, monument: 'Dragon' },
+        { id: 'peach-p1', name: 'Huyết Hầu Sơn Đỉnh (Tây Bắc)', x: -350, z: -360, radius: 68, height: 27, monument: 'MainAltar' },
+        { id: 'peach-p2', name: 'Anh Đào Nguyệt Các (Đông Bắc)', x: 365, z: -335, radius: 60, height: 23, monument: 'ArchBanner' },
+        { id: 'peach-p3', name: 'Hồ Tiên Hoa Viên (Đông Nam)', x: 345, z: 370, radius: 58, height: 20, monument: 'Shrine' },
+        { id: 'peach-p4', name: 'Hoàng Hôn Cổ Tự (Tây Nam)', x: -385, z: 315, radius: 58, height: 24, monument: 'Dragon' },
       ];
     case 'snow_peaks':
       return [
-        { id: 'snow-p1', name: 'Băng Hoàng Tuyết Điện (Chính Bắc)', x: 0, z: -220, radius: 58, height: 32, monument: 'MainAltar' },
-        { id: 'snow-p2', name: 'Hàn Băng Tháp Chuông (Đông Bắc)', x: 215, z: -165, radius: 48, height: 28, monument: 'BellStructure' },
-        { id: 'snow-p3', name: 'Băng Tinh Tuyết Lĩnh (Tây Nam)', x: -215, z: 185, radius: 48, height: 26, monument: 'Shrine' },
-        { id: 'snow-p4', name: 'Sương Phong Cổ Đạo (Đông Nam)', x: 195, z: 195, radius: 46, height: 25, monument: 'ArchBanner' },
+        { id: 'snow-p1', name: 'Băng Hoàng Tuyết Điện (Chính Bắc)', x: 0, z: -410, radius: 70, height: 34, monument: 'MainAltar' },
+        { id: 'snow-p2', name: 'Hàn Băng Tháp Chuông (Đông Bắc)', x: 385, z: -295, radius: 58, height: 30, monument: 'BellStructure' },
+        { id: 'snow-p3', name: 'Băng Tinh Tuyết Lĩnh (Tây Nam)', x: -385, z: 335, radius: 58, height: 28, monument: 'Shrine' },
+        { id: 'snow-p4', name: 'Sương Phong Cổ Đạo (Đông Nam)', x: 355, z: 355, radius: 56, height: 27, monument: 'ArchBanner' },
       ];
     case 'volcanic_basin':
       return [
-        { id: 'volcano-p1', name: 'Xích Viêm Ma Đàn (Đông Nam)', x: 195, z: 185, radius: 58, height: 28, monument: 'Dragon' },
-        { id: 'volcano-p2', name: 'Hỏa Long Luyện Đỉnh (Đông Bắc)', x: 210, z: -195, radius: 50, height: 25, monument: 'MainAltar' },
-        { id: 'volcano-p3', name: 'Dung Nham Đoạn Nhai (Tây Bắc)', x: -205, z: -180, radius: 48, height: 24, monument: 'ArchBanner' },
-        { id: 'volcano-p4', name: 'Hắc Diệu Phế Tích (Tây Nam)', x: -195, z: 205, radius: 46, height: 21, monument: 'Shrine' },
+        { id: 'volcano-p1', name: 'Xích Viêm Ma Đàn (Đông Nam)', x: 360, z: 345, radius: 70, height: 30, monument: 'Dragon' },
+        { id: 'volcano-p2', name: 'Hỏa Long Luyện Đỉnh (Đông Bắc)', x: 380, z: -355, radius: 60, height: 27, monument: 'MainAltar' },
+        { id: 'volcano-p3', name: 'Dung Nham Đoạn Nhai (Tây Bắc)', x: -370, z: -325, radius: 58, height: 26, monument: 'ArchBanner' },
+        { id: 'volcano-p4', name: 'Hắc Diệu Phế Tích (Tây Nam)', x: -355, z: 370, radius: 56, height: 23, monument: 'Shrine' },
       ];
     case 'thunder_ruins':
       return [
-        { id: 'thunder-p1', name: 'Cửu Thiên Lôi Đàn (Đông Bắc)', x: 180, z: -185, radius: 58, height: 32, monument: 'MainAltar' },
-        { id: 'thunder-p2', name: 'Tử Tiêu Long Điện (Tây Bắc)', x: -210, z: -190, radius: 50, height: 29, monument: 'Dragon' },
-        { id: 'thunder-p3', name: 'Thái Cổ Lôi Chung (Đông Nam)', x: 205, z: 195, radius: 48, height: 27, monument: 'BellStructure' },
-        { id: 'thunder-p4', name: 'Lôi Trận Cổ Môn (Tây Nam)', x: -195, z: 200, radius: 46, height: 25, monument: 'ArchBanner' },
+        { id: 'thunder-p1', name: 'Cửu Thiên Lôi Đàn (Đông Bắc)', x: 335, z: -350, radius: 70, height: 34, monument: 'MainAltar' },
+        { id: 'thunder-p2', name: 'Tử Tiêu Long Điện (Tây Bắc)', x: -380, z: -345, radius: 60, height: 31, monument: 'Dragon' },
+        { id: 'thunder-p3', name: 'Thái Cổ Lôi Chung (Đông Nam)', x: 370, z: 355, radius: 58, height: 29, monument: 'BellStructure' },
+        { id: 'thunder-p4', name: 'Lôi Trận Cổ Môn (Tây Nam)', x: -355, z: 360, radius: 56, height: 27, monument: 'ArchBanner' },
       ];
   }
 }
 
-/** Unique Walkable Floating Sky Islands (Tiên Đảo Lơ Lửng!) per Zone */
+/** Unique Walkable Floating Sky Islands (Tiên Đảo Lơ Lửng!) per 2,000m Zone */
 export function getZoneFloatingIslands(zoneId: OpenWorldRegionId): FloatingIslandSpec[] {
   switch (zoneId) {
     case 'sanctuary':
       return [
-        { id: 'sanctuary-sky-1', name: 'Tiên Đảo Bồng Lai', x: 120, z: -115, y: 34, radius: 20 },
-        { id: 'sanctuary-sky-2', name: 'Tiên Đảo Vân Hải', x: -135, z: 110, y: 40, radius: 19 },
-        { id: 'sanctuary-sky-3', name: 'Tiên Đảo Thanh Tiêu', x: -20, z: -245, y: 48, radius: 21 },
-        { id: 'sanctuary-sky-4', name: 'Tiên Đảo Linh Hạc', x: 115, z: 240, y: 42, radius: 18 },
+        { id: 'sanctuary-sky-1', name: 'Tiên Đảo Bồng Lai', x: 165, z: -155, y: 34, radius: 22 },
+        { id: 'sanctuary-sky-2', name: 'Tiên Đảo Vân Hải', x: -185, z: 150, y: 40, radius: 21 },
+        { id: 'sanctuary-sky-3', name: 'Tiên Đảo Thanh Tiêu', x: -30, z: -430, y: 48, radius: 24 },
+        { id: 'sanctuary-sky-4', name: 'Tiên Đảo Linh Hạc', x: 245, z: 440, y: 42, radius: 20 },
+        { id: 'sanctuary-sky-5', name: 'Tiên Đảo Cửu Vân', x: 520, z: -140, y: 52, radius: 22 },
+        { id: 'sanctuary-sky-6', name: 'Tiên Đảo Tịch Nguyệt', x: -510, z: -110, y: 46, radius: 21 },
       ];
     case 'bamboo_forest':
       return [
-        { id: 'bamboo-sky-1', name: 'Trúc Ảnh Phù Đảo', x: 110, z: -125, y: 36, radius: 19 },
-        { id: 'bamboo-sky-2', name: 'Thanh Phong Đảo', x: -145, z: -95, y: 42, radius: 20 },
-        { id: 'bamboo-sky-3', name: 'Bích Ngọc Không Đảo', x: 130, z: 125, y: 38, radius: 18 },
-        { id: 'bamboo-sky-4', name: 'Ẩn Sĩ Kiếm Đảo', x: -95, z: 235, y: 46, radius: 20 },
+        { id: 'bamboo-sky-1', name: 'Trúc Ảnh Phù Đảo', x: 155, z: -170, y: 36, radius: 21 },
+        { id: 'bamboo-sky-2', name: 'Thanh Phong Đảo', x: -210, z: -145, y: 42, radius: 22 },
+        { id: 'bamboo-sky-3', name: 'Bích Ngọc Không Đảo', x: 240, z: 220, y: 38, radius: 20 },
+        { id: 'bamboo-sky-4', name: 'Ẩn Sĩ Kiếm Đảo', x: -180, z: 430, y: 46, radius: 22 },
+        { id: 'bamboo-sky-5', name: 'Trúc Hải Thiên Đảo', x: 520, z: 120, y: 50, radius: 22 },
+        { id: 'bamboo-sky-6', name: 'Vân Trúc Đỉnh Đảo', x: -500, z: 150, y: 48, radius: 20 },
       ];
     case 'peach_valley':
       return [
-        { id: 'peach-sky-1', name: 'Đào Hoa Không Các', x: 135, z: -95, y: 35, radius: 20 },
-        { id: 'peach-sky-2', name: 'Hồng Nhan Tiên Đảo', x: -120, z: 125, y: 41, radius: 19 },
-        { id: 'peach-sky-3', name: 'Nguyệt Hoa Đảo', x: -10, z: -240, y: 47, radius: 21 },
-        { id: 'peach-sky-4', name: 'Hồ Điệp Vân Đảo', x: 125, z: 215, y: 39, radius: 18 },
+        { id: 'peach-sky-1', name: 'Đào Hoa Không Các', x: 185, z: -140, y: 35, radius: 22 },
+        { id: 'peach-sky-2', name: 'Hồng Nhan Tiên Đảo', x: -175, z: 180, y: 41, radius: 21 },
+        { id: 'peach-sky-3', name: 'Nguyệt Hoa Đảo', x: -20, z: -435, y: 47, radius: 23 },
+        { id: 'peach-sky-4', name: 'Hồ Điệp Vân Đảo', x: 230, z: 410, y: 39, radius: 20 },
+        { id: 'peach-sky-5', name: 'Lạc Anh Phù Đảo', x: 515, z: -120, y: 51, radius: 22 },
+        { id: 'peach-sky-6', name: 'Tiên Hồ Không Đảo', x: -505, z: -140, y: 46, radius: 20 },
       ];
     case 'snow_peaks':
       return [
-        { id: 'snow-sky-1', name: 'Băng Tinh Phù Đảo', x: 125, z: -110, y: 44, radius: 20 },
-        { id: 'snow-sky-2', name: 'Tuyết Liên Đảo', x: -130, z: -120, y: 48, radius: 20 },
-        { id: 'snow-sky-3', name: 'Hàn Nguyệt Đảo', x: 110, z: 135, y: 42, radius: 19 },
-        { id: 'snow-sky-4', name: 'Cực Quang Không Đảo', x: -125, z: 135, y: 50, radius: 19 },
+        { id: 'snow-sky-1', name: 'Băng Tinh Phù Đảo', x: 180, z: -160, y: 44, radius: 22 },
+        { id: 'snow-sky-2', name: 'Tuyết Liên Đảo', x: -195, z: -175, y: 48, radius: 22 },
+        { id: 'snow-sky-3', name: 'Hàn Nguyệt Đảo', x: 210, z: 245, y: 42, radius: 21 },
+        { id: 'snow-sky-4', name: 'Cực Quang Không Đảo', x: -225, z: 250, y: 50, radius: 21 },
+        { id: 'snow-sky-5', name: 'Huyền Băng Thiên Đảo', x: 525, z: 80, y: 54, radius: 22 },
+        { id: 'snow-sky-6', name: 'Tuyết Vực Cổ Đảo', x: -520, z: -90, y: 52, radius: 21 },
       ];
     case 'volcanic_basin':
       return [
-        { id: 'volcano-sky-1', name: 'Xích Diễm Phù Thạch', x: 115, z: -120, y: 38, radius: 19 },
-        { id: 'volcano-sky-2', name: 'Hỏa Phượng Không Đảo', x: -135, z: 105, y: 44, radius: 20 },
-        { id: 'volcano-sky-3', name: 'Viêm Long Đỉnh Đảo', x: -15, z: -235, y: 49, radius: 21 },
-        { id: 'volcano-sky-4', name: 'Luyện Đan Phù Đảo', x: 125, z: 245, y: 42, radius: 18 },
+        { id: 'volcano-sky-1', name: 'Xích Diễm Phù Thạch', x: 170, z: -170, y: 38, radius: 21 },
+        { id: 'volcano-sky-2', name: 'Hỏa Phượng Không Đảo', x: -200, z: 160, y: 44, radius: 22 },
+        { id: 'volcano-sky-3', name: 'Viêm Long Đỉnh Đảo', x: -25, z: -425, y: 49, radius: 23 },
+        { id: 'volcano-sky-4', name: 'Luyện Đan Phù Đảo', x: 225, z: 440, y: 42, radius: 20 },
+        { id: 'volcano-sky-5', name: 'Hỏa Ngục Phù Đảo', x: 520, z: -115, y: 52, radius: 22 },
+        { id: 'volcano-sky-6', name: 'Xích Long Không Đảo', x: -510, z: 135, y: 48, radius: 20 },
       ];
     case 'thunder_ruins':
       return [
-        { id: 'thunder-sky-1', name: 'Cửu Lôi Phù Đảo', x: 125, z: -105, y: 46, radius: 20 },
-        { id: 'thunder-sky-2', name: 'Tử Điện Không Đảo', x: -135, z: -105, y: 50, radius: 20 },
-        { id: 'thunder-sky-3', name: 'Thiên Kiếp Đảo', x: 115, z: 130, y: 44, radius: 19 },
-        { id: 'thunder-sky-4', name: 'Thái Cổ Tinh Đảo', x: -115, z: 135, y: 52, radius: 21 },
+        { id: 'thunder-sky-1', name: 'Cửu Lôi Phù Đảo', x: 185, z: -155, y: 46, radius: 22 },
+        { id: 'thunder-sky-2', name: 'Tử Điện Không Đảo', x: -200, z: -155, y: 50, radius: 22 },
+        { id: 'thunder-sky-3', name: 'Thiên Kiếp Đảo', x: 215, z: 235, y: 44, radius: 21 },
+        { id: 'thunder-sky-4', name: 'Thái Cổ Tinh Đảo', x: -215, z: 245, y: 52, radius: 23 },
+        { id: 'thunder-sky-5', name: 'Lôi Đế Không Đảo', x: 525, z: 110, y: 56, radius: 22 },
+        { id: 'thunder-sky-6', name: 'Tử Lôi Thiên Đảo', x: -515, z: -120, y: 54, radius: 21 },
       ];
   }
 }
@@ -863,18 +875,25 @@ export function generateOpenZoneBlueprint(
   const colliders: BoxCollider2D[] = [];
   const affixes: EliteAffix[] = ['cuong_bao', 'thiet_giap', 'toc_hanh', 'huyet_thuc'];
 
-  // 1. 9 Monster Camps placed across valley clearings & side plateaus (away from Safe Spawn & Boss Plateau!)
+  // 1. 15 Monster Camps across inner valleys, scenic plateaus & vast 2km outer frontier!
   const bossPt = zone.bossPos;
   const rawCampSpots: Array<{ x: number; z: number; count: number; gold: boolean }> = [
     { x: 74, z: -64, count: 3, gold: false },
     { x: -78, z: -68, count: 3, gold: false },
     { x: 78, z: 72, count: 3, gold: false },
     { x: -82, z: 76, count: 3, gold: false },
-    { x: plateaus[1].x, z: plateaus[1].z + 10, count: 4, gold: true },
-    { x: plateaus[2].x - 8, z: plateaus[2].z, count: 4, gold: true },
-    { x: plateaus[3].x + 8, z: plateaus[3].z - 8, count: 4, gold: true },
+    { x: plateaus[1].x, z: plateaus[1].z + 12, count: 4, gold: true },
+    { x: plateaus[2].x - 10, z: plateaus[2].z, count: 4, gold: true },
+    { x: plateaus[3].x + 10, z: plateaus[3].z - 10, count: 4, gold: true },
     { x: 275, z: -48, count: 4, gold: false },
     { x: -275, z: 54, count: 4, gold: true },
+    // Outer 2km Frontier Camps (streamed progressively only when player explores outward!)
+    { x: 520, z: -240, count: 4, gold: true },
+    { x: -530, z: -210, count: 4, gold: false },
+    { x: 540, z: 230, count: 4, gold: false },
+    { x: -510, z: 260, count: 4, gold: true },
+    { x: 120, z: -590, count: 4, gold: true },
+    { x: -130, z: 595, count: 4, gold: true },
   ];
 
   // Keep camp spots clear of rivers & boss plateau

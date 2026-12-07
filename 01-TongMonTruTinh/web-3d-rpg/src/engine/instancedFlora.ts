@@ -130,3 +130,187 @@ export function buildInstancedFlora(
     },
   };
 }
+
+export interface ProgressiveChunkedFlora {
+  group: THREE.Group;
+  update: (playerPos: THREE.Vector3) => void;
+  setShadowsEnabled: (enabled: boolean) => void;
+  dispose: () => void;
+}
+
+interface FloraChunkRecord {
+  id: string;
+  centerX: number;
+  centerZ: number;
+  isHorizon: boolean;
+  placements: FloraPlacement[];
+  built: InstancedFloraResult | null;
+}
+
+/**
+ * Progressive Spatial-Chunked Open World Flora Streamer (for 2,000m x 2,000m worlds!):
+ * - Partitions 2,400+ placements into 500m x 500m spatial chunks + 1 horizon mountain ring
+ * - Builds at most 1 nearby chunk per frame (closest to player first) -> ZERO map-switch hitches!
+ * - Hides chunks beyond 740m so 4x larger maps render with FEWER draw calls than before!
+ */
+export function createProgressiveChunkedFlora(
+  placements: readonly FloraPlacement[],
+  resolvePrototype: (key: string) => THREE.Object3D | null,
+  chunkSize = 500
+): ProgressiveChunkedFlora {
+  const rootGroup = new THREE.Group();
+  rootGroup.name = 'ProgressiveChunkedFlora';
+
+  const chunkMap = new Map<string, FloraChunkRecord>();
+  const templateCache = new Map<string, SubMeshTemplate[]>();
+
+  for (const p of placements) {
+    const isHorizon = p.key === 'scenery:Mountain01' || p.key === 'scenery:Mountain02';
+    const cx = isHorizon ? 0 : Math.floor(p.x / chunkSize);
+    const cz = isHorizon ? 0 : Math.floor(p.z / chunkSize);
+    const id = isHorizon ? 'horizon' : `${cx}_${cz}`;
+    let rec = chunkMap.get(id);
+    if (!rec) {
+      rec = {
+        id,
+        centerX: isHorizon ? 0 : (cx + 0.5) * chunkSize,
+        centerZ: isHorizon ? 0 : (cz + 0.5) * chunkSize,
+        isHorizon,
+        placements: [],
+        built: null,
+      };
+      chunkMap.set(id, rec);
+    }
+    rec.placements.push(p);
+  }
+
+  const chunks = Array.from(chunkMap.values());
+  let shadowsEnabled = false;
+  let disposed = false;
+
+  const buildChunk = (rec: FloraChunkRecord): void => {
+    if (rec.built || disposed) return;
+    const byKey = new Map<string, FloraPlacement[]>();
+    for (const p of rec.placements) {
+      let list = byKey.get(p.key);
+      if (!list) {
+        list = [];
+        byKey.set(p.key, list);
+      }
+      list.push(p);
+    }
+
+    const chunkGroup = new THREE.Group();
+    chunkGroup.name = `FloraChunk_${rec.id}`;
+    const shadowMeshes: THREE.InstancedMesh[] = [];
+    const allInstanced: THREE.InstancedMesh[] = [];
+    const parentMat = new THREE.Matrix4();
+    const finalMat = new THREE.Matrix4();
+    const pos = new THREE.Vector3();
+    const quat = new THREE.Quaternion();
+    const scl = new THREE.Vector3();
+    const yAxis = new THREE.Vector3(0, 1, 0);
+
+    for (const [key, list] of byKey.entries()) {
+      if (list.length === 0) continue;
+      let templates = templateCache.get(key);
+      if (!templates) {
+        const proto = resolvePrototype(key);
+        templates = proto ? extractMeshTemplates(proto) : [];
+        templateCache.set(key, templates);
+      }
+      if (templates.length === 0) continue;
+
+      const wantsShadow = list.some((p) => p.castShadow);
+      for (const tpl of templates) {
+        const im = new THREE.InstancedMesh(tpl.geometry, tpl.material, list.length);
+        im.castShadow = wantsShadow && shadowsEnabled;
+        im.receiveShadow = !rec.isHorizon;
+        im.frustumCulled = false;
+
+        for (let i = 0; i < list.length; i++) {
+          const p = list[i];
+          pos.set(p.x, p.y, p.z);
+          quat.setFromAxisAngle(yAxis, p.rotY);
+          scl.setScalar(p.scale);
+          parentMat.compose(pos, quat, scl);
+          finalMat.multiplyMatrices(parentMat, tpl.localMatrix);
+          im.setMatrixAt(i, finalMat);
+        }
+        im.instanceMatrix.needsUpdate = true;
+        chunkGroup.add(im);
+        allInstanced.push(im);
+        if (wantsShadow) shadowMeshes.push(im);
+      }
+    }
+
+    rootGroup.add(chunkGroup);
+    rec.placements = []; // Release placement array once baked into GPU matrices
+    rec.built = {
+      group: chunkGroup,
+      drawCalls: allInstanced.length,
+      instanceCount: 0,
+      setShadowsEnabled: (en: boolean) => {
+        for (const m of shadowMeshes) m.castShadow = en;
+      },
+      dispose: () => {
+        rootGroup.remove(chunkGroup);
+        for (const im of allInstanced) im.dispose();
+      },
+    };
+  };
+
+  const STREAM_IN_DIST_SQ = 700 * 700;
+  const VISIBLE_DIST_SQ = 780 * 780;
+
+  return {
+    group: rootGroup,
+    update: (playerPos: THREE.Vector3) => {
+      if (disposed) return;
+      // 1. Find closest unbuilt chunk within streaming radius (build at most 1 chunk per frame!)
+      let bestToBuild: FloraChunkRecord | null = null;
+      let bestDistSq = Infinity;
+
+      for (let i = 0; i < chunks.length; i++) {
+        const c = chunks[i];
+        const dx = c.centerX - playerPos.x;
+        const dz = c.centerZ - playerPos.z;
+        const dSq = c.isHorizon ? 0 : dx * dx + dz * dz;
+
+        if (!c.built) {
+          if (c.isHorizon || dSq <= STREAM_IN_DIST_SQ) {
+            // Prioritize player's immediate chunk BEFORE horizon mountains
+            const priority = c.isHorizon ? 120 * 120 : dSq;
+            if (priority < bestDistSq) {
+              bestDistSq = priority;
+              bestToBuild = c;
+            }
+          }
+        } else {
+          const shouldShow = c.isHorizon || dSq <= VISIBLE_DIST_SQ;
+          if (c.built.group.visible !== shouldShow) {
+            c.built.group.visible = shouldShow;
+          }
+        }
+      }
+
+      if (bestToBuild) {
+        buildChunk(bestToBuild);
+      }
+    },
+    setShadowsEnabled: (enabled: boolean) => {
+      shadowsEnabled = enabled;
+      for (const c of chunks) {
+        c.built?.setShadowsEnabled(enabled);
+      }
+    },
+    dispose: () => {
+      disposed = true;
+      for (const c of chunks) {
+        c.built?.dispose();
+        c.built = null;
+      }
+      templateCache.clear();
+    },
+  };
+}

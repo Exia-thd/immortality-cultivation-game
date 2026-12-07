@@ -108,11 +108,12 @@ export interface DestructibleInstance {
 }
 
 export interface TorchLightInstance {
-  light: THREE.PointLight;
+  light?: THREE.PointLight;
   flame: THREE.Mesh;
   position: THREE.Vector3;
   baseIntensity: number;
   phase: number;
+  color?: number;
 }
 
 export interface WeatherParticleSystem {
@@ -334,17 +335,12 @@ export function buildDungeonWorld(
     flame.position.set(x, y + (wallMounted ? 0.45 : 0.72), z);
     worldGroup.add(flame);
 
-    const light = new THREE.PointLight(color, intensity, 16, 1.7);
-    light.position.set(x, y + 0.8, z);
-    worldGroup.add(light);
-    managedLights.push(light);
-
     torches.push({
-      light,
       flame,
-      position: new THREE.Vector3(x, y, z),
+      position: new THREE.Vector3(x, y + 0.8, z),
       baseIntensity: intensity,
       phase: Math.random() * Math.PI * 2,
+      color,
     });
   };
 

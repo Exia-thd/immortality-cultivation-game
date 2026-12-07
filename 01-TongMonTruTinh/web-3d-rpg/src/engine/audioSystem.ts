@@ -496,4 +496,42 @@ export class SynthAudio {
       this.playTone({ freqStart: 780, freqEnd: 1240, duration: 0.11, type: 'sine', gain: 0.07 });
     }
   }
+
+  /** Crisp steel-guard raise when player triggers Parry [F] */
+  playParryRaise(): void {
+    this.playSample(['draw_sword_1', 'draw_sword_2'], 0.34, 0.08);
+    this.playTone({ freqStart: 620, freqEnd: 940, duration: 0.12, type: 'triangle', gain: 0.08 });
+  }
+
+  /** Iconic Sekiro/Naraka metallic steel-on-steel Perfect Parry CLANG! */
+  playParryClash(): void {
+    this.playSample(['hit_crit_1', 'hit_crit_2', 'crystal_chime'], 0.52, 0.05);
+    this.playSample(['temple_bell'], 0.36, 0.04);
+    this.playTone({ freqStart: 1760, freqEnd: 1320, duration: 0.28, type: 'triangle', gain: 0.16 });
+    this.playTone({ freqStart: 2637, freqEnd: 2093, duration: 0.22, type: 'sine', gain: 0.12, delay: 0.015 });
+    this.playTone({ freqStart: 420, freqEnd: 140, duration: 0.16, type: 'sawtooth', gain: 0.12 });
+  }
+
+  /** Heavy guard-shatter crunch when player attempts to parry an Unblockable RED attack! */
+  playGuardBreak(): void {
+    this.playSample(['wood_break', 'hit_normal_1'], 0.55, 0.08);
+    this.playTone({ freqStart: 240, freqEnd: 52, duration: 0.38, type: 'sawtooth', gain: 0.18 });
+    this.playTone({ freqStart: 165, freqEnd: 42, duration: 0.42, type: 'square', gain: 0.12, delay: 0.04 });
+  }
+
+  /** Crisp wind-chime whoosh on Perfect Dodge against a RED attack */
+  playPerfectDodge(): void {
+    this.playSample(['dash_whoosh_1', 'crystal_chime'], 0.38, 0.08);
+    this.playTone({ freqStart: 587, freqEnd: 1175, duration: 0.18, type: 'sine', gain: 0.1 });
+  }
+
+  /** Distinct Blue (Parryable glint chime) vs Red (Unblockable danger warning gong) audio telegraph */
+  playAttackWarning(signal: 'blue' | 'red'): void {
+    if (signal === 'blue') {
+      this.playTone({ freqStart: 1180, freqEnd: 1660, duration: 0.13, type: 'sine', gain: 0.075 });
+    } else {
+      this.playTone({ freqStart: 320, freqEnd: 175, duration: 0.26, type: 'sawtooth', gain: 0.11 });
+      this.playTone({ freqStart: 240, freqEnd: 120, duration: 0.28, type: 'triangle', gain: 0.1, delay: 0.06 });
+    }
+  }
 }

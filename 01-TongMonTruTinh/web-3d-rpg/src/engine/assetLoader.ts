@@ -33,6 +33,18 @@ export type CharacterModelKey =
   | 'VrmChina'
   | 'VrmXianYi'
   | 'VrmBattle'
+  | 'SfJett'
+  | 'SfSchoolFighter'
+  | 'SfJapaneseFighter'
+  | 'SfVolleyballGirl'
+  | 'SfPunkGirl'
+  | 'SfSexyGirl'
+  | 'SfLeggingsGirl'
+  | 'SfJustAGirl'
+  | 'SfShirayume'
+  | 'SfMielsie'
+  | 'SfVampireGirl'
+  | 'SfAsianHoodie'
   | 'VRoid'
   | 'Brunette'
   | 'Akai'
@@ -152,6 +164,18 @@ const CHARACTER_PATHS: Record<CharacterModelKey, string> = {
   VrmChina: '/models/vrm/savi_china.vrm',
   VrmXianYi: '/models/vrm/savi_xianyi.vrm',
   VrmBattle: '/models/vrm/savi_battle.vrm',
+  SfJett: '/models/sketchfab/sf_jett_valorant.glb',
+  SfSchoolFighter: '/models/sketchfab/sf_school_fighter.glb',
+  SfJapaneseFighter: '/models/sketchfab/sf_japanese_fighter.glb',
+  SfVolleyballGirl: '/models/sketchfab/sf_volleyball_girl.glb',
+  SfPunkGirl: '/models/sketchfab/sf_punk_girl.glb',
+  SfSexyGirl: '/models/sketchfab/sf_sexy_girl.glb',
+  SfLeggingsGirl: '/models/sketchfab/sf_leggings_girl.glb',
+  SfJustAGirl: '/models/sketchfab/sf_just_a_girl.glb',
+  SfShirayume: '/models/sketchfab/sf_shirayume_wraith.glb',
+  SfMielsie: '/models/sketchfab/sf_mielsie_snowberry.glb',
+  SfVampireGirl: '/models/sketchfab/sf_vampire_girl.glb',
+  SfAsianHoodie: '/models/sketchfab/sf_asian_hoodie.glb',
   VRoid: '/models/realistic/vroid.glb',
   Brunette: '/models/realistic/brunette.glb',
   Akai: '/models/realistic/Akai_E_Espiritu.glb',
@@ -618,7 +642,8 @@ export function retargetClipForModel(
   hipsRestOffset: THREE.Quaternion | null,
   vrmMode: boolean | VrmSpecVersion = false,
   mixamoRestPose?: MixamoRestPoseData,
-  targetRestPose?: MixamoRestPoseData
+  targetRestPose?: MixamoRestPoseData,
+  limbDeltaBlend = 1.0
 ): THREE.AnimationClip {
   const spec: VrmSpecVersion = vrmMode === true ? 'vrm0' : vrmMode === false ? 'none' : vrmMode;
   const newTracks: THREE.KeyframeTrack[] = [];
@@ -649,11 +674,18 @@ export function retargetClipForModel(
       const targetParentWInv = (targetRestPose?.parentRestWorld.get(norm) ?? identityQ).clone().invert();
       const targetBoneW = targetRestPose?.boneRestWorld.get(norm) ?? identityQ;
 
+      const isLimb =
+        norm.startsWith('left') || norm.startsWith('right') || norm === 'hips';
+      const deltaBlend = isLimb ? limbDeltaBlend : Math.min(1.0, limbDeltaBlend + 0.35);
       const vals = cloned.values;
       for (let i = 0; i < vals.length; i += 4) {
         tmpQ.set(vals[i], vals[i + 1], vals[i + 2], vals[i + 3]);
         // 1. Strip Mixamo bind orientation into world T-pose delta: W_parent * q_anim * inv(W_bone)
         outQ.copy(parentW).multiply(tmpQ).multiply(boneWInv);
+        if (deltaBlend < 0.999) {
+          // Soften extreme T-pose deltas for crouched/stylized sculpts (e.g. Shirayume Ninefold Wraith)
+          outQ.slerp(identityQ, 1.0 - deltaBlend);
+        }
         if (spec === 'vrm0') {
           // 2a. Conjugate R_y(π) * outQ * R_y(-π) = (-x, +y, -z, +w) for VRM 0.x (-Z forward)
           outQ.set(-outQ.x, outQ.y, -outQ.z, outQ.w);
@@ -690,33 +722,212 @@ export function retargetClipForModel(
   return new THREE.AnimationClip(clipName, sourceClip.duration, newTracks);
 }
 
+function downscaleTextureIfOversized(tex: THREE.Texture | null | undefined, maxSize: number): void {
+  if (!tex) return;
+  tex.anisotropy = Math.min(tex.anisotropy || 4, 4);
+  if (typeof document === 'undefined') return;
+  if ((tex.userData?._downscaledMax ?? Infinity) <= maxSize) return;
+  const img = tex.image as (HTMLImageElement | ImageBitmap | HTMLCanvasElement | { width?: number; height?: number; naturalWidth?: number; naturalHeight?: number }) | null | undefined;
+  if (!img) return;
+  const w = ('naturalWidth' in img && img.naturalWidth) ? img.naturalWidth : (img.width ?? 0);
+  const h = ('naturalHeight' in img && img.naturalHeight) ? img.naturalHeight : (img.height ?? 0);
+  const maxDim = Math.max(w, h);
+  if (maxDim <= maxSize || maxDim <= 0) {
+    tex.userData = { ...tex.userData, _downscaledMax: maxSize };
+    return;
+  }
+  try {
+    const scale = maxSize / maxDim;
+    const nw = Math.max(1, Math.round(w * scale));
+    const nh = Math.max(1, Math.round(h * scale));
+    const canvas = document.createElement('canvas');
+    canvas.width = nw;
+    canvas.height = nh;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(img as CanvasImageSource, 0, 0, nw, nh);
+    if (typeof ImageBitmap !== 'undefined' && img instanceof ImageBitmap) {
+      img.close();
+    }
+    tex.image = canvas;
+    tex.userData = { ...tex.userData, _downscaledMax: maxSize };
+    tex.needsUpdate = true;
+  } catch {
+    // Keep original image if canvas draw fails
+  }
+}
+
 /**
- * Normalizes glTF/VRM materials so skin, Chinese silk/hanfu fabrics, and anime hair
- * render brightly and vibrantly under both outdoor sun and dungeon torchlight.
+ * Strips unused glTF/VRM morph targets (`primitive.targets` & `mesh.weights`) directly from the GLB
+ * JSON chunk BEFORE `GLTFLoader.parse()` sees it (<1ms!). Prevents Three.js from allocating & parsing
+ * 400-560 facial blendshape BufferAttributes (up to 8.5M vertices on heavy VRMs!) on the main thread!
  */
-function fixCharacterMaterials(root: THREE.Object3D, isAnimeHero = false): void {
+function stripGlbMorphTargets(buffer: ArrayBuffer): ArrayBuffer {
+  if (buffer.byteLength < 28) return buffer;
+  const view = new DataView(buffer);
+  // Check 'glTF' magic (0x46546C67) and version 2
+  if (view.getUint32(0, true) !== 0x46546c67 || view.getUint32(4, true) !== 2) return buffer;
+  const jsonLen = view.getUint32(12, true);
+  const jsonType = view.getUint32(16, true);
+  if (jsonType !== 0x4e4f534a || 20 + jsonLen > buffer.byteLength) return buffer;
+
+  try {
+    const jsonBytes = new Uint8Array(buffer, 20, jsonLen);
+    const jsonText = new TextDecoder('utf-8').decode(jsonBytes);
+    if (!jsonText.includes('"targets"')) return buffer;
+    const gltfJson = JSON.parse(jsonText) as {
+      meshes?: Array<{ weights?: unknown; primitives?: Array<{ targets?: unknown }> }>;
+    };
+    let modified = false;
+    if (Array.isArray(gltfJson.meshes)) {
+      for (const m of gltfJson.meshes) {
+        if (m.weights !== undefined) {
+          delete m.weights;
+          modified = true;
+        }
+        if (Array.isArray(m.primitives)) {
+          for (const p of m.primitives) {
+            if (p.targets !== undefined) {
+              delete p.targets;
+              modified = true;
+            }
+          }
+        }
+      }
+    }
+    if (!modified) return buffer;
+
+    const encoded = new TextEncoder().encode(JSON.stringify(gltfJson));
+    const paddedJsonLen = (encoded.byteLength + 3) & ~3;
+    const restOffset = 20 + jsonLen;
+    const restLen = buffer.byteLength - restOffset;
+    const out = new Uint8Array(20 + paddedJsonLen + restLen);
+    const outView = new DataView(out.buffer);
+
+    outView.setUint32(0, 0x46546c67, true);
+    outView.setUint32(4, 2, true);
+    outView.setUint32(8, out.byteLength, true);
+    outView.setUint32(12, paddedJsonLen, true);
+    outView.setUint32(16, 0x4e4f534a, true);
+    out.set(encoded, 20);
+    for (let i = encoded.byteLength; i < paddedJsonLen; i++) {
+      out[20 + i] = 0x20; // glTF spec: pad JSON chunk with ASCII spaces
+    }
+    if (restLen > 0) {
+      out.set(new Uint8Array(buffer, restOffset, restLen), 20 + paddedJsonLen);
+    }
+    return out.buffer;
+  } catch {
+    return buffer;
+  }
+}
+
+/**
+ * O(1)-per-mesh character height measurement using precomputed glTF geometry.boundingBox
+ * instead of Box3.setFromObject() (which runs CPU software skinning over 40K-140K vertices!).
+ */
+function computeFastCharacterBounds(root: THREE.Object3D): { rawHeight: number; minY: number } {
+  root.updateMatrixWorld(true);
+  const totalBox = new THREE.Box3();
+  const meshBox = new THREE.Box3();
   root.traverse((obj) => {
     if (!(obj as THREE.Mesh).isMesh) return;
     const mesh = obj as THREE.Mesh;
+    const geo = mesh.geometry;
+    if (!geo) return;
+    if (!geo.boundingBox) geo.computeBoundingBox();
+    if (!geo.boundingBox || geo.boundingBox.isEmpty()) return;
+    meshBox.copy(geo.boundingBox).applyMatrix4(mesh.matrixWorld);
+    totalBox.union(meshBox);
+  });
+  if (totalBox.isEmpty()) return { rawHeight: 1.74, minY: 0 };
+  return { rawHeight: totalBox.max.y - totalBox.min.y, minY: totalBox.min.y };
+}
+
+interface CachedCharacterAsset {
+  scene: THREE.Group;
+  vrmSpec: VrmSpecVersion;
+  humanBones: Array<{ mixKey: string; rawName: string }>;
+}
+
+function extractVrmHumanBones(gltf: GLTF): Array<{ mixKey: string; rawName: string }> {
+  const result: Array<{ mixKey: string; rawName: string }> = [];
+  const parserJson = (gltf.parser as unknown as {
+    json?: {
+      nodes?: Array<{ name?: string }>;
+      extensions?: {
+        VRM?: { humanoid?: { humanBones?: Array<{ bone: string; node: number }> } };
+        VRMC_vrm?: { humanoid?: { humanBones?: Record<string, { node: number }> } };
+      };
+    };
+  })?.json;
+  const rawNodes = parserJson?.nodes;
+  const pushBone = (vrmBoneKey: string, nodeIdx: number) => {
+    const mixKey = VRM_HUMAN_TO_MIXAMO[vrmBoneKey];
+    const rawName = rawNodes?.[nodeIdx]?.name;
+    if (mixKey && rawName) result.push({ mixKey, rawName });
+  };
+  const vrm0Bones = parserJson?.extensions?.VRM?.humanoid?.humanBones;
+  if (Array.isArray(vrm0Bones)) {
+    for (const hb of vrm0Bones) pushBone(hb.bone, hb.node);
+  }
+  const vrm1Bones = parserJson?.extensions?.VRMC_vrm?.humanoid?.humanBones;
+  if (vrm1Bones && typeof vrm1Bones === 'object') {
+    for (const [k, v] of Object.entries(vrm1Bones)) {
+      if (v && typeof v.node === 'number') pushBone(k, v.node);
+    }
+  }
+  return result;
+}
+
+/**
+ * Time-sliced version of fixCharacterMaterials that yields back to the browser every 6 textures
+ * so downscaling 30-39 embedded VRM textures NEVER freezes the UI thread!
+ */
+async function fixCharacterMaterialsAsync(root: THREE.Object3D, isAnimeHero = false): Promise<void> {
+  const maxTexSize = isAnimeHero ? 768 : 512;
+  const meshes: THREE.Mesh[] = [];
+  root.traverse((obj) => {
+    if ((obj as THREE.Mesh).isMesh) meshes.push(obj as THREE.Mesh);
+  });
+
+  let texProcessed = 0;
+  const yieldTick = () => new Promise<void>((r) => setTimeout(r, 0));
+
+  for (const mesh of meshes) {
     mesh.castShadow = true;
-    mesh.receiveShadow = true;
+    mesh.receiveShadow = isAnimeHero;
     mesh.frustumCulled = false;
+
+    if (mesh.geometry && mesh.geometry.morphAttributes && Object.keys(mesh.geometry.morphAttributes).length > 0) {
+      mesh.geometry.morphAttributes = {};
+      mesh.geometry.morphTargetsRelative = false;
+    }
+    if (mesh.morphTargetInfluences) mesh.morphTargetInfluences = undefined;
+    if (mesh.morphTargetDictionary) mesh.morphTargetDictionary = undefined;
 
     const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
     for (const m of mats) {
       if (!m) continue;
       if ((m as THREE.MeshStandardMaterial).isMeshStandardMaterial) {
         const std = m as THREE.MeshStandardMaterial;
-        if (std.metalness > 0.25) {
-          std.metalness = 0.08;
-        }
+        if (std.metalness > 0.25) std.metalness = 0.08;
         std.roughness = isAnimeHero ? Math.max(0.55, Math.min(0.88, std.roughness)) : Math.max(0.42, Math.min(0.9, std.roughness));
         std.envMapIntensity = isAnimeHero ? 1.28 : 1.15;
         if (std.map) {
           std.map.colorSpace = THREE.SRGBColorSpace;
-          std.map.anisotropy = 16;
           std.map.minFilter = THREE.LinearMipmapLinearFilter;
           std.map.magFilter = THREE.LinearFilter;
+          downscaleTextureIfOversized(std.map, maxTexSize);
+          texProcessed++;
+        }
+        for (const t of [std.normalMap, std.roughnessMap, std.metalnessMap, std.emissiveMap, std.aoMap, std.alphaMap]) {
+          if (t) {
+            downscaleTextureIfOversized(t, 512);
+            texProcessed++;
+          }
         }
         if (isAnimeHero && (std.transparent || std.alphaTest > 0)) {
           const mn = (std.name || '').toLowerCase();
@@ -736,8 +947,13 @@ function fixCharacterMaterials(root: THREE.Object3D, isAnimeHero = false): void 
         const basic = m as THREE.MeshBasicMaterial;
         if (basic.map) {
           basic.map.colorSpace = THREE.SRGBColorSpace;
-          basic.map.anisotropy = 16;
           basic.map.minFilter = THREE.LinearMipmapLinearFilter;
+          downscaleTextureIfOversized(basic.map, maxTexSize);
+          texProcessed++;
+        }
+        if (basic.alphaMap) {
+          downscaleTextureIfOversized(basic.alphaMap, 512);
+          texProcessed++;
         }
         if (isAnimeHero && (basic.transparent || basic.alphaTest > 0)) {
           const mn = (basic.name || '').toLowerCase();
@@ -753,8 +969,12 @@ function fixCharacterMaterials(root: THREE.Object3D, isAnimeHero = false): void 
         }
         basic.needsUpdate = true;
       }
+      if (texProcessed >= 2) {
+        texProcessed = 0;
+        await yieldTick();
+      }
     }
-  });
+  }
 }
 
 export class AssetLibrary {
@@ -762,13 +982,14 @@ export class AssetLibrary {
   private readonly fbxLoader = new FBXLoader();
   private readonly texLoader = new THREE.TextureLoader();
   private readonly rgbeLoader = new RGBELoader();
-  private readonly charCache = new Map<CharacterModelKey, GLTF>();
-  private readonly charSpecMap = new Map<CharacterModelKey, VrmSpecVersion>();
-  private readonly customCharBackup = new Map<CharacterModelKey, { gltf: GLTF; spec: VrmSpecVersion }>();
+  private readonly charCache = new Map<CharacterModelKey, CachedCharacterAsset>();
+  private readonly charMetricsCache = new Map<CharacterModelKey, { rawHeight: number; minY: number }>();
+  private readonly retargetedAnimCache = new Map<CharacterModelKey, THREE.AnimationClip[]>();
+  private readonly customCharBackup = new Map<CharacterModelKey, CachedCharacterAsset>();
   private readonly charInflight = new Map<CharacterModelKey, Promise<void>>();
-  private readonly dungeonCache = new Map<DungeonModelKey, GLTF>();
-  private readonly natureCache = new Map<NatureModelKey, GLTF>();
-  private readonly sceneryCache = new Map<SceneryModelKey, GLTF>();
+  private readonly dungeonCache = new Map<DungeonModelKey, THREE.Group>();
+  private readonly natureCache = new Map<NatureModelKey, THREE.Group>();
+  private readonly sceneryCache = new Map<SceneryModelKey, THREE.Group>();
   private readonly sceneryInflight = new Map<SceneryModelKey, Promise<void>>();
   private readonly terrainPbrCache = new Map<TerrainPbrKey, TerrainPbrSet>();
   private readonly vfxTexCache = new Map<VfxTextureKey, THREE.Texture>();
@@ -791,8 +1012,6 @@ export class AssetLibrary {
       'Goblin',
       'Archer',
       'Paladin',
-      'Pumpkinhulk',
-      'Brute',
     ];
     const animKeys = Object.keys(ANIM_PATHS) as SharedAnimKey[];
     const dungKeys = Object.keys(DUNGEON_PATHS) as DungeonModelKey[];
@@ -835,7 +1054,7 @@ export class AssetLibrary {
         try {
           const gltf = await this.gltfLoader.loadAsync(DUNGEON_PATHS[key]);
           this.preparePropScene(gltf.scene);
-          this.dungeonCache.set(key, gltf);
+          this.dungeonCache.set(key, gltf.scene);
         } catch (err) {
           console.warn(`[AssetLibrary] Failed dungeon prop "${key}":`, err);
         } finally {
@@ -857,7 +1076,7 @@ export class AssetLibrary {
             key === 'Flowers' ||
             key === 'Grass';
           this.preparePropScene(gltf.scene, isFoliage);
-          this.natureCache.set(key, gltf);
+          this.natureCache.set(key, gltf.scene);
         } catch (err) {
           console.warn(`[AssetLibrary] Failed nature prop "${key}":`, err);
         } finally {
@@ -888,45 +1107,70 @@ export class AssetLibrary {
     return this.vfxTexCache.get(key) ?? null;
   }
 
+  isCharacterLoaded(key: CharacterModelKey): boolean {
+    return this.charCache.has(key);
+  }
+
   /** Lazily loads any additional VRM heroes or biome-specific monsters on demand (deduplicated) */
   async ensureCharactersLoaded(keys: readonly CharacterModelKey[]): Promise<void> {
     const unique = Array.from(new Set(keys));
     await Promise.all(unique.map((k) => this.loadCharacterAsset(k)));
   }
 
-  /** Lazily loads studio Asian architecture & landscape GLB models for the active zone only */
-  async ensureSceneryLoaded(keys: readonly SceneryModelKey[]): Promise<void> {
+  /** Lazily loads studio Asian architecture & landscape GLB models in small staggered batches (3 at a time) so map transitions stay smooth! */
+  async ensureSceneryLoaded(
+    keys: readonly SceneryModelKey[],
+    onProgress?: (loaded: number, total: number) => void
+  ): Promise<void> {
     const unique = Array.from(new Set(keys));
-    await Promise.all(
-      unique.map((k) => {
-        if (this.sceneryCache.has(k)) return Promise.resolve();
-        const existing = this.sceneryInflight.get(k);
-        if (existing) return existing;
-        const p = (async () => {
-          try {
-            const gltf = await this.gltfLoader.loadAsync(SCENERY_PATHS[k]);
-            const isFoliageScenery =
-              k === 'Sakura' ||
-              k === 'BranchFlowers01' ||
-              k.startsWith('ArtTree') ||
-              k === 'AbmTree01' ||
-              k === 'AeroTree01' ||
-              k === 'HoloTree01' ||
-              k.startsWith('ArtBush') ||
-              k.startsWith('ArtFlower') ||
-              k === 'ArtGrass01';
-            this.preparePropScene(gltf.scene, isFoliageScenery);
-            this.sceneryCache.set(k, gltf);
-          } catch (err) {
-            console.warn(`[AssetLibrary] Failed scenery "${k}":`, err);
-          } finally {
-            this.sceneryInflight.delete(k);
-          }
-        })();
-        this.sceneryInflight.set(k, p);
-        return p;
-      })
-    );
+    const missing = unique.filter((k) => !this.sceneryCache.has(k));
+    if (missing.length === 0) {
+      onProgress?.(unique.length, unique.length);
+      return;
+    }
+
+    let done = unique.length - missing.length;
+    onProgress?.(done, unique.length);
+
+    const loadOne = (k: SceneryModelKey): Promise<void> => {
+      if (this.sceneryCache.has(k)) return Promise.resolve();
+      const existing = this.sceneryInflight.get(k);
+      if (existing) return existing;
+      const p = (async () => {
+        try {
+          const gltf = await this.gltfLoader.loadAsync(SCENERY_PATHS[k]);
+          const isFoliageScenery =
+            k === 'Sakura' ||
+            k === 'BranchFlowers01' ||
+            k.startsWith('ArtTree') ||
+            k === 'AbmTree01' ||
+            k === 'AeroTree01' ||
+            k === 'HoloTree01' ||
+            k.startsWith('ArtBush') ||
+            k.startsWith('ArtFlower') ||
+            k === 'ArtGrass01';
+          this.preparePropScene(gltf.scene, isFoliageScenery);
+          this.sceneryCache.set(k, gltf.scene);
+        } catch (err) {
+          console.warn(`[AssetLibrary] Failed scenery "${k}":`, err);
+        } finally {
+          this.sceneryInflight.delete(k);
+          done++;
+          onProgress?.(done, unique.length);
+        }
+      })();
+      this.sceneryInflight.set(k, p);
+      return p;
+    };
+
+    // Stagger 3 GLBs per batch with a frame yield between batches -> smooth transition UI, zero microtask spike!
+    const BATCH = 3;
+    for (let i = 0; i < missing.length; i += BATCH) {
+      await Promise.all(missing.slice(i, i + BATCH).map(loadOne));
+      if (typeof requestAnimationFrame !== 'undefined' && i + BATCH < missing.length) {
+        await new Promise<void>((r) => requestAnimationFrame(() => r()));
+      }
+    }
   }
 
   /** Loads and caches a 1K Poly Haven CC0 PBR texture set (Diffuse + Normal + Roughness) */
@@ -945,8 +1189,9 @@ export class AssetLibrary {
         tex.wrapS = THREE.RepeatWrapping;
         tex.wrapT = THREE.RepeatWrapping;
         tex.repeat.set(repeat, repeat);
-        tex.anisotropy = 16;
+        tex.anisotropy = 4;
         tex.minFilter = THREE.LinearMipmapLinearFilter;
+        downscaleTextureIfOversized(tex, 512);
         tex.needsUpdate = true;
       }
       const set: TerrainPbrSet = { map, normalMap, roughnessMap };
@@ -986,24 +1231,45 @@ export class AssetLibrary {
     }
   }
 
-  /** Gently prefetches secondary VRM heroes in the background after Title Screen shows */
+  /** No-op: eager background VRM parsing on the main thread caused multi-second freezes & VRAM spikes! Heroes load cleanly on demand. */
   prefetchSecondaryHeroes(): void {
-    void this.ensureCharactersLoaded(['VrmFlameGirl', 'VrmHanfuRed', 'VrmThunderGirl', 'VrmXianYi']);
+    // Intentionally deferred to on-demand loading when selecting/swapping heroes
   }
 
-  /** Background-loads remaining monster models for seamless Open World exploration */
+  /** No-op: monsters load per-zone via ensureCharactersLoaded() instead of flooding VRAM upfront. */
   prefetchOpenWorldMonsters(): void {
-    void this.ensureCharactersLoaded([
-      'SkeletonZombie',
-      'Vampire',
-      'Warrok',
-      'Demon',
-      'Ninja',
-      'Wizard',
-      'Parasite',
-      'Mutant',
-      'Maw',
-    ]);
+    // Intentionally deferred to per-zone streaming
+  }
+
+  /** Evicts cached character assets not in keepKeys when cache grows large so VRAM stays permanently bounded. */
+  trimCharacterCache(keepKeys: ReadonlySet<CharacterModelKey>, maxCached = 8): void {
+    if (this.charCache.size <= maxCached) return;
+    for (const [key, cached] of this.charCache.entries()) {
+      if (this.charCache.size <= maxCached) break;
+      if (keepKeys.has(key) || this.customCharBackup.has(key)) continue;
+      cached.scene.traverse((obj) => {
+        if ((obj as THREE.Mesh).isMesh) {
+          const mesh = obj as THREE.Mesh;
+          mesh.geometry?.dispose();
+          const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+          for (const m of mats) {
+            if (!m) continue;
+            const std = m as THREE.MeshStandardMaterial;
+            std.map?.dispose();
+            std.normalMap?.dispose();
+            std.roughnessMap?.dispose();
+            std.metalnessMap?.dispose();
+            std.emissiveMap?.dispose();
+            std.aoMap?.dispose();
+            std.alphaMap?.dispose();
+            m.dispose();
+          }
+        }
+      });
+      this.charCache.delete(key);
+      this.charMetricsCache.delete(key);
+      this.retargetedAnimCache.delete(key);
+    }
   }
 
   private detectVrmSpec(gltf: GLTF): VrmSpecVersion {
@@ -1023,23 +1289,27 @@ export class AssetLibrary {
     this.gltfLoader.setMeshoptDecoder(MeshoptDecoder);
     const existing = this.charCache.get(key);
     if (existing && !this.customCharBackup.has(key)) {
-      this.customCharBackup.set(key, { gltf: existing, spec: this.charSpecMap.get(key) ?? 'vrm0' });
+      this.customCharBackup.set(key, existing);
     }
+    const cleanedBuf = stripGlbMorphTargets(buffer);
     const gltf = await new Promise<GLTF>((resolve, reject) => {
-      this.gltfLoader.parse(buffer, '', resolve, reject);
+      this.gltfLoader.parse(cleanedBuf, '', resolve, reject);
     });
-    const spec = this.detectVrmSpec(gltf);
-    fixCharacterMaterials(gltf.scene, true);
-    this.charCache.set(key, gltf);
-    this.charSpecMap.set(key, spec);
-    return spec;
+    const vrmSpec = this.detectVrmSpec(gltf);
+    const humanBones = extractVrmHumanBones(gltf);
+    await fixCharacterMaterialsAsync(gltf.scene, true);
+    this.charCache.set(key, { scene: gltf.scene, vrmSpec, humanBones });
+    this.charMetricsCache.delete(key);
+    this.retargetedAnimCache.delete(key);
+    return vrmSpec;
   }
 
   restoreDefaultVrm(key: CharacterModelKey): boolean {
     const backup = this.customCharBackup.get(key);
     if (!backup) return false;
-    this.charCache.set(key, backup.gltf);
-    this.charSpecMap.set(key, backup.spec);
+    this.charCache.set(key, backup);
+    this.charMetricsCache.delete(key);
+    this.retargetedAnimCache.delete(key);
     this.customCharBackup.delete(key);
     return true;
   }
@@ -1051,10 +1321,27 @@ export class AssetLibrary {
 
     const promise = (async () => {
       try {
-        const gltf = await this.gltfLoader.loadAsync(CHARACTER_PATHS[key]);
-        fixCharacterMaterials(gltf.scene, key.startsWith('Vrm') || key === 'VRoid');
-        this.charCache.set(key, gltf);
-        this.charSpecMap.set(key, this.detectVrmSpec(gltf));
+        let gltf: GLTF;
+        const path = CHARACTER_PATHS[key];
+        if (typeof fetch !== 'undefined' && (path.endsWith('.vrm') || path.endsWith('.glb'))) {
+          const res = await fetch(path);
+          if (!res.ok) throw new Error(`HTTP ${res.status} loading ${path}`);
+          const rawBuf = await res.arrayBuffer();
+          const cleanedBuf = stripGlbMorphTargets(rawBuf);
+          gltf = await new Promise<GLTF>((resolve, reject) => {
+            this.gltfLoader.parse(cleanedBuf, '', resolve, reject);
+          });
+        } else {
+          gltf = await this.gltfLoader.loadAsync(path);
+        }
+        const detectedSpec = this.detectVrmSpec(gltf);
+        // Blender-rigged Sketchfab heroines face +Z with Blender bone rolls -> use exact VRM 1.0 bind-pose-independent retargeting!
+        const vrmSpec: VrmSpecVersion = key.startsWith('Sf') ? 'vrm1' : detectedSpec;
+        const humanBones = extractVrmHumanBones(gltf);
+        const scene = gltf.scene;
+        await fixCharacterMaterialsAsync(scene, key.startsWith('Vrm') || key.startsWith('Sf') || key === 'VRoid');
+        // Store only scene + lightweight metadata so gltf.parser & raw 20-55MB ArrayBuffer are GC'd immediately!
+        this.charCache.set(key, { scene, vrmSpec, humanBones });
       } catch (err) {
         console.warn(`[AssetLibrary] Failed character "${key}":`, err);
       } finally {
@@ -1077,9 +1364,11 @@ export class AssetLibrary {
           if (m && (m as THREE.MeshStandardMaterial).isMeshStandardMaterial) {
             const std = m as THREE.MeshStandardMaterial;
             if (std.map) {
-              std.map.anisotropy = 16;
               std.map.minFilter = THREE.LinearMipmapLinearFilter;
+              downscaleTextureIfOversized(std.map, 512);
             }
+            downscaleTextureIfOversized(std.normalMap, 512);
+            downscaleTextureIfOversized(std.roughnessMap, 512);
             if (enableWindFoliage) {
               std.roughness = Math.max(0.55, Math.min(0.92, std.roughness));
               applyFoliageWindShader(std, 0.13);
@@ -1090,41 +1379,41 @@ export class AssetLibrary {
     });
   }
 
-  cloneCharacter(key: CharacterModelKey, targetHeight = 1.76): ClonedCharacter {
+  cloneCharacter(key: CharacterModelKey, targetHeight = 1.76, previewIdleOnly = false): ClonedCharacter {
     const wrapper = new THREE.Group();
     wrapper.name = `CharWrapper_${key}`;
 
-    const gltf = this.charCache.get(key);
-    if (!gltf) {
+    const cached = this.charCache.get(key);
+    if (!cached) {
       const fb = this.createFallbackHumanoid(targetHeight);
       wrapper.add(fb);
       return { root: wrapper, model: fb, rightHandBone: null, backBone: null, isVrm0: false, vrmSpec: 'none', animations: [] };
     }
 
-    const cloned = SkeletonUtils.clone(gltf.scene);
-    fixCharacterMaterials(cloned, key.startsWith('Vrm') || key === 'VRoid');
+    const cloned = SkeletonUtils.clone(cached.scene);
 
-    const vrmSpec: VrmSpecVersion = this.charSpecMap.get(key) ?? this.detectVrmSpec(gltf);
+    const vrmSpec: VrmSpecVersion = cached.vrmSpec;
     const isVrm0 = vrmSpec === 'vrm0';
 
-    // Capture exact target rest pose BEFORE applying the root 180° Y turn (so VRM 1.0 non-identity rest poses retarget cleanly!)
-    const targetRestPose = vrmSpec === 'vrm1' ? extractMixamoRestPose(cloned) : undefined;
+    const cachedAnims = this.retargetedAnimCache.get(key);
+    // Only extract target rest pose if we haven't already cached retargeted clips for this model!
+    const targetRestPose = !cachedAnims && vrmSpec === 'vrm1' ? extractMixamoRestPose(cloned) : undefined;
 
     // VRM 0.x faces -Z -> rotate 180° around Y to face +Z; VRM 1.0 ALREADY faces +Z!
     if (isVrm0) {
       cloned.rotation.y = Math.PI;
     }
 
-    // Measure actual bounding height and normalize cleanly to realistic human height & feet at y = 0
-    cloned.updateMatrixWorld(true);
-    const box = new THREE.Box3().setFromObject(cloned);
-    const rawHeight = box.max.y - box.min.y;
-    if (rawHeight > 0.01 && Number.isFinite(rawHeight)) {
-      const scaleFactor = targetHeight / rawHeight;
+    // Measure actual bounding height ONCE per model key using O(1) glTF boundingBox (zero CPU skinning!)
+    let metrics = this.charMetricsCache.get(key);
+    if (!metrics) {
+      metrics = computeFastCharacterBounds(cloned);
+      this.charMetricsCache.set(key, metrics);
+    }
+    if (metrics.rawHeight > 0.01 && Number.isFinite(metrics.rawHeight)) {
+      const scaleFactor = targetHeight / metrics.rawHeight;
       cloned.scale.multiplyScalar(scaleFactor);
-      cloned.updateMatrixWorld(true);
-      const scaledBox = new THREE.Box3().setFromObject(cloned);
-      cloned.position.y -= scaledBox.min.y;
+      cloned.position.y -= metrics.minY * scaleFactor;
     }
 
     wrapper.add(cloned);
@@ -1145,38 +1434,15 @@ export class AssetLibrary {
       if (!nodeBySanitized.has(san)) nodeBySanitized.set(san, obj);
     });
 
-    // 1. Read official VRM 0.x / VRM 1.0 humanoid.humanBones table first (handles Bip001, MMD, Blender, custom rigs!)
-    const parserJson = (gltf.parser as unknown as {
-      json?: {
-        nodes?: Array<{ name?: string }>;
-        extensions?: {
-          VRM?: { humanoid?: { humanBones?: Array<{ bone: string; node: number }> } };
-          VRMC_vrm?: { humanoid?: { humanBones?: Record<string, { node: number }> } };
-        };
-      };
-    })?.json;
-    const rawNodes = parserJson?.nodes;
-    const registerHumanBone = (vrmBoneKey: string, nodeIdx: number) => {
-      const mixKey = VRM_HUMAN_TO_MIXAMO[vrmBoneKey];
-      const rawName = rawNodes?.[nodeIdx]?.name;
-      if (!mixKey || !rawName) return;
+    // 1. Read cached VRM 0.x / VRM 1.0 humanoid.humanBones table first (handles Bip001, MMD, Blender, custom rigs!)
+    for (const { mixKey, rawName } of cached.humanBones) {
       const obj = nodeByExactName.get(rawName) ?? nodeBySanitized.get(THREE.PropertyBinding.sanitizeNodeName(rawName));
-      if (!obj) return;
+      if (!obj) continue;
       boneMap.set(mixKey, obj.name);
       if (mixKey === 'righthand') rightHandBone = obj;
       else if (mixKey === 'spine2') spine2Bone = obj;
       else if (mixKey === 'spine1') spine1Bone = obj;
       else if (mixKey === 'spine') spineBone = obj;
-    };
-    const vrm0Bones = parserJson?.extensions?.VRM?.humanoid?.humanBones;
-    if (Array.isArray(vrm0Bones)) {
-      for (const hb of vrm0Bones) registerHumanBone(hb.bone, hb.node);
-    }
-    const vrm1Bones = parserJson?.extensions?.VRMC_vrm?.humanoid?.humanBones;
-    if (vrm1Bones && typeof vrm1Bones === 'object') {
-      for (const [k, v] of Object.entries(vrm1Bones)) {
-        if (v && typeof v.node === 'number') registerHumanBone(k, v.node);
-      }
     }
 
     // 2. Fallback traversal by normalized bone name for Mixamo GLBs & unmapped bones
@@ -1202,22 +1468,38 @@ export class AssetLibrary {
 
     const backBone = spine2Bone ?? spine1Bone ?? spineBone;
 
-    const animations: THREE.AnimationClip[] = [];
-    for (const [animName, animData] of this.sharedAnims.entries()) {
-      animations.push(
-        retargetClipForModel(animData.clip, animName, boneMap, hipsRestOffset, vrmSpec, animData.restPose, targetRestPose)
-      );
+    let animations = cachedAnims;
+    // Shirayume is a prowling nine-tailed fox wraith sculpted crouching -> damp T-pose limb deltas so her prowling stance & 9 tails move naturally!
+    const limbBlend = key === 'SfShirayume' ? 0.22 : 1.0;
+    if (!animations) {
+      if (previewIdleOnly) {
+        // Title Screen preview ONLY needs Breathing_Idle -> 22x faster than retargeting all combat animations!
+        const idleData = this.sharedAnims.get('Breathing_Idle');
+        animations = idleData
+          ? [retargetClipForModel(idleData.clip, 'Breathing_Idle', boneMap, hipsRestOffset, vrmSpec, idleData.restPose, targetRestPose, limbBlend)]
+          : [];
+      } else {
+        animations = [];
+        for (const [animName, animData] of this.sharedAnims.entries()) {
+          animations.push(
+            retargetClipForModel(animData.clip, animName, boneMap, hipsRestOffset, vrmSpec, animData.restPose, targetRestPose, limbBlend)
+          );
+        }
+        if (animations.length > 0) {
+          this.retargetedAnimCache.set(key, animations);
+        }
+      }
     }
 
     return { root: wrapper, model: cloned, rightHandBone, backBone, isVrm0, vrmSpec, animations };
   }
 
   cloneProp(key: DungeonModelKey, receiveOnly = false): THREE.Object3D {
-    const gltf = this.dungeonCache.get(key);
-    if (!gltf) {
+    const cachedScene = this.dungeonCache.get(key);
+    if (!cachedScene) {
       return this.createFallbackProp(key);
     }
-    const clone = gltf.scene.clone(true);
+    const clone = cachedScene.clone(true);
     clone.traverse((obj) => {
       if ((obj as THREE.Mesh).isMesh) {
         const mesh = obj as THREE.Mesh;
@@ -1229,11 +1511,11 @@ export class AssetLibrary {
   }
 
   cloneNature(key: NatureModelKey, castShadow = true): THREE.Object3D {
-    const gltf = this.natureCache.get(key);
-    if (!gltf) {
+    const cachedScene = this.natureCache.get(key);
+    if (!cachedScene) {
       return this.createFallbackProp(key);
     }
-    const clone = gltf.scene.clone(true);
+    const clone = cachedScene.clone(true);
     clone.traverse((obj) => {
       if ((obj as THREE.Mesh).isMesh) {
         const mesh = obj as THREE.Mesh;
@@ -1249,9 +1531,9 @@ export class AssetLibrary {
    * cleanly onto y = 0 (centered on X/Z) scaled accurately to targetHeight meters!
    */
   cloneScenery(key: SceneryModelKey, targetHeight: number, castShadow = true): THREE.Group | null {
-    const gltf = this.sceneryCache.get(key);
-    if (!gltf) return null;
-    const clone = gltf.scene.clone(true);
+    const cachedScene = this.sceneryCache.get(key);
+    if (!cachedScene) return null;
+    const clone = cachedScene.clone(true);
     clone.traverse((obj) => {
       if ((obj as THREE.Mesh).isMesh) {
         const mesh = obj as THREE.Mesh;

@@ -304,3 +304,119 @@ export function switchHeroClass(player: PlayerState, nextClass: HeroClassId): vo
   player.hp = Math.min(player.hp, player.maxHp);
   player.mp = Math.min(player.mp, player.maxMp);
 }
+
+/**
+ * Sekiro / Naraka-style Blue-Parry vs Red-Unblockable Defense System:
+ * - 'blue' (Đòn Xanh): Parryable via [F] -> 0 dmg, stuns attacker, counter-slash, resets parry CD!
+ * - 'red'  (Đòn Đỏ):   Unblockable -> trying to parry triggers Guard Break (1.25x dmg); must Dodge [Shift/RMB]!
+ */
+export type AttackSignalKind = 'blue' | 'red';
+export type DefenseResolutionKind = 'parried' | 'guard_broken' | 'perfect_dodge' | 'hit';
+
+export const PARRY_WINDOW_SECONDS = 0.45;
+export const PARRY_WHIFF_COOLDOWN = 0.72;
+export const PARRY_GUARD_BREAK_COOLDOWN = 0.95;
+export const PARRY_STUN_DURATION = 1.85;
+
+export interface DefenseOutcome {
+  kind: DefenseResolutionKind;
+  damageMultiplier: number;
+  stunAttackerSec: number;
+  bladeSpiritGain: number;
+  mpGain: number;
+  burstEnergyGain: number;
+  resetParryCd: boolean;
+}
+
+export function resolveDefenseOutcome(params: {
+  signal: AttackSignalKind;
+  parryActive: boolean;
+  dodgeActive: boolean;
+}): DefenseOutcome {
+  if (params.dodgeActive) {
+    return {
+      kind: 'perfect_dodge',
+      damageMultiplier: 0,
+      stunAttackerSec: 0,
+      bladeSpiritGain: params.signal === 'red' ? 18 : 10,
+      mpGain: params.signal === 'red' ? 20 : 12,
+      burstEnergyGain: params.signal === 'red' ? 12 : 6,
+      resetParryCd: false,
+    };
+  }
+
+  if (params.parryActive) {
+    if (params.signal === 'blue') {
+      return {
+        kind: 'parried',
+        damageMultiplier: 0,
+        stunAttackerSec: PARRY_STUN_DURATION,
+        bladeSpiritGain: 25,
+        mpGain: 22,
+        burstEnergyGain: 15,
+        resetParryCd: true,
+      };
+    }
+    return {
+      kind: 'guard_broken',
+      damageMultiplier: 1.25,
+      stunAttackerSec: 0,
+      bladeSpiritGain: 0,
+      mpGain: 0,
+      burstEnergyGain: 0,
+      resetParryCd: false,
+    };
+  }
+
+  return {
+    kind: 'hit',
+    damageMultiplier: 1.0,
+    stunAttackerSec: 0,
+    bladeSpiritGain: 0,
+    mpGain: 0,
+    burstEnergyGain: 0,
+    resetParryCd: false,
+  };
+}
+
+export const PLUNGE_LIGHTNING_COOLDOWN = 6.0;
+
+export interface PlungeImpactOutcome {
+  triggered: boolean;
+  dealsDamage: boolean;
+  spawnsLightning: boolean;
+  nextCooldown: number;
+}
+
+/**
+ * Resolves Aerial Plunge Slam impact against its cooldown:
+ * - Ready (cooldownRemaining <= 0): unleashes lightning strike + AoE damage and starts 6.0s cooldown.
+ * - On cooldown (cooldownRemaining > 0): performs a clean drop landing with ZERO lightning VFX and ZERO damage!
+ */
+export function resolvePlungeImpact(
+  plungeImpactMultiplier: number,
+  cooldownRemaining: number
+): PlungeImpactOutcome {
+  if (plungeImpactMultiplier <= 0) {
+    return {
+      triggered: false,
+      dealsDamage: false,
+      spawnsLightning: false,
+      nextCooldown: Math.max(0, cooldownRemaining),
+    };
+  }
+  if (cooldownRemaining > 0) {
+    return {
+      triggered: true,
+      dealsDamage: false,
+      spawnsLightning: false,
+      nextCooldown: cooldownRemaining,
+    };
+  }
+  return {
+    triggered: true,
+    dealsDamage: true,
+    spawnsLightning: true,
+    nextCooldown: PLUNGE_LIGHTNING_COOLDOWN,
+  };
+}

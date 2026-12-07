@@ -10,6 +10,20 @@ import {
 } from './types';
 
 export const ALL_HERO_IDS: readonly HeroClassId[] = [
+  // ✨ 12 Model Sketchfab Mới Nhất (xếp lên đầu danh sách!)
+  'CuuViBachHo',
+  'TuyetMaiMielsie',
+  'HuyetTocNuVuong',
+  'ThieuNuHoodie',
+  'PhongNhanJett',
+  'QuyenNuHocDuong',
+  'ChienCoAnhDao',
+  'BongChuyenHaNhat',
+  'ThieuNuPunk',
+  'DaMiHoangHon',
+  'VuNuLeggings',
+  'CoBeKeoNgot',
+  // 24 Nhân Vật Gốc Thanh Vân Bí Cảnh
   'KiemTu',
   'PhapTu',
   'AnhTu',
