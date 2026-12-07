@@ -21,6 +21,7 @@ pnpm-debug.log*
 # .NET / C# build outputs
 bin/
 obj/
+release-win-x64/
 TestResults/
 *.nupkg
 *.snupkg

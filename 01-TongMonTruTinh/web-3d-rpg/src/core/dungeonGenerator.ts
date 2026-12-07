@@ -788,7 +788,7 @@ function buildLayoutSpecs(
       { id: 'room-s5', role: 'miniboss', txMin: -3, txMax: 2, tzMin: -17, tzMax: -14 },
       { id: 'room-s6', role: 'combat', txMin: -8, txMax: -4, tzMin: -17, tzMax: -12, hasHazards: true },
       { id: 'room-s7', role: 'side_treasure', txMin: -8, txMax: -4, tzMin: -11, tzMax: -7, isKeyVault: true },
-      { id: 'room-inner', role: 'sanctum', txMin: -3, txMax: 2, tzMin: -11, tzMax: -8, hasShrine: true },
+      { id: 'room-inner', role: 'sanctum', txMin: -3, txMax: 2, tzMin: -13, tzMax: -8, hasShrine: true },
       { id: 'room-boss', role: 'boss', txMin: -3, txMax: 3, tzMin: -24, tzMax: -18, hasCenterPit: true },
     ];
     doors = [
@@ -800,6 +800,7 @@ function buildLayoutSpecs(
       { tx1: -3, tz1: -15, tx2: -4, tz2: -15 },
       { tx1: -6, tz1: -12, tx2: -6, tz2: -11 },
       { tx1: -4, tz1: -9, tx2: -3, tz2: -9 },
+      { tx1: 0, tz1: -13, tx2: 0, tz2: -14 }, // Direct shortcut from inner sanctum to miniboss & boss approach!
       { tx1: 0, tz1: -17, tx2: 0, tz2: -18, isBossGate: true },
     ];
   } else {
@@ -901,6 +902,25 @@ export function generateDungeonBlueprint(rawMapId: number, difficulty: Difficult
     if (d.isBossGate) {
       bossGatePos = { x: wx, z: wz };
       bossGateRotY = d.tz1 === d.tz2 ? Math.PI / 2 : 0;
+    } else if (r1 && r2) {
+      // Automatically widen non-boss passages to 2 tiles (8m) whenever both rooms share an adjacent parallel edge!
+      const isHorizEdge = d.tz1 !== d.tz2;
+      const ox = isHorizEdge ? 1 : 0;
+      const oz = isHorizEdge ? 0 : 1;
+      for (const sign of [1, -1]) {
+        const n1 = tileOwner.get(tileKey(d.tx1 + ox * sign, d.tz1 + oz * sign));
+        const n2 = tileOwner.get(tileKey(d.tx2 + ox * sign, d.tz2 + oz * sign));
+        if (n1 === r1 && n2 === r2) {
+          const wideDoor: DoorSpec = {
+            tx1: d.tx1 + ox * sign,
+            tz1: d.tz1 + oz * sign,
+            tx2: d.tx2 + ox * sign,
+            tz2: d.tz2 + oz * sign,
+          };
+          doorMap.set(edgeKey(wideDoor.tx1, wideDoor.tz1, wideDoor.tx2, wideDoor.tz2), wideDoor);
+          break;
+        }
+      }
     }
   }
 

@@ -37,3 +37,19 @@ Tất cả model 3D và sprite/icon 2D tải từ mạng đều dùng nguồn m�
 - **Authors**: `水銀メイド`, `siroihakumai` (hosted via HuggingFace `ayyappanallamothu4/vrm-premium-models`)
 - **License**: VRoid Hub License (`allowedUserName: Everyone`, `commercialUssageName: Allow`)
 - **Models**: `jk_black_long.vrm` (`22.vrm` — Black Hair Straight-Bangs JK), `jk_black_bob.vrm` (`8.vrm` — Black Hair Bob JK), `jk_savi_school.vrm` (`24.vrm` — Savi School)
+
+## Open-Source Audio: BGM, Nature Ambience & Combat SFX (`01-TongMonTruTinh/web-3d-rpg/public/audio/`)
+- **Kenney RPG Audio & Impact Sounds** (Kenney.nl, mirrored via `Boyquotes/kenney-rpg-audio-for-godot` & `Boyquotes/kenney-impact-sounds-for-godot`) — **CC0 1.0 Public Domain**: Footsteps (grass/concrete/snow), sword unsheathe/slice, heavy punches/metal crits, temple bell, crystal chime, cloth dash, coins, wood break, gate open.
+- **Guzheng Morning** by Antti Luode (Wikimedia Commons) — **CC BY 3.0**: Traditional Chinese Guzheng exploration BGM (`guzheng_explore.mp3`).
+- **Thunderclap Battle BGM** (`ダークメルヘン戦闘曲「Thunderclap」`, Wikimedia Commons) — **CC BY 3.0**: Boss battle BGM (`boss_battle.ogg`).
+- **Nature Forest Ambience** (`20090610_0_ambience.ogg`, Wikimedia Commons) — **Public Domain**: Open-world wind & nature ambience (`nature_ambience.ogg`).
+- **Sword Clash 1 / 3 / 5** by Gravity Sound (Wikimedia Commons) — **CC BY 4.0**: Metallic sword slash/clash combat SFX (`sword_slash_1..3.mp3`).
+- **Nosferatu Thunderclap** by Richard Humphries (Wikimedia Commons) — **CC BY 4.0**: Realistic thunderclap layered into Lôi Tổ & Charged Skill strikes (`thunderclap.wav`).
+
+## Stylized Studio-Art Nature & 14 Verified VRM Characters (11 Female + 3 Male) (`public/models/scenery/` & `public/models/vrm/`)
+- **Polygonal Mind CC0 Models** (`ToxSam/cc0-models-Polygonal-Mind`) — **CC0 1.0 Public Domain**: `ArtTree01..04`, `AbmTree01`, `AeroTree01`, `HoloTree01`, `BranchFlowers01`, `ArtBush01..02`, `ArtFlower01..02`, `ArtGrass01`, `ArtMushroom01`, `ArtRock01`, `CrystalCluster`.
+- **15 Verified Female VRM Models** (`Everyone / Commercial Allow`): `jk_black_long.vrm` (#22), `jk_black_bob.vrm` (#8), `vrm_starlight.vrm` (#6), `vrm_summer_mini.vrm` (#12), `vrm_summer_short.vrm` (#13), `vrm_flame_girl.vrm` (#18), `vrm_fox_fairy.vrm` (#20), `vrm_cat_qipao.vrm` (#21), `vrm_blood_girl.vrm` (#27), `vrm_elder_female.vrm` (#30), `vrm_hanfu_red.vrm` (#32), `vrm_thunder_girl.vrm` (#33) via `ayyappanallamothu4/vrm-premium-models`; `vrm_water_girl.vrm` (`6231013805233726257.vrm`), `vrm_odango_girl.vrm` (`7759704671414503471.vrm`), `vrm_flower_girl.vrm` (`7059432225102797152.vrm`) by とまこ via `shuaishuaicdp/VRM`.
+- **3 Verified Male VRM Models** (`Everyone / Commercial Allow`): `savi_xianyi.vrm` (#29 Japanese Kimono), `savi_china.vrm` (#10 Chinese Red Hanfu), `savi_battle.vrm` (#25 Dark Armor) by `siroihakumai`.
+
+## CC0 Lightning, Scorch & Magic Particle VFX Textures (`01-TongMonTruTinh/web-3d-rpg/public/textures/vfx/`)
+- **Kenney Particle Pack** (`Calinou/kenney-particle-pack`, Kenney.nl) — **CC0 1.0 Public Domain**: `spark_01/04/05/06.png`, `scorch_01/02/03.png`, `magic_04/05.png`, `smoke_07.png`, `flare_01.png`, `light_02.png`.

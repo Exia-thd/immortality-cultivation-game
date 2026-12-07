@@ -34,14 +34,12 @@ const VRM_CHINA_BASE =
   'https://huggingface.co/datasets/ayyappanallamothu4/vrm-premium-models/resolve/main';
 
 const ASSETS = [
-  // Chinese / East-Asian School-Skirt & Xianxia Female 3D VRM Models (Everyone & Commercial Allowed)
+  // Base VRM Models (2 Female Anime + 3 Male: Japanese Kimono, Chinese Hanfu, Dark Armor)
   { url: `${VRM_CHINA_BASE}/22.vrm`, dest: 'vrm/jk_black_long.vrm' },
   { url: `${VRM_CHINA_BASE}/8.vrm`, dest: 'vrm/jk_black_bob.vrm' },
-  { url: `${VRM_CHINA_BASE}/24.vrm`, dest: 'vrm/jk_savi_school.vrm' },
   { url: `${VRM_CHINA_BASE}/10.vrm`, dest: 'vrm/savi_china.vrm' },
   { url: `${VRM_CHINA_BASE}/29.vrm`, dest: 'vrm/savi_xianyi.vrm' },
   { url: `${VRM_CHINA_BASE}/25.vrm`, dest: 'vrm/savi_battle.vrm' },
-  { url: `${VRM_CHINA_BASE}/26.vrm`, dest: 'vrm/savi_dress.vrm' },
 
   // Backup Female & Elder Characters (kept for fallback/compatibility)
   { url: `${TALKINGHEAD_AVATARS_BASE}/vroid.glb`, dest: 'realistic/vroid.glb' },

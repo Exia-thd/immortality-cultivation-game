@@ -1,12 +1,41 @@
 import * as THREE from 'three';
-import { ElementType } from '../core/types';
+import { ElementType, UltimateKind } from '../core/types';
 import { AssetLibrary } from './assetLoader';
+import {
+  createAbyssArmorBreakerUltimate,
+  createAbyssalEmpressDomainUltimate,
+  createAmethystBladeSanctumUltimate,
+  createBikiniTidalBloomUltimate,
+  createBloodMoonUltimate,
+  createCatFlashDanceUltimate,
+  createDragonEmperorSealUltimate,
+  createDreamButterflyStormUltimate,
+  createFrostDomainUltimate,
+  createGoldenMeteorUltimate,
+  createKimonoIaidoUltimate,
+  createLotusBloomUltimate,
+  createMidnightCatInfernoUltimate,
+  createNineTailFoxFireUltimate,
+  createOceanBreezeVortexUltimate,
+  createPhoenixEmpressAscensionUltimate,
+  createPhoenixFlameUltimate,
+  createSakuraCharmTempestUltimate,
+  createShaderImpactSphere,
+  createShaderShockwave,
+  createShaderSlashArc,
+  createShadowVelvetStormUltimate,
+  createStarlightRainUltimate,
+  createSunflowerRadianceUltimate,
+  createTropicalWaveUltimate,
+  createWaterDragonUltimate,
+} from './shaderVfx';
 import {
   createChainLightning,
   createLightningTrail,
   createSkyThunderStrike,
   createThunderAuraBurst,
   createThunderDomain,
+  ThunderVfxTextures,
 } from './thunderVfx';
 
 export interface Projectile {
@@ -58,6 +87,15 @@ export interface LootDrop {
   age: number;
 }
 
+export interface ElementalEnergyOrb {
+  mesh: THREE.Group;
+  position: THREE.Vector3;
+  velocity: THREE.Vector3;
+  age: number;
+  energyValue: number;
+  mpValue: number;
+}
+
 interface TransientEffect {
   obj: THREE.Object3D;
   elapsed: number;
@@ -70,6 +108,7 @@ export class VfxSystem {
   readonly telegraphs: TelegraphZone[] = [];
   readonly hazardPools: HazardPool[] = [];
   readonly lootDrops: LootDrop[] = [];
+  private readonly energyOrbs: ElementalEnergyOrb[] = [];
   private readonly effects: TransientEffect[] = [];
   private groundHeightFn: (x: number, z: number) => number = () => 0;
 
@@ -92,6 +131,8 @@ export class VfxSystem {
     this.hazardPools.length = 0;
     for (const fx of this.effects) this.scene.remove(fx.obj);
     this.effects.length = 0;
+    for (const orb of this.energyOrbs) this.scene.remove(orb.mesh);
+    this.energyOrbs.length = 0;
   }
 
   spawnProjectile(opts: {
@@ -198,27 +239,13 @@ export class VfxSystem {
   }
 
   spawnSlashArc(origin: THREE.Vector3, yaw: number, color: number, radius = 2.5): void {
-    const geo = new THREE.RingGeometry(radius * 0.55, radius, 20, 1, -Math.PI * 0.42, Math.PI * 0.84);
-    const mat = new THREE.MeshBasicMaterial({
-      color,
-      transparent: true,
-      opacity: 0.85,
-      side: THREE.DoubleSide,
-    });
-    const mesh = new THREE.Mesh(geo, mat);
-    mesh.position.set(origin.x, origin.y + 1.1, origin.z);
-    mesh.rotation.x = -Math.PI / 2;
-    mesh.rotation.z = yaw - Math.PI / 2;
-    this.scene.add(mesh);
-
+    const fx = createShaderSlashArc(origin, yaw, color, radius, (Math.random() - 0.5) * 0.32);
+    this.scene.add(fx.group);
     this.effects.push({
-      obj: mesh,
+      obj: fx.group,
       elapsed: 0,
-      duration: 0.24,
-      update: (t) => {
-        mesh.scale.setScalar(0.75 + t * 0.55);
-        mat.opacity = 0.85 * (1 - t);
-      },
+      duration: fx.duration,
+      update: fx.update,
     });
   }
 
@@ -296,36 +323,108 @@ export class VfxSystem {
   }
 
   spawnShockwave(center: THREE.Vector3, maxRadius: number, color: number, duration = 0.48): void {
-    const geo = new THREE.RingGeometry(0.4, 0.95, 32);
-    const mat = new THREE.MeshBasicMaterial({
-      color,
-      transparent: true,
-      opacity: 0.85,
-      side: THREE.DoubleSide,
-    });
-    const mesh = new THREE.Mesh(geo, mat);
-    mesh.rotation.x = -Math.PI / 2;
-    mesh.position.set(center.x, this.groundY(center.x, center.z) + 0.18, center.z);
-    this.scene.add(mesh);
-
+    const fx = createShaderShockwave(center, this.groundY(center.x, center.z), maxRadius, color, duration);
+    this.scene.add(fx.group);
     this.effects.push({
-      obj: mesh,
+      obj: fx.group,
       elapsed: 0,
-      duration,
-      update: (t) => {
-        const s = 0.5 + t * maxRadius;
-        mesh.scale.setScalar(s);
-        mat.opacity = 0.85 * (1 - t);
-      },
+      duration: fx.duration,
+      update: fx.update,
     });
+  }
+
+  /** Unique Signature Ultimate VFX for all 22 Playable Heroes (19 Female + 3 Male)! */
+  spawnUniqueUltimateVfx(kind: UltimateKind, center: THREE.Vector3, radius: number, colorHex: number): void {
+    const gy = this.groundY(center.x, center.z);
+    if (kind === 'thunder_ancestor') {
+      this.spawnThunderDomain(center, radius, 2.75, colorHex);
+      return;
+    }
+    const handle =
+      kind === 'frost_domain'
+        ? createFrostDomainUltimate(center, gy, radius)
+        : kind === 'phoenix_flame'
+          ? createPhoenixFlameUltimate(center, gy, radius)
+          : kind === 'lotus_bloom'
+            ? createLotusBloomUltimate(center, gy, radius)
+            : kind === 'water_dragon'
+              ? createWaterDragonUltimate(center, gy, radius)
+              : kind === 'blood_moon'
+                ? createBloodMoonUltimate(center, gy, radius)
+                : kind === 'golden_meteor'
+                  ? createGoldenMeteorUltimate(center, gy, radius)
+                  : kind === 'cat_flash_dance'
+                    ? createCatFlashDanceUltimate(center, gy, radius)
+                    : kind === 'tropical_wave'
+                      ? createTropicalWaveUltimate(center, gy, radius)
+                      : kind === 'ocean_breeze_vortex'
+                        ? createOceanBreezeVortexUltimate(center, gy, radius)
+                        : kind === 'nine_tail_fox_fire'
+                          ? createNineTailFoxFireUltimate(center, gy, radius)
+                          : kind === 'dream_butterfly_storm'
+                            ? createDreamButterflyStormUltimate(center, gy, radius)
+                            : kind === 'sunflower_radiance'
+                              ? createSunflowerRadianceUltimate(center, gy, radius)
+                              : kind === 'shadow_velvet_storm'
+                                ? createShadowVelvetStormUltimate(center, gy, radius)
+                                : kind === 'bikini_tidal_bloom'
+                                  ? createBikiniTidalBloomUltimate(center, gy, radius)
+                                  : kind === 'midnight_cat_inferno'
+                                    ? createMidnightCatInfernoUltimate(center, gy, radius)
+                                    : kind === 'sakura_charm_tempest'
+                                      ? createSakuraCharmTempestUltimate(center, gy, radius)
+                                      : kind === 'amethyst_blade_sanctum'
+                                        ? createAmethystBladeSanctumUltimate(center, gy, radius)
+                                        : kind === 'phoenix_empress_ascension'
+                                          ? createPhoenixEmpressAscensionUltimate(center, gy, radius)
+                                          : kind === 'abyssal_empress_domain'
+                                            ? createAbyssalEmpressDomainUltimate(center, gy, radius)
+                                            : kind === 'kimono_iaido'
+                                          ? createKimonoIaidoUltimate(center, gy, radius)
+                                          : kind === 'dragon_emperor_seal'
+                                            ? createDragonEmperorSealUltimate(center, gy, radius)
+                                            : kind === 'abyss_armor_breaker'
+                                              ? createAbyssArmorBreakerUltimate(center, gy, radius)
+                                              : createStarlightRainUltimate(center, gy, radius);
+    this.scene.add(handle.group);
+    this.effects.push({
+      obj: handle.group,
+      elapsed: 0,
+      duration: handle.duration,
+      update: handle.update,
+    });
+    const sphere = createShaderImpactSphere(center, radius * 0.55, colorHex, 0.55);
+    this.scene.add(sphere.group);
+    this.effects.push({
+      obj: sphere.group,
+      elapsed: 0,
+      duration: sphere.duration,
+      update: sphere.update,
+    });
+  }
+
+  private getThunderTextures(): ThunderVfxTextures {
+    return {
+      spark01: this.assets.getVfxTexture('spark_01'),
+      spark04: this.assets.getVfxTexture('spark_04'),
+      spark05: this.assets.getVfxTexture('spark_05'),
+      spark06: this.assets.getVfxTexture('spark_06'),
+      scorch01: this.assets.getVfxTexture('scorch_01'),
+      scorch02: this.assets.getVfxTexture('scorch_02'),
+      scorch03: this.assets.getVfxTexture('scorch_03'),
+      magic04: this.assets.getVfxTexture('magic_04'),
+      magic05: this.assets.getVfxTexture('magic_05'),
+      smoke07: this.assets.getVfxTexture('smoke_07'),
+      flare01: this.assets.getVfxTexture('flare_01'),
+      light02: this.assets.getVfxTexture('light_02'),
+    };
   }
 
   spawnLightningBolt(target: THREE.Vector3, color = 0xa855f7, scale = 1.0, withFlashLight = true): void {
     const gy = this.groundY(target.x, target.z);
-    const handle = createSkyThunderStrike(target, gy, color, scale, withFlashLight);
+    const handle = createSkyThunderStrike(target, gy, color, scale, withFlashLight, this.getThunderTextures());
     this.scene.add(handle.group);
-    this.spawnShockwave(target, 3.4 * scale, color, 0.45);
-    this.spawnBurst(new THREE.Vector3(target.x, gy + 0.9, target.z), color, Math.round(14 * scale));
+    this.spawnShockwave(target, 3.6 * scale, color, 0.48);
 
     this.effects.push({
       obj: handle.group,
@@ -338,7 +437,7 @@ export class VfxSystem {
   /** Lôi Xích Liên Hoàn: Jagged Chain Lightning jumping across multiple 3D points! */
   spawnChainLightning(points: readonly THREE.Vector3[], color = 0x38bdf8): void {
     if (points.length < 2) return;
-    const handle = createChainLightning(points, color);
+    const handle = createChainLightning(points, color, this.getThunderTextures());
     this.scene.add(handle.group);
     this.effects.push({
       obj: handle.group,
@@ -348,10 +447,10 @@ export class VfxSystem {
     });
   }
 
-  /** Lôi Tổ Lôi Vực: Rotating octagonal Bagua Thunder Storm Domain with rising electric arcs! */
+  /** Lôi Tổ Lôi Vực: Rotating Textured Arcane Thunder Storm Domain with rising electric arcs! */
   spawnThunderDomain(center: THREE.Vector3, radius = 8.5, duration = 2.6, color = 0xa855f7): void {
     const gy = this.groundY(center.x, center.z);
-    const handle = createThunderDomain(center, gy, radius, duration, color);
+    const handle = createThunderDomain(center, gy, radius, duration, color, this.getThunderTextures());
     this.scene.add(handle.group);
     this.effects.push({
       obj: handle.group,
@@ -361,9 +460,9 @@ export class VfxSystem {
     });
   }
 
-  /** Lôi Quang Hộ Thể: Crackling electric aura bursting around the heroine! */
+  /** Lôi Quang Hộ Thể: Crackling electric aura bursting around the hero! */
   spawnThunderAuraBurst(origin: THREE.Vector3, color = 0x38bdf8): void {
-    const handle = createThunderAuraBurst(origin, color);
+    const handle = createThunderAuraBurst(origin, color, this.getThunderTextures());
     this.scene.add(handle.group);
     this.effects.push({
       obj: handle.group,
@@ -375,7 +474,7 @@ export class VfxSystem {
 
   /** Lôi Ảnh Thuấn Bộ: Jagged electric trail connecting dash start & end! */
   spawnLightningTrail(from: THREE.Vector3, to: THREE.Vector3, color = 0x38bdf8): void {
-    const handle = createLightningTrail(from, to, color);
+    const handle = createLightningTrail(from, to, color, this.getThunderTextures());
     this.scene.add(handle.group);
     this.effects.push({
       obj: handle.group,
@@ -689,7 +788,231 @@ export class VfxSystem {
     this.lootDrops.splice(index, 1);
   }
 
-  update(dt: number): void {
+  /** Genshin-style Elemental Particles / Orbs bursting out of enemies and homing gracefully into the heroine! */
+  spawnElementalOrbs(
+    origin: THREE.Vector3,
+    count: number,
+    colorHex: number,
+    energyEach = 7,
+    mpEach = 4
+  ): void {
+    for (let i = 0; i < count; i++) {
+      if (this.energyOrbs.length >= 24) break;
+      const g = new THREE.Group();
+      const core = new THREE.Mesh(
+        new THREE.OctahedronGeometry(0.18, 0),
+        new THREE.MeshBasicMaterial({ color: 0xffffff })
+      );
+      const glow = new THREE.Mesh(
+        new THREE.SphereGeometry(0.32, 8, 8),
+        new THREE.MeshBasicMaterial({
+          color: colorHex,
+          transparent: true,
+          opacity: 0.72,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+        })
+      );
+      g.add(glow, core);
+      const startPos = origin.clone().add(new THREE.Vector3(0, 1.15, 0));
+      g.position.copy(startPos);
+      this.scene.add(g);
+
+      const angle = Math.random() * Math.PI * 2;
+      const speed = 3.2 + Math.random() * 2.8;
+      this.energyOrbs.push({
+        mesh: g,
+        position: startPos,
+        velocity: new THREE.Vector3(Math.cos(angle) * speed, 3.8 + Math.random() * 2.4, Math.sin(angle) * speed),
+        age: 0,
+        energyValue: energyEach,
+        mpValue: mpEach,
+      });
+    }
+  }
+
+  /** Inward energy vortex motes pulled into the heroine during 3-Tier Charged Skill buildup! */
+  spawnChargeInwardBurst(center: THREE.Vector3, colorHex: number, tier: number): void {
+    const group = new THREE.Group();
+    const count = 8 + tier * 5;
+    const radius = 2.6 + tier * 1.1;
+    const mat = new THREE.MeshBasicMaterial({
+      color: colorHex,
+      transparent: true,
+      opacity: 0.9,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    const geo = new THREE.OctahedronGeometry(0.1 + tier * 0.025, 0);
+    const motes: Array<{ mesh: THREE.Mesh; start: THREE.Vector3; angle: number }> = [];
+
+    for (let i = 0; i < count; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const r = radius * (0.65 + Math.random() * 0.5);
+      const h = 0.25 + Math.random() * 2.2;
+      const start = new THREE.Vector3(center.x + Math.cos(a) * r, center.y + h, center.z + Math.sin(a) * r);
+      const m = new THREE.Mesh(geo, mat);
+      m.position.copy(start);
+      group.add(m);
+      motes.push({ mesh: m, start, angle: a });
+    }
+    this.scene.add(group);
+    const target = center.clone().add(new THREE.Vector3(0, 1.25, 0));
+
+    this.effects.push({
+      obj: group,
+      elapsed: 0,
+      duration: 0.36,
+      update: (t) => {
+        const ease = t * t;
+        for (const p of motes) {
+          p.mesh.position.lerpVectors(p.start, target, ease);
+          p.mesh.scale.setScalar(1.1 - t * 0.7);
+        }
+        mat.opacity = 0.9 * (1 - t * 0.6);
+      },
+    });
+  }
+
+  /** Colossal piercing Thunder Emperor Beam + Ground Cleave for Released Charged Skill! */
+  spawnChargedThunderBeam(
+    origin: THREE.Vector3,
+    yaw: number,
+    length: number,
+    width: number,
+    colorHex: number,
+    tier: number
+  ): void {
+    const group = new THREE.Group();
+    const dir = new THREE.Vector3(Math.sin(yaw), 0, Math.cos(yaw));
+    group.position.set(origin.x, origin.y + 1.15, origin.z);
+    group.rotation.y = yaw;
+
+    // Inner brilliant white plasma core
+    const coreGeo = new THREE.CylinderGeometry(width * 0.14, width * 0.24, length, 10, 1, true);
+    coreGeo.rotateX(Math.PI / 2);
+    const coreMat = new THREE.MeshBasicMaterial({
+      color: 0xffffff,
+      transparent: true,
+      opacity: 0.96,
+      blending: THREE.AdditiveBlending,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    });
+    const core = new THREE.Mesh(coreGeo, coreMat);
+    core.position.z = length * 0.5;
+    group.add(core);
+
+    // Outer electric aura sheath
+    const outerGeo = new THREE.CylinderGeometry(width * 0.34, width * 0.52, length, 12, 1, true);
+    outerGeo.rotateX(Math.PI / 2);
+    const outerMat = new THREE.MeshBasicMaterial({
+      color: colorHex,
+      transparent: true,
+      opacity: 0.68,
+      blending: THREE.AdditiveBlending,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    });
+    const outer = new THREE.Mesh(outerGeo, outerMat);
+    outer.position.z = length * 0.5;
+    group.add(outer);
+
+    // Sweeping horizontal crescent wave riding down the beam
+    const waveGeo = new THREE.TorusGeometry(width * 0.55, 0.14 + tier * 0.04, 8, 20, Math.PI);
+    const waveMat = new THREE.MeshBasicMaterial({
+      color: colorHex,
+      transparent: true,
+      opacity: 0.92,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    const wave = new THREE.Mesh(waveGeo, waveMat);
+    wave.rotation.x = Math.PI / 2;
+    wave.rotation.z = -Math.PI / 2;
+    group.add(wave);
+
+    this.scene.add(group);
+    const duration = 0.42 + tier * 0.1;
+
+    this.effects.push({
+      obj: group,
+      elapsed: 0,
+      duration,
+      update: (t) => {
+        const shrink = 1 - t * 0.72;
+        core.scale.set(shrink, shrink, 1);
+        outer.scale.set(1 + t * 0.4, 1 + t * 0.4, 1);
+        wave.position.z = length * Math.min(1, t * 1.45);
+        wave.scale.setScalar(1 + t * 0.55);
+        coreMat.opacity = 0.96 * (1 - t);
+        outerMat.opacity = 0.68 * (1 - t);
+        waveMat.opacity = 0.92 * (1 - t);
+      },
+    });
+
+    // Sequential sky lightning strikes along the cleave lane!
+    const bolts = Math.max(1, tier === 3 ? 5 : tier === 2 ? 3 : 1);
+    for (let i = 0; i < bolts; i++) {
+      const dist = (length / (bolts + 0.5)) * (i + 0.85);
+      const p = origin.clone().addScaledVector(dir, dist);
+      this.spawnLightningBolt(p, i % 2 === 0 ? colorHex : 0xa855f7, 0.95 + tier * 0.22, i === 0 || i === bolts - 1);
+    }
+    this.spawnShockwave(origin, 3.2 + tier * 1.4, colorHex, 0.55);
+  }
+
+  /** Spectacular Elemental Reaction visual burst (all 9 Genshin Reactions with GLSL Fresnel Spheres!) */
+  spawnElementalReactionVfx(position: THREE.Vector3, reactionId: string, colorHex: number): void {
+    this.spawnShockwave(position, reactionId === 'overload' || reactionId === 'bloom' ? 6.0 : 4.6, colorHex, 0.52);
+    const sphere = createShaderImpactSphere(position, reactionId === 'overload' ? 3.4 : 2.5, colorHex, 0.42);
+    this.scene.add(sphere.group);
+    this.effects.push({ obj: sphere.group, elapsed: 0, duration: sphere.duration, update: sphere.update });
+    this.spawnBurst(position.clone().add(new THREE.Vector3(0, 1.1, 0)), colorHex, 20);
+    if (reactionId === 'overload') {
+      this.spawnShockwave(position, 4.2, 0xf97316, 0.38);
+      this.spawnThunderAuraBurst(position, 0xfb7185);
+    } else if (reactionId === 'aggravate' || reactionId === 'superconduct' || reactionId === 'electro_charged') {
+      this.spawnThunderAuraBurst(position, colorHex);
+    } else if (reactionId === 'melt' || reactionId === 'vaporize') {
+      this.spawnShockwave(position, 3.8, 0x38bdf8, 0.4);
+    } else if (reactionId === 'freeze') {
+      this.spawnShockwave(position, 4.4, 0xa5f3fc, 0.65);
+    }
+  }
+
+  update(
+    dt: number,
+    playerTargetPos?: THREE.Vector3,
+    onOrbCollected?: (energyGain: number, mpGain: number) => void
+  ): void {
+    // Update Genshin Homing Elemental Energy Orbs
+    for (let i = this.energyOrbs.length - 1; i >= 0; i--) {
+      const orb = this.energyOrbs[i];
+      orb.age += dt;
+      if (playerTargetPos && orb.age > 0.24) {
+        const destX = playerTargetPos.x;
+        const destY = playerTargetPos.y + 1.15;
+        const destZ = playerTargetPos.z;
+        const dx = destX - orb.position.x;
+        const dy = destY - orb.position.y;
+        const dz = destZ - orb.position.z;
+        const dist = Math.hypot(dx, dy, dz);
+        if (dist < 0.85 || orb.age > 3.6) {
+          this.scene.remove(orb.mesh);
+          this.energyOrbs.splice(i, 1);
+          onOrbCollected?.(orb.energyValue, orb.mpValue);
+          continue;
+        }
+        const pullSpeed = Math.min(26, 11 + orb.age * 16);
+        orb.velocity.lerp(new THREE.Vector3(dx / dist, dy / dist, dz / dist).multiplyScalar(pullSpeed), Math.min(1, dt * 8.5));
+      } else {
+        orb.velocity.y -= 9.5 * dt;
+      }
+      orb.position.addScaledVector(orb.velocity, dt);
+      orb.mesh.position.copy(orb.position);
+      orb.mesh.rotation.y += dt * 6;
+      orb.mesh.rotation.x += dt * 4;
+    }
     // Update transient effects
     for (let i = this.effects.length - 1; i >= 0; i--) {
       const fx = this.effects[i];

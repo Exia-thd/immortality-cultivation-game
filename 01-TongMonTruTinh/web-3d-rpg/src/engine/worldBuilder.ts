@@ -1,9 +1,25 @@
 import * as THREE from 'three';
 import { BiomeTheme, DungeonBlueprint, mulberry32, TILE_SIZE } from '../core/dungeonGenerator';
 import { OpenWorldRegionId, PortalCompassDir } from '../core/openWorldGenerator';
-import { AltarBuffKind, BoxCollider2D, HazardKind } from '../core/types';
-import { AssetLibrary, NatureModelKey } from './assetLoader';
+import { AltarBuffKind, BoxCollider2D, HazardKind, HeroGender, HeroModelKey } from '../core/types';
+import { AssetLibrary, getZoneTerrainPbrKey, NatureModelKey, SceneryModelKey } from './assetLoader';
 import { CharacterAnimator } from './animator';
+import { createInstancedGrassField, InstancedGrassField } from './instancedGrass';
+import { createSkyAtmosphere, SkyAtmosphereSystem } from './skyAtmosphere';
+import { applySlopeTerrainShader, sharedStyleUniforms } from './stylizedShaders';
+import { createAnimatedLiquidMaterial } from './waterShader';
+
+export interface ElderInstance {
+  id: string;
+  name: string;
+  title: string;
+  gender: HeroGender;
+  greeting: string;
+  position: THREE.Vector3;
+  root: THREE.Object3D;
+  animator: CharacterAnimator;
+  auraRing: THREE.Mesh;
+}
 
 export interface ChestInstance {
   id: string;
@@ -46,6 +62,7 @@ export interface ZonePortalInstance {
 }
 
 export type TimeOfDayMode = 'day' | 'sunset' | 'night';
+export type GraphicsQualityPreset = 'fast' | 'balanced' | 'ultra';
 
 export interface ShrineInstance {
   id: string;
@@ -124,12 +141,14 @@ export interface WorldBuildResult {
   weather: WeatherParticleSystem;
   updateAtmosphere?: (playerPos: THREE.Vector3, dt: number, timeOfDay: TimeOfDayMode) => string;
   updateVisuals?: (elapsed: number, playerPos?: THREE.Vector3) => void;
+  setGraphicsQuality?: (quality: GraphicsQualityPreset) => void;
   elder: {
     position: THREE.Vector3;
     root: THREE.Object3D;
     animator: CharacterAnimator;
     auraRing: THREE.Mesh;
   };
+  elders?: ElderInstance[];
   bossGate: {
     position: THREE.Vector3;
     root: THREE.Object3D;
@@ -150,46 +169,74 @@ export interface WorldBuildResult {
 }
 
 function getOutdoorPalette(style: BiomeTheme['treeStyle']): {
+  zoneId: OpenWorldRegionId;
   trees: NatureModelKey[];
+  studioTrees: SceneryModelKey[];
+  studioAccents: SceneryModelKey[];
   rocks: NatureModelKey[];
   hasFlowers: boolean;
+  sakuraChance: number;
 } {
   switch (style) {
     case 'jade_bamboo':
       return {
+        zoneId: 'sanctuary',
         trees: ['Bamboo_1', 'Bamboo_2', 'Bamboo_3', 'PineTree_1', 'Willow_1'],
+        studioTrees: ['ArtTree01', 'ArtTree02', 'AbmTree01'],
+        studioAccents: ['ArtBush01', 'ArtFlower01', 'ArtFlower02', 'ArtGrass01'],
         rocks: ['Rock_Moss_1', 'Rock_Moss_3', 'Rock_1'],
         hasFlowers: true,
+        sakuraChance: 0.28,
       };
     case 'peach_autumn':
       return {
-        trees: ['Willow_Autumn_1', 'CommonTree_Autumn_1', 'PineTree_Autumn_1', 'Bamboo_2'],
+        zoneId: 'peach_valley',
+        trees: ['Willow_Autumn_1', 'CommonTree_Autumn_1', 'PineTree_Autumn_1'],
+        studioTrees: ['ArtTree01', 'ArtTree04', 'BranchFlowers01'],
+        studioAccents: ['ArtFlower01', 'ArtFlower02', 'ArtBush02', 'ArtGrass01'],
         rocks: ['Rock_Moss_1', 'Rock_3'],
         hasFlowers: true,
+        sakuraChance: 0.45,
       };
     case 'snow_peaks':
       return {
-        trees: ['PineTree_Snow_1', 'Willow_Snow_1', 'PineTree_Snow_1'],
+        zoneId: 'snow_peaks',
+        trees: ['PineTree_Snow_1', 'Willow_Snow_1'],
+        studioTrees: ['ArtTree03'],
+        studioAccents: ['CrystalCluster'],
         rocks: ['Rock_Snow_1', 'Rock_3'],
         hasFlowers: false,
+        sakuraChance: 0,
       };
     case 'mist_bamboo':
       return {
-        trees: ['Bamboo_1', 'Bamboo_2', 'Bamboo_3', 'Willow_1', 'CommonTree_1'],
+        zoneId: 'bamboo_forest',
+        trees: ['Bamboo_1', 'Bamboo_2', 'Bamboo_3', 'Willow_1'],
+        studioTrees: ['ArtTree02', 'ArtTree03', 'AeroTree01'],
+        studioAccents: ['ArtBush01', 'ArtBush02', 'ArtMushroom01', 'ArtGrass01'],
         rocks: ['Rock_Moss_1', 'Rock_Moss_3'],
         hasFlowers: true,
+        sakuraChance: 0.08,
       };
     case 'volcano_dead':
       return {
-        trees: ['CommonTree_Dead_1', 'PineTree_Autumn_1', 'CommonTree_Dead_1'],
+        zoneId: 'volcanic_basin',
+        trees: ['CommonTree_Dead_1', 'PineTree_Autumn_1'],
+        studioTrees: ['ArtTree04'],
+        studioAccents: ['CrystalCluster'],
         rocks: ['Rock_1', 'Rock_3'],
         hasFlowers: false,
+        sakuraChance: 0,
       };
     default:
       return {
-        trees: ['CommonTree_Dead_1', 'PineTree_3', 'Willow_1'],
+        zoneId: 'thunder_ruins',
+        trees: ['CommonTree_Dead_1', 'PineTree_3'],
+        studioTrees: ['HoloTree01'],
+        studioAccents: ['CrystalCluster', 'ArtMushroom01'],
         rocks: ['Rock_1', 'Rock_3', 'Rock_Moss_1'],
         hasFlowers: false,
+        sakuraChance: 0,
       };
   }
 }
@@ -302,181 +349,347 @@ export function buildDungeonWorld(
   };
 
   // =========================================================================
-  // BRANCH 1: OUTDOOR XIANXIA MOUNTAIN & FOREST WORLD (Núi Rừng Tiên Cảnh!)
+  // BRANCH 1: OUTDOOR XIANXIA MOUNTAIN & FOREST REALM (PBR Terrain + 3D Grass + CC0 Studio Nature!)
   // =========================================================================
-  const cloudGroup = new THREE.Group();
   let gateRoot: THREE.Object3D | null = null;
+  let grassField: InstancedGrassField | null = null;
+  let skyAtmosphere: SkyAtmosphereSystem | null = null;
+  let liquidUpdater: ((elapsed: number, sunDir?: THREE.Vector3) => void) | null = null;
+
+  const isInsideAnyRoom = (x: number, z: number, pad = 2.0): boolean => {
+    for (const r of blueprint.rooms) {
+      if (x >= r.minX - pad && x <= r.maxX + pad && z >= r.minZ - pad && z <= r.maxZ + pad) {
+        return true;
+      }
+    }
+    return false;
+  };
+
+  const isOnStonePlaza = (x: number, z: number): boolean => {
+    for (const r of blueprint.rooms) {
+      if (r.role === 'hub' || r.role === 'boss' || r.role === 'sanctum' || r.role === 'bridge') {
+        if (x >= r.minX - 0.5 && x <= r.maxX + 0.5 && z >= r.minZ - 0.5 && z <= r.maxZ + 0.5) {
+          return true;
+        }
+      }
+    }
+    return false;
+  };
 
   if (isOutdoor) {
     const palette = getOutdoorPalette(biome.treeStyle);
     const centerWorldX = (blueprint.bounds.minX + blueprint.bounds.maxX) * 0.5;
     const centerWorldZ = (blueprint.bounds.minZ + blueprint.bounds.maxZ) * 0.5;
 
-    // 1. Vast rolling-style outdoor ground plane stretching to the distant mountains
-    const groundGeo = new THREE.PlaneGeometry(340, 340);
+    // 1. Subdivided PBR-textured + Slope-Shader Terrain (flat y=0 inside playable rooms, rolling hills outside!)
+    const terrainSpan = 340;
+    const segs = 96;
+    const groundGeo = new THREE.PlaneGeometry(terrainSpan, terrainSpan, segs, segs);
+    groundGeo.rotateX(-Math.PI / 2);
+
+    const pbrKey = getZoneTerrainPbrKey(palette.zoneId);
+    const pbrSet = assets.getTerrainPbrSet(pbrKey);
+    if (pbrSet) {
+      for (const tex of [pbrSet.map, pbrSet.normalMap, pbrSet.roughnessMap]) {
+        tex.repeat.set(28, 28);
+      }
+    }
+
+    const posAttr = groundGeo.attributes.position as THREE.BufferAttribute;
+    const colors = new Float32Array(posAttr.count * 3);
+    const baseCol = pbrSet
+      ? new THREE.Color(biome.groundHex).lerp(new THREE.Color(0xffffff), palette.zoneId === 'snow_peaks' ? 0.82 : 0.58)
+      : new THREE.Color(biome.groundHex);
+    const hillCol = new THREE.Color(biome.mountainHex).lerp(new THREE.Color(0xffffff), 0.25);
+    const tmpCol = new THREE.Color();
+
+    const getVisualHillY = (wx: number, wz: number): number => {
+      if (isInsideAnyRoom(wx, wz, 2.2)) return -0.02;
+      let minD = 999;
+      for (const r of blueprint.rooms) {
+        const dx = Math.max(r.minX - wx, 0, wx - r.maxX);
+        const dz = Math.max(r.minZ - wz, 0, wz - r.maxZ);
+        const d = Math.hypot(dx, dz);
+        if (d < minD) minD = d;
+      }
+      const ramp = THREE.MathUtils.clamp((minD - 2.2) / 14, 0, 1);
+      const smooth = ramp * ramp * (3 - 2 * ramp);
+      const hills =
+        (Math.sin(wx * 0.045) * Math.cos(wz * 0.045) * 0.5 + 0.5) * 14 +
+        Math.max(0, minD - 18) * 0.32;
+      return -0.02 + smooth * hills;
+    };
+
+    for (let i = 0; i < posAttr.count; i++) {
+      const lx = posAttr.getX(i);
+      const lz = posAttr.getZ(i);
+      const wx = lx + centerWorldX;
+      const wz = lz + centerWorldZ;
+      const vy = getVisualHillY(wx, wz);
+      posAttr.setY(i, vy);
+      tmpCol.copy(baseCol);
+      if (vy > 3.5) {
+        tmpCol.lerp(hillCol, THREE.MathUtils.clamp((vy - 3.5) / 14, 0, 0.72));
+      }
+      colors[i * 3] = tmpCol.r;
+      colors[i * 3 + 1] = tmpCol.g;
+      colors[i * 3 + 2] = tmpCol.b;
+    }
+    groundGeo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+    groundGeo.computeVertexNormals();
+
     const groundMat = new THREE.MeshStandardMaterial({
-      color: biome.groundHex,
+      vertexColors: true,
+      map: pbrSet?.map ?? null,
+      normalMap: pbrSet?.normalMap ?? null,
+      normalScale: new THREE.Vector2(1.0, 1.0),
+      roughnessMap: pbrSet?.roughnessMap ?? null,
       roughness: 0.92,
       metalness: 0.02,
     });
+    applySlopeTerrainShader(groundMat, {
+      cliffHex: biome.mountainHex,
+      meadowHex: biome.groundHex,
+      shoreHex: biome.pathHex,
+      waterLevel: -99,
+      hasWater: false,
+    });
     disposables.push(groundGeo, groundMat);
     const groundMesh = new THREE.Mesh(groundGeo, groundMat);
-    groundMesh.rotation.x = -Math.PI / 2;
-    groundMesh.position.set(centerWorldX, -0.02, centerWorldZ);
+    groundMesh.position.set(centerWorldX, 0, centerWorldZ);
     groundMesh.receiveShadow = true;
     worldGroup.add(groundMesh);
 
-    // 2. Natural mountain clearing flagstones & meadow flowers inside every zone
+    // 1B. Painted Sky Cloud Dome + Sun Halo + Floating Spirit Motes + 3D Wind-Swaying Grass!
+    skyAtmosphere = createSkyAtmosphere(biome.weatherColorHex);
+    worldGroup.add(skyAtmosphere.group);
+    disposables.push(skyAtmosphere);
+
+    grassField = createInstancedGrassField({
+      zoneId: palette.zoneId,
+      hasWater: false,
+      getGroundHeight: (gx, gz) => Math.max(0, getVisualHillY(gx, gz)),
+      isBlockedForGrass: (gx, gz) => isOnStonePlaza(gx, gz),
+      initialCount: 3000,
+    });
+    worldGroup.add(grassField.mesh);
+    disposables.push(grassField);
+
+    // 2. Smooth PBR Cobblestone Courtyards for Hub, Sanctums, Bridges & Boss Peak (NO checkerboard tiles!)
+    const cobblePbr = assets.getTerrainPbrSet('cobblestone_pavement');
     const pathMat = new THREE.MeshStandardMaterial({
-      color: biome.pathHex,
-      roughness: 0.88,
+      color: new THREE.Color(biome.pathHex).lerp(new THREE.Color(0xffffff), cobblePbr ? 0.55 : 0.1),
+      map: cobblePbr?.map ?? null,
+      normalMap: cobblePbr?.normalMap ?? null,
+      roughnessMap: cobblePbr?.roughnessMap ?? null,
+      roughness: 0.84,
       metalness: 0.04,
     });
-    const pathGeo = new THREE.PlaneGeometry(3.85, 3.85);
-    disposables.push(pathGeo, pathMat);
+    disposables.push(pathMat);
 
     for (const r of blueprint.rooms) {
       const cx = (r.minX + r.maxX) * 0.5;
-      for (let tx = r.txMin; tx <= r.txMax; tx++) {
-        for (let tz = r.tzMin; tz <= r.tzMax; tz++) {
-          const wx = tx * TILE_SIZE;
-          const wz = tz * TILE_SIZE;
-          // Stone plaza flooring for Hub, Sanctums, Bridges & Boss Peak; natural dirt/meadow paths elsewhere
-          if (r.role === 'hub' || r.role === 'boss' || r.role === 'bridge' || (tx + tz) % 2 === 0) {
-            const tile = new THREE.Mesh(pathGeo, pathMat);
-            tile.rotation.x = -Math.PI / 2;
-            tile.position.set(wx, 0.02, wz);
-            tile.receiveShadow = true;
-            worldGroup.add(tile);
-          } else if (rng() < 0.35) {
-            placeNature(palette.hasFlowers && rng() < 0.45 ? 'Flowers' : 'Grass', wx + (rng() - 0.5) * 2.2, 0, wz + (rng() - 0.5) * 2.2, rng() * Math.PI * 2, 0.85 + rng() * 0.5, false, false);
+      const cz = (r.minZ + r.maxZ) * 0.5;
+      const rw = r.maxX - r.minX;
+      const rh = r.maxZ - r.minZ;
+
+      if (r.role === 'hub' || r.role === 'boss' || r.role === 'sanctum' || r.role === 'bridge') {
+        const plazaGeo = new THREE.PlaneGeometry(rw - 0.6, rh - 0.6);
+        plazaGeo.rotateX(-Math.PI / 2);
+        const plaza = new THREE.Mesh(plazaGeo, pathMat);
+        plaza.position.set(cx, 0.03, cz);
+        plaza.receiveShadow = true;
+        worldGroup.add(plaza);
+        disposables.push(plazaGeo);
+
+        if (r.role === 'boss' || r.role === 'hub') {
+          const ringGeo = new THREE.RingGeometry(Math.min(rw, rh) * 0.34, Math.min(rw, rh) * 0.37, 44);
+          const ringMat = new THREE.MeshBasicMaterial({
+            color: r.role === 'boss' ? biome.bossTorchHex : biome.torchColorHex,
+            side: THREE.DoubleSide,
+            transparent: true,
+            opacity: 0.45,
+          });
+          const ring = new THREE.Mesh(ringGeo, ringMat);
+          ring.rotation.x = -Math.PI / 2;
+          ring.position.set(cx, 0.06, cz);
+          worldGroup.add(ring);
+          disposables.push(ringGeo, ringMat);
+        }
+      } else {
+        // Lush natural flower & studio grass clusters inside outdoor combat valleys
+        for (let k = 0; k < 7; k++) {
+          const fx = r.minX + 1.8 + rng() * Math.max(1, rw - 3.6);
+          const fz = r.minZ + 1.8 + rng() * Math.max(1, rh - 3.6);
+          if (palette.studioAccents.length > 0 && rng() < 0.72) {
+            const acc = palette.studioAccents[Math.floor(rng() * palette.studioAccents.length)];
+            const obj = assets.cloneScenery(acc, acc === 'CrystalCluster' ? 2.2 : 1.15, false);
+            if (obj) {
+              obj.position.set(fx, 0, fz);
+              obj.rotation.y = rng() * Math.PI * 2;
+              worldGroup.add(obj);
+            }
+          } else {
+            placeNature(palette.hasFlowers && rng() < 0.5 ? 'Flowers' : 'Grass', fx, 0, fz, rng() * Math.PI * 2, 1.0, false, false);
           }
         }
       }
 
-      // Pillars become natural ancient stone monoliths / bamboo groves!
+      // Pillars become stylized lanterns, stone monoliths, or glowing crystal spires!
       r.pillars.forEach((p, idx) => {
         if (r.role === 'boss' || r.role === 'sanctum' || r.role === 'hub') {
-          placeProp('pillar_decorated', p.x, 0, p.z, 0, 1.0, false, true);
+          const lamp = assets.cloneScenery('OutterLamp', 3.8, true);
+          if (lamp) {
+            lamp.position.set(p.x, 0, p.z);
+            worldGroup.add(lamp);
+            occluderObjects.push(lamp);
+          } else {
+            placeProp('pillar_decorated', p.x, 0, p.z, 0, 1.0, false, true);
+          }
           if (r.role === 'boss' || idx < 2) {
             addTorch(p.x, 2.8, p.z, 0, r.role === 'boss' ? biome.bossTorchHex : biome.torchColorHex, 18, false);
           }
         } else {
-          const rockKey = palette.rocks[idx % palette.rocks.length];
-          placeNature(rockKey, p.x, 0, p.z, rng() * Math.PI * 2, 1.15, true, true);
+          const artRock = assets.cloneScenery(
+            palette.zoneId === 'snow_peaks' || palette.zoneId === 'thunder_ruins' ? 'CrystalCluster' : 'ArtRock01',
+            2.3,
+            true
+          );
+          if (artRock) {
+            artRock.position.set(p.x, 0, p.z);
+            artRock.rotation.y = rng() * Math.PI * 2;
+            worldGroup.add(artRock);
+            occluderObjects.push(artRock);
+          } else {
+            placeNature(palette.rocks[idx % palette.rocks.length], p.x, 0, p.z, rng() * Math.PI * 2, 1.15, true, true);
+          }
         }
       });
 
-      // Outdoor Xianxia Gazebo Pavilion behind the Hub Fairy NPC + Campfires in Sanctums!
+      // Iconic Asian Landmarks in Hub, Sanctums & Boss Peak!
       if (r.role === 'hub') {
-        placeNature('Gazebo', 5.2, 0, 1.5, -Math.PI / 4, 1.15, true, true);
+        const bell = assets.cloneScenery('BellStructure', 8.8, true);
+        if (bell) {
+          bell.position.set(6.2, 0, 3.2);
+          bell.rotation.y = -Math.PI * 0.25;
+          worldGroup.add(bell);
+          occluderObjects.push(bell);
+        } else {
+          placeNature('Gazebo', 5.2, 0, 1.5, -Math.PI / 4, 1.15, true, true);
+        }
         placeNature('Bonfire_Lit', -6.8, 0, 4.2, 0, 1.15, false, false);
-        placeProp(biome.bannerKey, -4, 0.4, -5.3, 0, 1, false, true);
-        placeProp(biome.bannerKey, 4, 0.4, -5.3, 0, 1, false, true);
+        const hubSakura = assets.cloneScenery('Sakura', 7.5, true);
+        if (hubSakura) {
+          hubSakura.position.set(-7.5, 0, -4.5);
+          worldGroup.add(hubSakura);
+          occluderObjects.push(hubSakura);
+        }
+      } else if (r.role === 'boss') {
+        const bossAltar = assets.cloneScenery('MainAltar', 6.8, true);
+        if (bossAltar) {
+          bossAltar.position.set(cx, 0, r.minZ + 2.4);
+          worldGroup.add(bossAltar);
+          occluderObjects.push(bossAltar);
+        }
       } else if (r.role === 'sanctum' || r.role === 'miniboss') {
-        placeNature('Bonfire_Lit', cx, 0, r.minZ + 1.8, 0, 1.1, false, false);
+        placeNature('Bonfire_Lit', cx, 0, r.minZ + 2.0, 0, 1.1, false, false);
       }
     }
 
-    // 3. Natural Forest & Mountain Boulder Borders along every solid wallSegment (NO brick dungeon walls!)
+    // 3. Organic Studio-Art Forest & Boulder Borders (breaks rigid 90° walls with natural jitter + layered outer groves!)
     for (let i = 0; i < blueprint.wallSegments.length; i++) {
       const seg = blueprint.wallSegments[i];
       if (seg.kind === 'wall_gated') {
-        // Boss Peak Sealed Sơn Môn Gate!
-        gateRoot = placeProp('wall_gated', seg.x, 0, seg.z, seg.rotY, 1.05, false, true);
+        const gateArch = assets.cloneScenery('Portal', 6.6, true);
+        if (gateArch) {
+          gateArch.position.set(seg.x, 0, seg.z);
+          gateArch.rotation.y = seg.rotY;
+          worldGroup.add(gateArch);
+          occluderObjects.push(gateArch);
+          gateRoot = gateArch;
+        } else {
+          gateRoot = placeProp('wall_gated', seg.x, 0, seg.z, seg.rotY, 1.05, false, true);
+        }
         continue;
       }
       if (seg.kind === 'wall_doorway') {
-        // Open sunlit mountain pass flanked by graceful trees/bamboos outside the opening!
-        const sideOffsetX = seg.rotY === 0 ? 2.35 : 0;
-        const sideOffsetZ = seg.rotY === 0 ? 0 : 2.35;
-        const treeKey = palette.trees[i % palette.trees.length];
-        placeNature(treeKey, seg.x - sideOffsetX, 0, seg.z - sideOffsetZ, rng() * Math.PI * 2, 1.05, true, true);
-        placeNature(treeKey, seg.x + sideOffsetX, 0, seg.z + sideOffsetZ, rng() * Math.PI * 2, 1.05, true, true);
+        if (i % 2 === 0) {
+          const passArch = assets.cloneScenery('ArchBanner', 6.5, true);
+          if (passArch) {
+            passArch.position.set(seg.x, 0, seg.z);
+            passArch.rotation.y = seg.rotY;
+            worldGroup.add(passArch);
+            occluderObjects.push(passArch);
+          }
+        }
         continue;
       }
 
-      // Solid mountain border: Boulder + Tall Tree / Bamboo Cluster (registered as camera occluder!)
-      const rockKey = palette.rocks[i % palette.rocks.length];
-      placeNature(rockKey, seg.x, 0, seg.z, rng() * Math.PI * 2, 1.25 + rng() * 0.55, true, true);
+      const jx = (rng() - 0.5) * 1.45;
+      const jz = (rng() - 0.5) * 1.45;
+      if (rng() < 0.6) {
+        const rockArt = assets.cloneScenery('ArtRock01', 2.0 + rng() * 1.6, true);
+        if (rockArt) {
+          rockArt.position.set(seg.x + jx * 0.5, 0, seg.z + jz * 0.5);
+          rockArt.rotation.y = rng() * Math.PI * 2;
+          worldGroup.add(rockArt);
+          occluderObjects.push(rockArt);
+        }
+      } else {
+        placeNature(palette.rocks[i % palette.rocks.length], seg.x + jx * 0.4, 0, seg.z + jz * 0.4, rng() * Math.PI * 2, 1.2 + rng() * 0.5, true, true);
+      }
 
       if (i % 2 === 0 || seg.isOuter) {
-        const treeKey = palette.trees[(i + Math.floor(rng() * palette.trees.length)) % palette.trees.length];
-        const scale = treeKey.startsWith('Bamboo') ? 1.55 + rng() * 0.65 : 1.1 + rng() * 0.55;
-        placeNature(
-          treeKey,
-          seg.x + (rng() - 0.5) * 1.1,
-          0,
-          seg.z + (rng() - 0.5) * 1.1,
-          rng() * Math.PI * 2,
-          scale,
-          true,
-          true
-        );
+        const useSakura = palette.sakuraChance > 0 && rng() < palette.sakuraChance;
+        if (useSakura) {
+          const sk = assets.cloneScenery('Sakura', 6.8 + rng() * 2.8, true);
+          if (sk) {
+            sk.position.set(seg.x + jx, 0, seg.z + jz);
+            sk.rotation.y = rng() * Math.PI * 2;
+            worldGroup.add(sk);
+            occluderObjects.push(sk);
+          }
+        } else if (palette.studioTrees.length > 0 && rng() < 0.72) {
+          const tKey = palette.studioTrees[Math.floor(rng() * palette.studioTrees.length)];
+          const tree = assets.cloneScenery(tKey, tKey === 'BranchFlowers01' ? 4.4 : 6.5 + rng() * 3.0, true);
+          if (tree) {
+            tree.position.set(seg.x + jx, 0, seg.z + jz);
+            tree.rotation.y = rng() * Math.PI * 2;
+            worldGroup.add(tree);
+            occluderObjects.push(tree);
+          }
+        } else {
+          const treeKey = palette.trees[(i + Math.floor(rng() * palette.trees.length)) % palette.trees.length];
+          const scale = treeKey.startsWith('Bamboo') ? 1.55 + rng() * 0.65 : 1.1 + rng() * 0.55;
+          placeNature(treeKey, seg.x + jx, 0, seg.z + jz, rng() * Math.PI * 2, scale, true, true);
+        }
       }
-      if (i % 3 === 1) {
-        placeNature('Bush_1', seg.x + (rng() - 0.5) * 1.4, 0, seg.z + (rng() - 0.5) * 1.4, rng() * Math.PI * 2, 1.1, false, false);
+      if (i % 3 === 1 && palette.studioAccents.length > 0) {
+        const accKey = palette.studioAccents[i % palette.studioAccents.length];
+        const acc = assets.cloneScenery(accKey, accKey === 'CrystalCluster' ? 2.4 : 1.55, false);
+        if (acc) {
+          acc.position.set(seg.x + (rng() - 0.5) * 2.2, 0, seg.z + (rng() - 0.5) * 2.2);
+          acc.rotation.y = rng() * Math.PI * 2;
+          worldGroup.add(acc);
+        }
       }
     }
 
-    // 4. Distant Skyline Mountain Ring (22 majestic peaks encircling the valley!)
-    const mtnMat = new THREE.MeshStandardMaterial({
-      color: biome.mountainHex,
-      roughness: 0.94,
-      flatShading: true,
-    });
-    const snowCapMat = new THREE.MeshStandardMaterial({
-      color: 0xf1f5f9,
-      roughness: 0.85,
-      flatShading: true,
-    });
-    disposables.push(mtnMat, snowCapMat);
+    // 4. Monumental 3D Horizon Mountain Ranges (Mountain01 & Mountain02 — replaces crude 7-sided cones!)
     const spanRadius = Math.max(
-      55,
-      Math.hypot(blueprint.bounds.maxX - blueprint.bounds.minX, blueprint.bounds.maxZ - blueprint.bounds.minZ) * 0.62
+      62,
+      Math.hypot(blueprint.bounds.maxX - blueprint.bounds.minX, blueprint.bounds.maxZ - blueprint.bounds.minZ) * 0.66
     );
-
-    for (let i = 0; i < 22; i++) {
-      const ang = (i / 22) * Math.PI * 2 + rng() * 0.18;
-      const dist = spanRadius + 18 + rng() * 34;
-      const h = 26 + rng() * 34;
-      const rBase = 16 + rng() * 15;
-      const coneGeo = new THREE.ConeGeometry(rBase, h, 7);
-      disposables.push(coneGeo);
-      const peak = new THREE.Mesh(coneGeo, mtnMat);
-      peak.position.set(centerWorldX + Math.cos(ang) * dist, h * 0.45, centerWorldZ + Math.sin(ang) * dist);
-      peak.rotation.y = rng() * Math.PI;
-      worldGroup.add(peak);
-
-      // Snow cap on jade/snow mountain biomes!
-      if (biome.treeStyle === 'snow_peaks' || biome.treeStyle === 'jade_bamboo') {
-        const capGeo = new THREE.ConeGeometry(rBase * 0.36, h * 0.34, 7);
-        disposables.push(capGeo);
-        const cap = new THREE.Mesh(capGeo, snowCapMat);
-        cap.position.set(peak.position.x, peak.position.y + h * 0.34, peak.position.z);
-        cap.rotation.y = peak.rotation.y;
-        worldGroup.add(cap);
+    for (let i = 0; i < 18; i++) {
+      const ang = (i / 18) * Math.PI * 2 + rng() * 0.16;
+      const dist = spanRadius + 24 + rng() * 44;
+      const mtn = assets.cloneScenery(i % 2 === 0 ? 'Mountain01' : 'Mountain02', 42 + rng() * 38, false);
+      if (mtn) {
+        mtn.position.set(centerWorldX + Math.cos(ang) * dist, -4, centerWorldZ + Math.sin(ang) * dist);
+        mtn.rotation.y = rng() * Math.PI * 2;
+        worldGroup.add(mtn);
       }
     }
-
-    // 5. Drifting Celestial Cloud Sea (Biển Mây Tiên Cảnh)
-    const cloudMat = new THREE.MeshBasicMaterial({
-      color: 0xffffff,
-      transparent: true,
-      opacity: biome.treeStyle === 'volcano_dead' ? 0.14 : 0.28,
-      depthWrite: false,
-    });
-    const cloudGeo = new THREE.SphereGeometry(1, 8, 6);
-    disposables.push(cloudMat, cloudGeo);
-    for (let i = 0; i < 16; i++) {
-      const ang = (i / 16) * Math.PI * 2;
-      const dist = spanRadius * 0.85 + rng() * 26;
-      const puff = new THREE.Mesh(cloudGeo, cloudMat);
-      puff.scale.set(12 + rng() * 10, 2.2 + rng() * 1.4, 7 + rng() * 6);
-      puff.position.set(centerWorldX + Math.cos(ang) * dist, 11 + rng() * 12, centerWorldZ + Math.sin(ang) * dist);
-      cloudGroup.add(puff);
-    }
-    worldGroup.add(cloudGroup);
   } else {
     // =========================================================================
     // BRANCH 2: ANCIENT DUNGEON / FORBIDDEN TEMPLE WORLD (Cổ Điện / Ma Quật)
@@ -504,17 +717,53 @@ export function buildDungeonWorld(
       }
 
       if (r.hasCenterPit) {
-        const pitGlow = new THREE.Mesh(
-          new THREE.PlaneGeometry(7.2, 7.2),
-          new THREE.MeshBasicMaterial({
-            color: r.role === 'boss' ? biome.bossTorchHex : biome.torchColorHex,
-            transparent: true,
-            opacity: 0.24,
-          })
-        );
-        pitGlow.rotation.x = -Math.PI / 2;
-        pitGlow.position.set(midTx * TILE_SIZE, -0.04, midTz * TILE_SIZE);
-        worldGroup.add(pitGlow);
+        const pitStyle =
+          biome.id === 'hoa-nguc' || biome.id === 'huyet-sat'
+            ? 'lava'
+            : biome.id === 'bang-cung'
+              ? 'ice'
+              : 'water';
+        const pitLiquid = createAnimatedLiquidMaterial(pitStyle);
+        const pitGeo = new THREE.PlaneGeometry(7.6, 7.6, 8, 8);
+        pitGeo.rotateX(-Math.PI / 2);
+        const pitMesh = new THREE.Mesh(pitGeo, pitLiquid.material);
+        pitMesh.position.set(midTx * TILE_SIZE, -0.04, midTz * TILE_SIZE);
+        worldGroup.add(pitMesh);
+        disposables.push(pitGeo, pitLiquid.material);
+        const prevUpdater = liquidUpdater;
+        liquidUpdater = (el, sun) => {
+          prevUpdater?.(el, sun);
+          pitLiquid.update(el, sun);
+        };
+      }
+
+      // Biome-Specific Dungeon Studio Accents (Crystal Clusters, HoloTree, Mushrooms, Dragon Statues!)
+      if (r.role === 'sanctum' || r.role === 'boss') {
+        const accentKey: SceneryModelKey =
+          biome.id === 'hoang-tuyen'
+            ? 'ArtMushroom01'
+            : biome.id === 'thien-loi'
+              ? 'HoloTree01'
+              : 'CrystalCluster';
+        for (const [dx, dz] of [
+          [r.minX + 2.2, r.minZ + 2.2],
+          [r.maxX - 2.2, r.minZ + 2.2],
+        ]) {
+          const obj = assets.cloneScenery(accentKey, accentKey === 'HoloTree01' ? 5.2 : 2.8, false);
+          if (obj) {
+            obj.position.set(dx, 0, dz);
+            obj.rotation.y = rng() * Math.PI * 2;
+            worldGroup.add(obj);
+          }
+        }
+        if (r.role === 'boss') {
+          const bossAltar = assets.cloneScenery(biome.id === 'hoa-nguc' ? 'Dragon' : 'MainAltar', 6.2, true);
+          if (bossAltar) {
+            bossAltar.position.set(cx, 0, r.minZ + 2.2);
+            worldGroup.add(bossAltar);
+            occluderObjects.push(bossAltar);
+          }
+        }
       }
 
       const torchColor = r.role === 'boss' || r.role === 'miniboss' ? biome.bossTorchHex : biome.torchColorHex;
@@ -617,38 +866,42 @@ export function buildDungeonWorld(
     });
   }
 
-  // Interactive Healing Shrines (Linh Tuyền Hồi Phục)
+  // Interactive Healing Shrines (Linh Tuyền Hồi Phục — upgraded with Shrine_Art.glb!)
   for (const sh of blueprint.shrines) {
     const group = new THREE.Group();
     group.position.set(sh.x, 0, sh.z);
 
-    const pedestal = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.85, 1.1, 0.45, 8),
-      new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.65, metalness: 0.15 })
-    );
-    pedestal.position.y = 0.22;
-    pedestal.receiveShadow = true;
-    pedestal.castShadow = true;
+    const shrineArt = assets.cloneScenery('Shrine', 2.6, true);
+    if (shrineArt) {
+      group.add(shrineArt);
+    } else {
+      const pedestal = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.85, 1.1, 0.45, 8),
+        new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.65, metalness: 0.15 })
+      );
+      pedestal.position.y = 0.22;
+      group.add(pedestal);
+    }
 
     const crystal = new THREE.Mesh(
-      new THREE.OctahedronGeometry(0.55, 0),
+      new THREE.OctahedronGeometry(0.45, 0),
       new THREE.MeshStandardMaterial({
         color: 0x34d399,
         emissive: 0x10b981,
-        emissiveIntensity: 0.9,
+        emissiveIntensity: 1.5,
         roughness: 0.2,
       })
     );
-    crystal.position.y = 1.45;
+    crystal.position.y = shrineArt ? 2.9 : 1.45;
 
     const ring = new THREE.Mesh(
-      new THREE.RingGeometry(1.15, 1.45, 28),
+      new THREE.RingGeometry(1.15, 1.5, 28),
       new THREE.MeshBasicMaterial({ color: 0x34d399, side: THREE.DoubleSide, transparent: true, opacity: 0.78 })
     );
     ring.rotation.x = -Math.PI / 2;
     ring.position.y = 0.09;
 
-    group.add(pedestal, crystal, ring);
+    group.add(crystal, ring);
     worldGroup.add(group);
     shrines.push({
       id: sh.id,
@@ -660,37 +913,43 @@ export function buildDungeonWorld(
     });
   }
 
-  // Ancient Buff Altars (Tế Đàn Phong Ấn)
+  // Ancient Buff Altars (Tế Đàn Phong Ấn — upgraded with Shrine_Art.glb!)
   for (const al of blueprint.altars) {
     const color = al.buffKind === 'atk' ? 0xf97316 : al.buffKind === 'crit' ? 0xc084fc : 0x22d3ee;
     const group = new THREE.Group();
     group.position.set(al.x, 0, al.z);
 
-    const base = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.7, 0.95, 0.85, 6),
-      new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.7, metalness: 0.2 })
-    );
-    base.position.y = 0.42;
+    const shrineArt = assets.cloneScenery('Shrine', 2.8, true);
+    if (shrineArt) {
+      group.add(shrineArt);
+    } else {
+      const base = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.7, 0.95, 0.85, 6),
+        new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.7, metalness: 0.2 })
+      );
+      base.position.y = 0.42;
+      group.add(base);
+    }
 
     const crystal = new THREE.Mesh(
-      new THREE.ConeGeometry(0.42, 1.25, 6),
+      new THREE.OctahedronGeometry(0.48, 0),
       new THREE.MeshStandardMaterial({
         color,
         emissive: color,
-        emissiveIntensity: 0.85,
+        emissiveIntensity: 1.65,
         roughness: 0.25,
       })
     );
-    crystal.position.y = 1.7;
+    crystal.position.y = shrineArt ? 3.1 : 1.7;
 
     const ring = new THREE.Mesh(
-      new THREE.RingGeometry(1.05, 1.35, 24),
+      new THREE.RingGeometry(1.05, 1.4, 24),
       new THREE.MeshBasicMaterial({ color, side: THREE.DoubleSide, transparent: true, opacity: 0.75 })
     );
     ring.rotation.x = -Math.PI / 2;
     ring.position.y = 0.09;
 
-    group.add(base, crystal, ring);
+    group.add(crystal, ring);
     worldGroup.add(group);
     altars.push({
       id: al.id,
@@ -761,8 +1020,23 @@ export function buildDungeonWorld(
     });
   }
 
-  // Xianxia Fairy Elder NPC (Tiên Tử Cổ Phục Trung Hoa — VrmChina, upright female posture!)
-  const elderClone = assets.cloneCharacter('VrmChina', 1.76);
+  // Alternating Male & Female Secret Realm Elders (Odd floors: Female Immortal/Fox Fairy; Even floors: Male Hanfu/Kimono!)
+  const isFemaleElder = blueprint.mapId % 2 === 1;
+  const elderModelKey: HeroModelKey = isFemaleElder
+    ? blueprint.mapId % 4 === 1
+      ? 'VrmElderFemale'
+      : 'VrmFoxFairy'
+    : blueprint.mapId % 4 === 2
+      ? 'VrmXianYi'
+      : 'VrmChina';
+  const elderName = isFemaleElder
+    ? elderModelKey === 'VrmFoxFairy'
+      ? 'Hồ Nguyệt Tiên Tử (Trưởng Lão Nữ)'
+      : 'Bạch Liên Tiên Sư (Trưởng Lão Nữ)'
+    : elderModelKey === 'VrmXianYi'
+      ? 'Tùng Phong Kiếm Sư (Trưởng Lão Nam · Kimono)'
+      : 'Thanh Vân Chưởng Môn (Trưởng Lão Nam · Cổ Phục)';
+  const elderClone = assets.cloneCharacter(elderModelKey, isFemaleElder ? 1.72 : 1.78);
   elderClone.root.position.set(blueprint.elderPos.x, 0, blueprint.elderPos.z);
   elderClone.root.rotation.y = -Math.PI * 0.65;
   worldGroup.add(elderClone.root);
@@ -770,15 +1044,22 @@ export function buildDungeonWorld(
 
   const elderAura = new THREE.Mesh(
     new THREE.RingGeometry(0.95, 1.25, 32),
-    new THREE.MeshBasicMaterial({ color: 0x38bdf8, side: THREE.DoubleSide, transparent: true, opacity: 0.72 })
+    new THREE.MeshBasicMaterial({
+      color: isFemaleElder ? 0xf472b6 : 0xfbbf24,
+      side: THREE.DoubleSide,
+      transparent: true,
+      opacity: 0.74,
+    })
   );
   elderAura.rotation.x = -Math.PI / 2;
   elderAura.position.set(blueprint.elderPos.x, 0.08, blueprint.elderPos.z);
   worldGroup.add(elderAura);
 
-  // Next-Map Portal (Truyền Tống Trận)
+  // Next-Map Portal (Truyền Tống Trận + Portal.glb!)
   const portalGroup = new THREE.Group();
   portalGroup.position.set(blueprint.portalPos.x, 0, blueprint.portalPos.z);
+  const portalArch = assets.cloneScenery('Portal', 5.2, false);
+  if (portalArch) portalGroup.add(portalArch);
   const outerRing = new THREE.Mesh(
     new THREE.TorusGeometry(1.55, 0.12, 10, 32),
     new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.88 })
@@ -836,9 +1117,6 @@ export function buildDungeonWorld(
     velocities,
     mode: biome.weatherMode,
     update: (dt: number, anchor: THREE.Vector3) => {
-      if (isOutdoor) {
-        cloudGroup.rotation.y += dt * 0.012;
-      }
       const attr = weatherGeo.getAttribute('position') as THREE.BufferAttribute;
       const arr = attr.array as Float32Array;
       for (let i = 0; i < particleCount; i++) {
@@ -875,6 +1153,31 @@ export function buildDungeonWorld(
             : biome.minimapRoomColor,
   }));
 
+  const sunOffsetVec = new THREE.Vector3(28, isOutdoor ? 52 : 42, 24);
+  const updateVisuals = (elapsed: number, playerPos?: THREE.Vector3): void => {
+    sharedStyleUniforms.uTime.value = elapsed;
+    if (liquidUpdater) {
+      liquidUpdater(elapsed, sunOffsetVec.clone().normalize());
+    }
+    if (playerPos) {
+      sharedStyleUniforms.uPlayerPos.value.copy(playerPos);
+      grassField?.update(playerPos);
+      skyAtmosphere?.update(elapsed, playerPos, sunOffsetVec, 'day');
+    }
+  };
+
+  const singleElder: ElderInstance = {
+    id: `elder-map-${blueprint.mapId}`,
+    name: elderName,
+    title: `Trưởng Lão Bí Cảnh Tầng #${blueprint.mapId}`,
+    gender: isFemaleElder ? 'female' : 'male',
+    greeting: `Đệ tử đã tiến vào ${biome.name} (Tầng #${blueprint.mapId}). Hãy tiêu diệt yêu ma, lấy chìa mở cửa Boss!`,
+    position: new THREE.Vector3(blueprint.elderPos.x, 0, blueprint.elderPos.z),
+    root: elderClone.root,
+    animator: elderAnimator,
+    auraRing: elderAura,
+  };
+
   return {
     blueprint,
     isOpenWorld: false,
@@ -890,12 +1193,17 @@ export function buildDungeonWorld(
     destructibles,
     torches,
     weather,
-    elder: {
-      position: new THREE.Vector3(blueprint.elderPos.x, 0, blueprint.elderPos.z),
-      root: elderClone.root,
-      animator: elderAnimator,
-      auraRing: elderAura,
+    updateVisuals,
+    setGraphicsQuality: (quality: GraphicsQualityPreset) => {
+      grassField?.setQuality(quality);
     },
+    elder: {
+      position: singleElder.position,
+      root: singleElder.root,
+      animator: singleElder.animator,
+      auraRing: singleElder.auraRing,
+    },
+    elders: [singleElder],
     bossGate: {
       position: new THREE.Vector3(blueprint.bossGatePos.x, 0, blueprint.bossGatePos.z),
       root: gateRoot,

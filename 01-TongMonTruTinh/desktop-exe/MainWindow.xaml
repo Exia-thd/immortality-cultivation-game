@@ -1,0 +1,25 @@
+<Window x:Class="ThanhVanBiCanh3D.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:wv2="clr-namespace:Microsoft.Web.WebView2.Wpf;assembly=Microsoft.Web.WebView2.Wpf"
+        Title="Thanh Vân Bí Cảnh 3D — Đại Lục Tu Tiên (F11 Toàn Màn Hình)"
+        Width="1536"
+        Height="864"
+        MinWidth="1024"
+        MinHeight="600"
+        WindowStartupLocation="CenterScreen"
+        Background="#070B14"
+        PreviewKeyDown="Window_PreviewKeyDown">
+    <Grid Background="#070B14">
+        <wv2:WebView2 x:Name="GameWebView"
+                      DefaultBackgroundColor="#FF070B14" />
+        <TextBlock x:Name="LoadingBanner"
+                   Text="⚔️ Đang khởi động Thanh Vân Bí Cảnh 3D (Direct3D11 GPU)..."
+                   Foreground="#E2E8F0"
+                   FontSize="18"
+                   FontWeight="SemiBold"
+                   HorizontalAlignment="Center"
+                   VerticalAlignment="Center"
+                   IsHitTestVisible="False" />
+    </Grid>
+</Window>

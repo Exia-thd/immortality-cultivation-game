@@ -5,24 +5,58 @@ import {
   computePlayerDefense,
 } from '../core/combatMath';
 import { DungeonBlueprint, findNextMapByEnvironment, MAX_MAP_ID } from '../core/dungeonGenerator';
+import { ALL_HERO_IDS, ELEMENT_BADGES } from '../core/genshinMechanics';
 import { OPEN_WORLD_REGIONS, OpenWorldRegionId } from '../core/openWorldGenerator';
 import { QinggongMode } from '../core/qinggongPhysics';
 import { getQuestObjective } from '../core/questSystem';
 import {
+  GameLanguage,
+  getDifficultyLabel,
+  getLanguage,
+  getRealmLabel,
+  getRegionLabel,
+  tr,
+} from '../core/i18n';
+import {
+  isOutfitUnlocked,
+  OUTFIT_CATALOG,
+  OutfitCategory,
+  OutfitSubGroup,
+  OutfitWardrobeState,
+} from '../core/outfitCatalog';
+import {
+  canUpgradeHeroSkill,
+  fuseSkills,
+  FusionIngredientRef,
+  getActiveExtraSkillInfo,
+  getHeroSkillLevel,
+  getScaledSkillStats,
+  IMMORTAL_SCROLLS,
+  ImmortalScrollId,
+  MAX_SKILL_LEVEL,
+  SkillForgeState,
+  SkillSlotKey,
+} from '../core/skillForge';
+import {
   BLADE_FORMS,
+  ChargeTier,
   DIFFICULTIES,
   DifficultyId,
   HERO_CLASSES,
   HeroClassId,
+  PartyMemberState,
   PlayerState,
   QuestState,
   REALMS,
+  SaveSlotId,
+  SaveSlotSummary,
 } from '../core/types';
-import { CameraSensitivityPreset } from '../engine/cameraRig';
+import { CameraControlMode, CameraSensitivityPreset } from '../engine/cameraRig';
 import { EnemyEntity } from '../game/enemyController';
 import {
   AltarInstance,
   ChestInstance,
+  GraphicsQualityPreset,
   ShrineInstance,
   TimeOfDayMode,
   WaypointInstance,
@@ -35,20 +69,48 @@ export interface HudCallbacks {
   onContinueGame: () => void;
   onTriggerSkill: (slot: 1 | 2 | 3) => void;
   onTriggerUltimate: () => void;
+  onTriggerExtraSkill: () => void;
+  onStartChargeSkill: () => void;
+  onReleaseChargeSkill: () => void;
+  onSwapPartyMember: (id: HeroClassId) => void;
   onTransformBlade: () => void;
   onTriggerPill: () => void;
   onToggleMute: () => boolean;
+  onToggleBgm: () => boolean;
   onOpenElderModal: () => void;
   onOpenMapCompass: () => void;
+  onOpenSquadModal: () => void;
+  onOpenSkillForgeModal: () => void;
+  onOpenWardrobeModal: () => void;
+  onEquipOutfit: (outfitId: string | null) => void;
+  onUnlockAllOutfits: () => void;
+  onToggleLanguage: () => void;
+  onSetLanguage: (lang: GameLanguage) => void;
+  onOpenSaveModal: () => void;
+  onUpgradeHeroSkill: (heroId: HeroClassId, slot: SkillSlotKey) => void;
+  onUnlockScroll: (scrollId: ImmortalScrollId) => void;
+  onEquipScroll: (scrollId: ImmortalScrollId) => void;
+  onFuseSkills: (sourceA: FusionIngredientRef, sourceB: FusionIngredientRef) => void;
+  onEquipFusedSkill: (fusedId: string) => void;
+  onDeleteFusedSkill: (fusedId: string) => void;
+  onSetSquadSlot: (slotIndex: number, heroId: HeroClassId) => void;
+  onSaveToSlot: (slot: SaveSlotId) => void;
+  onLoadFromSlot: (slot: SaveSlotId) => void;
+  onDeleteSaveSlot: (slot: SaveSlotId) => void;
+  onExportSaveSlot: (slot: SaveSlotId) => void;
+  onImportSaveSlot: (slot: SaveSlotId, jsonText: string) => void;
   onWarpToMap: (mapId: number, difficulty: DifficultyId) => void;
   onEnterOpenWorld: (difficulty: DifficultyId) => void;
   onFastTravelWaypoint: (wpId: string, difficulty: DifficultyId) => void;
   onCycleTimeOfDay: () => TimeOfDayMode;
   onCycleSensitivity: () => CameraSensitivityPreset;
-  onToggleGraphicsQuality: () => 'high' | 'medium';
+  onToggleCameraControlMode: () => CameraControlMode;
+  onToggleGraphicsQuality: () => GraphicsQualityPreset;
   onElderBreakthrough: () => void;
   onElderBuyPill: () => void;
   onElderSwitchClass: (id: HeroClassId) => void;
+  onLoadCustomVrm: (heroId: HeroClassId, buffer: ArrayBuffer, fileName: string) => void;
+  onRestoreDefaultVrm: (heroId: HeroClassId) => void;
   onCloseModal: () => void;
   onRespawn: () => void;
   onReturnTitle: () => void;
@@ -77,6 +139,13 @@ export class HudManager {
   private lockReticleEl!: HTMLDivElement;
   private pointerHintEl!: HTMLDivElement;
   private zoneTransEl!: HTMLDivElement;
+  private partyRailEl!: HTMLDivElement;
+  private chargeGaugeEl!: HTMLDivElement;
+  private qinggongRowEl!: HTMLDivElement;
+  private menuDrawerEl!: HTMLDivElement;
+  private lastPartyKey = '';
+  private hudMinimalHidden = false;
+  private readonly activeToasts: Array<{ key: string; el: HTMLDivElement; timer: number }> = [];
   private minimapCtx!: CanvasRenderingContext2D;
 
   private readonly floatingTexts: FloatingText[] = [];
@@ -94,40 +163,46 @@ export class HudManager {
       <div id="loading-screen" class="loading-screen interactive">
         <div class="loading-title">ĐẠI LỤC THANH VÂN 3D · THẾ GIỚI MỞ & 9,999 BÍ CẢNH</div>
         <div class="loading-bar-wrap"><div id="loading-fill" class="loading-bar-fill"></div></div>
-        <div id="loading-sub" class="loading-sub">Đang nạp 6 Tiên Vực Thế Giới Mở, nữ sinh VRM 3D & 12 Yêu Ma...</div>
+        <div id="loading-sub" class="loading-sub">Đang nạp 6 Tiên Vực Thế Giới Mở, 22 Nhân Vật VRM 3D &amp; Lò Ghép Chiêu...</div>
       </div>
 
       <div id="title-screen" class="title-screen interactive hidden">
-        <div class="title-header">
-          <h1>ĐẠI LỤC THANH VÂN 3D — 6 ĐẠI VÙNG CHUẨN GENSHIN (1,600×1,600m)</h1>
-          <p>6 Đại Vùng 1,600×1,600m (Núi Đỉnh Sắc · 4 Cao Nguyên · 4 Tiên Đảo Lơ Lửng) · Bay Khinh Công Where Winds Meet · Camera Naraka</p>
+        <div class="title-header" style="display:flex;justify-content:space-between;align-items:flex-start;gap:14px">
+          <div>
+            <h1 id="title-h1">ĐẠI LỤC THANH VÂN 3D — 6 ĐẠI VÙNG &amp; 24 NHÂN VẬT (21 NỮ · 3 NAM)</h1>
+            <p id="title-sub">21 Nữ Hiệp (Phượng Kim Hoàng · Tử Vi Nhi · Bạch Ngưng Băng · Bikini · Hở Eo) · Tủ Đồ 200 Outfit [O] · Ghép Skill [K] · 9,999 Bí Cảnh</p>
+          </div>
+          <div id="title-lang-switch" class="lang-pill-group">
+            <button id="btn-lang-vi" class="lang-pill active">🇻🇳 Tiếng Việt</button>
+            <button id="btn-lang-en" class="lang-pill">🇬🇧 English</button>
+          </div>
         </div>
         <div class="title-body">
           <div id="class-list" class="class-column"></div>
-          <div class="controls-guide">
+          <div id="controls-guide" class="controls-guide">
             <h3>Điều Khiển Naraka × Where Winds Meet</h3>
-            <div><span class="kbd">Nhấp Màn Hình</span> <strong>Xoay Camera 360°</strong> · <span class="kbd">Alt</span>/<span class="kbd">Esc</span> hiện chuột</div>
-            <div><span class="kbd">Space</span> <strong>Nhảy 3 Tầng Đạp Không → Bay Khinh Công!</strong></div>
-            <div><span class="kbd">G</span> <strong>Đại Khinh Công Ngự Phong Bay 360°</strong> (<span class="kbd">Space</span> lên · <span class="kbd">Ctrl</span> xuống)</div>
-            <div><span class="kbd">Shift</span> / <span class="kbd">Chuột Phải</span> <strong>Lộn né Dodge-Cancel</strong> · Giữ <span class="kbd">Shift</span> Chạy/Bay Xung Phong</div>
-            <div><span class="kbd">Chuột Trái</span> / <span class="kbd">J</span> Chém Hoành Đao · <strong>Trên cao = Không Trung Trảm!</strong></div>
-            <div><span class="kbd">Chuột Giữa</span> / <span class="kbd">V</span> Khóa Boss · <span class="kbd">R</span> Hóa Hình Đao · <span class="kbd">F</span> Rút/Vắt đao</div>
-            <div><span class="kbd">1</span> <span class="kbd">2</span> <span class="kbd">3</span> Kỹ năng · <span class="kbd">4</span> <strong>⚡ Lôi Tổ Giáng Lâm (7 Đợt Thiên Lôi!)</strong></div>
-            <div><span class="kbd">Q</span> Đan Dược · <span class="kbd">T</span> Ngày/Hoàng Hôn/Đêm · <span class="kbd">N</span> Bản Đồ 6 Vùng & 9,999 Bí Cảnh</div>
-            <h3 style="margin-top:12px">Chọn Độ Khó Khởi Đầu</h3>
+            <div><span class="kbd">WASD</span> / <span class="kbd">Nhấp</span> <strong>Tự Khóa Camera 360°</strong> · Giữ <span class="kbd">Alt</span> hiện chuột · Chế độ 2 màn hình trong <span class="kbd">☰</span></div>
+            <div><span class="kbd">Space</span> <strong>Nhảy 3 Tầng → Bay Khinh Công!</strong> · <span class="kbd">G</span> <strong>Ngự Phong Bay 360°</strong></div>
+            <div><span class="kbd">Shift</span> / <span class="kbd">Chuột Phải</span> <strong>Lộn né</strong> · <span class="kbd">Chuột Trái</span> / <span class="kbd">J</span> Chém Hoành Đao</div>
+            <div><span class="kbd">1</span> <span class="kbd">2</span> <span class="kbd">3</span> Skill · <span class="kbd">4</span> <strong>Đại Chiêu 24 Nhân Vật</strong> · <span class="kbd">X</span> <strong>Bí Kíp / Ghép Chiêu!</strong></div>
+            <div><span class="kbd">O</span> <strong>Tủ Đồ 200 Outfit (100 Sexy · 100 Tiên Hiệp)</strong> · <span class="kbd">K</span> <strong>Nâng &amp; Ghép Skill</strong></div>
+            <div><span class="kbd">F1</span>–<span class="kbd">F4</span> / <span class="kbd">Z</span> <strong>Đổi Đội</strong> · <span class="kbd">U</span> <strong>24 Nhân Vật &amp; .VRM</strong> · <span class="kbd">P</span> <strong>Lưu</strong> · <span class="kbd">H</span> <strong>Ẩn HUD</strong></div>
+            <div><span class="kbd">Q</span> Đan Dược · <span class="kbd">R</span> Hóa Hình Đao · <span class="kbd">T</span> Bầu Trời · <span class="kbd">N</span> Bản Đồ 6 Vùng</div>
+            <h3 id="title-diff-heading" style="margin-top:12px">Chọn Độ Khó Khởi Đầu</h3>
             <div id="title-diff-row" class="diff-pill-row"></div>
           </div>
         </div>
         <div class="title-footer">
           <button id="btn-start" class="btn-primary">🌍 Khám Phá 6 Đại Vùng Thanh Vân</button>
           <button id="btn-continue" class="btn-secondary hidden">Tiếp Tục Hành Trình Đã Lưu</button>
+          <button id="btn-title-saves" class="btn-secondary">💾 Quản Lý 3 Ô Lưu</button>
         </div>
       </div>
 
       <div id="world-overlay-layer" class="world-overlay-layer"></div>
 
       <div id="hud-wrap" class="hidden">
-        <div id="map-banner" class="map-banner interactive">
+        <div id="map-banner" class="map-banner interactive" title="Mở Bản Đồ Thế Giới & 9,999 Bí Cảnh (Phím N)">
           <span id="map-banner-text">Tầng #1 / 9,999 · Thanh Vân Cổ Điện</span>
           <span id="map-diff-badge" style="color:#f97316">[Tu La]</span>
         </div>
@@ -135,37 +210,36 @@ export class HudManager {
         <div class="hud-top-left interactive">
           <div class="hero-row">
             <span id="hud-hero-name" class="hero-name">Bạch Tuyết Nhi</span>
-            <span id="hud-realm" class="realm-pill">Luyện Khí · Cấp 1</span>
+            <span id="hud-realm" class="realm-pill">Luyện Khí · C1</span>
           </div>
           <div class="bar-row">
-            <div class="bar-label"><span>Sinh Lực (HP)</span><span id="hud-hp-txt">180 / 180</span></div>
-            <div class="bar-track"><div id="hud-hp-fill" class="bar-hp" style="width:100%"></div></div>
+            <div class="bar-label"><span>HP</span><span id="hud-hp-txt">180 / 180</span></div>
+            <div class="bar-track bar-track-hp"><div id="hud-hp-fill" class="bar-hp" style="width:100%"></div></div>
           </div>
           <div class="bar-row">
-            <div class="bar-label"><span>Linh Lực (MP)</span><span id="hud-mp-txt">95 / 95</span></div>
+            <div class="bar-label"><span>MP</span><span id="hud-mp-txt">95 / 95</span></div>
             <div class="bar-track"><div id="hud-mp-fill" class="bar-mp" style="width:100%"></div></div>
           </div>
-          <div class="bar-row">
-            <div class="bar-label"><span>Tu Vi (XP)</span><span id="hud-xp-txt">0 / 100</span></div>
-            <div class="bar-track"><div id="hud-xp-fill" class="bar-xp" style="width:0%"></div></div>
+          <div class="bar-row bar-row-slim">
+            <div class="bar-label"><span>XP</span><span id="hud-xp-txt">0 / 100</span></div>
+            <div class="bar-track bar-track-xs"><div id="hud-xp-fill" class="bar-xp" style="width:0%"></div></div>
           </div>
-          <div class="bar-row">
-            <div class="bar-label"><span id="hud-blade-form">⚔️ Đao Ý · Tĩnh Đao</span><span id="hud-spirit-txt">40 / 100</span></div>
-            <div class="bar-track"><div id="hud-spirit-fill" class="bar-spirit" style="width:40%"></div></div>
+          <div class="bar-row bar-row-slim">
+            <div class="bar-label"><span id="hud-blade-form">⚔️ Tĩnh Đao</span><span id="hud-spirit-txt">40 / 100</span></div>
+            <div class="bar-track bar-track-xs"><div id="hud-spirit-fill" class="bar-spirit" style="width:40%"></div></div>
           </div>
-          <div class="bar-row">
-            <div class="bar-label"><span id="hud-qinggong-lbl">☁️ Khinh Công [Space / G]</span><span id="hud-qinggong-txt">100 / 100</span></div>
-            <div class="bar-track"><div id="hud-qinggong-fill" class="bar-qinggong" style="width:100%"></div></div>
+          <div id="qinggong-row" class="bar-row bar-row-slim qg-row qg-idle">
+            <div class="bar-label"><span id="hud-qinggong-lbl">☁️ Khinh Công</span><span id="hud-qinggong-txt">100 / 100</span></div>
+            <div class="bar-track bar-track-xs"><div id="hud-qinggong-fill" class="bar-qinggong" style="width:100%"></div></div>
           </div>
           <div class="resource-strip">
-            <span id="hud-stones">💎 30 Linh Thạch</span>
-            <span id="hud-pills">🧪 3 Đan Dược</span>
-            <span id="hud-key">🔒 Chưa có Chìa</span>
+            <span id="hud-stones" title="Linh Thạch">💎 30</span>
+            <span id="hud-pills" title="Trúc Cơ Đan">🧪 3</span>
+            <span id="hud-key" title="Trạng thái">⚔️ 0</span>
           </div>
         </div>
 
         <div class="quest-box">
-          <div class="quest-tag">Nhiệm Vụ Tầng Hiện Tại</div>
           <div id="quest-title" class="quest-title">Sơn Môn Thanh Vân</div>
           <div id="quest-desc" class="quest-desc"></div>
           <div id="quest-progress" class="quest-progress"></div>
@@ -181,24 +255,47 @@ export class HudManager {
 
         <div class="hud-top-right interactive">
           <div class="minimap-wrap">
-            <div class="minimap-title" id="minimap-title">Bản Đồ Tầng #1</div>
-            <canvas id="minimap-canvas" width="150" height="200"></canvas>
+            <div class="minimap-circle">
+              <canvas id="minimap-canvas" width="144" height="144"></canvas>
+            </div>
+            <div class="minimap-title" id="minimap-title">Sơn Môn Thanh Vân</div>
           </div>
-          <div class="hud-actions">
-            <button id="btn-map-compass" class="mini-btn" style="border-color:#38bdf8">🗺️ Bản Đồ (N)</button>
-            <button id="btn-time-cycle" class="mini-btn" title="Đổi bầu trời HDRI Ngày / Hoàng Hôn / Đêm (Phím T)">☀️ (T)</button>
-            <button id="btn-cam-sens" class="mini-btn" title="Đổi độ nhạy xoay chuột Camera (Thấp / Vừa / Cao)">🎯 Vừa</button>
-            <button id="btn-gfx-quality" class="mini-btn" title="Bật/Tắt hậu kỳ Bloom điện ảnh (Cao / Mượt)">✨ Cao</button>
-            <button id="btn-elder-shortcut" class="mini-btn">⚡ Đột Phá (B)</button>
-            <button id="btn-mute" class="mini-btn">🔊</button>
+          <div class="hud-minimal-controls">
+            <div class="hud-quick-icons">
+              <button id="btn-map-compass" class="icon-btn" title="Bản Đồ 6 Vùng & 9,999 Bí Cảnh (Phím N)">🗺️</button>
+              <button id="btn-squad" class="icon-btn" title="Đội Hình 24 Nhân Vật & Nạp .VRM (Phím U)">👥</button>
+              <button id="btn-wardrobe" class="icon-btn icon-btn-pink" title="Tủ Đồ 200 Outfit Sexy & Tiên Hiệp (Phím O)">👗</button>
+              <button id="btn-skill-forge" class="icon-btn icon-btn-accent" title="Nâng Cấp Skill · 8 Bí Kíp · Lò Ghép Chiêu (Phím K)">✨</button>
+              <button id="btn-menu-drawer" class="icon-btn" title="Mở Menu Cài Đặt & Lưu Game">☰</button>
+            </div>
+            <div id="hud-menu-drawer" class="hud-menu-drawer hidden">
+              <button id="btn-save-mgr" class="drawer-btn" title="Lưu / Tải 3 Ô Tiến Trình & Xuất JSON (Phím P)">💾 Lưu Game (P)</button>
+              <button id="btn-elder-shortcut" class="drawer-btn" title="Đột Phá Cảnh Giới & Cửa Hàng (Phím B)">⚡ Đột Phá (B)</button>
+              <button id="btn-lang-toggle" class="drawer-btn" title="Switch Language: Tiếng Việt / English">🌐 Ngôn Ngữ: VI</button>
+              <button id="btn-cam-mode" class="drawer-btn" title="Chuyển chế độ Chuột: Tự Khóa 360° hoặc Chuột Tự Do cho 2 Màn Hình">🖱️ Tự Khóa 360°</button>
+              <button id="btn-cam-sens" class="drawer-btn" title="Đổi độ nhạy xoay chuột Camera">🎯 Chuột: Vừa</button>
+              <button id="btn-time-cycle" class="drawer-btn" title="Đổi bầu trời Ngày / Hoàng Hôn / Đêm (Phím T)">☀️ Bầu Trời (T)</button>
+              <button id="btn-gfx-quality" class="drawer-btn" title="Đổi mức đồ họa & khử răng cưa">✨ Cân Bằng</button>
+              <button id="btn-bgm" class="drawer-btn" title="Bật/Tắt nhạc nền">🎵 Nhạc: Bật</button>
+              <button id="btn-mute" class="drawer-btn" title="Tắt/Bật toàn bộ âm thanh (Phím M)">🔊 Âm Thanh</button>
+              <button id="btn-toggle-hud" class="drawer-btn" title="Ẩn/Hiện toàn bộ giao diện (Phím H)">👁️ Ẩn HUD (H)</button>
+              <div id="perf-badge" class="perf-badge">60 FPS · -- DC</div>
+            </div>
           </div>
         </div>
 
         <div id="crosshair-dot" class="crosshair-dot hidden"></div>
         <div id="lock-reticle" class="lock-reticle hidden"></div>
         <div id="flight-badge" class="flight-badge hidden">☁️ NGỰ PHONG KHINH CÔNG</div>
-        <div id="pointer-hint" class="pointer-hint">🖱️ Nhấp màn hình xoay Camera 360° · <strong>[Space]</strong> Nhảy 3 tầng · <strong>[G]</strong> Bay Khinh Công · <strong>[Shift/RMB]</strong> Né</div>
+        <div id="pointer-hint" class="pointer-hint">🖱️ Nhấn <strong>WASD</strong> / Nhấp để khóa Camera · <strong>[O]</strong> 200 Outfit · <strong>[K]</strong> Ghép Skill · <strong>[U]</strong> 24 Nhân Vật</div>
         <div id="interact-prompt" class="interact-prompt hidden">[E] Tương tác</div>
+
+        <div id="party-rail" class="party-rail interactive"></div>
+        <div id="charge-gauge-wrap" class="charge-gauge-wrap hidden">
+          <div id="charge-gauge-label" class="charge-gauge-label">⚡ TỤ LÔI HOÀNG TRẢM · Tầng I</div>
+          <div class="charge-gauge-track"><div id="charge-gauge-fill" class="charge-gauge-fill"></div></div>
+          <div class="charge-ticks"><span>I · Lôi Khí</span><span>II · Cuồng Lôi</span><span>III · HOÀN MỸ!</span></div>
+        </div>
 
         <div id="hotbar" class="hotbar interactive"></div>
       </div>
@@ -227,6 +324,10 @@ export class HudManager {
     this.lockReticleEl = this.root.querySelector('#lock-reticle')!;
     this.pointerHintEl = this.root.querySelector('#pointer-hint')!;
     this.zoneTransEl = this.root.querySelector('#zone-transition')!;
+    this.partyRailEl = this.root.querySelector('#party-rail')!;
+    this.chargeGaugeEl = this.root.querySelector('#charge-gauge-wrap')!;
+    this.qinggongRowEl = this.root.querySelector('#qinggong-row')!;
+    this.menuDrawerEl = this.root.querySelector('#hud-menu-drawer')!;
     const miniCanvas = this.root.querySelector('#minimap-canvas') as HTMLCanvasElement;
     this.minimapCtx = miniCanvas.getContext('2d')!;
 
@@ -239,14 +340,55 @@ export class HudManager {
     this.root.querySelector('#btn-continue')!.addEventListener('click', () => {
       this.cb.onContinueGame();
     });
+    this.root.querySelector('#btn-title-saves')!.addEventListener('click', () => {
+      this.cb.onOpenSaveModal();
+    });
+    this.root.querySelector('#btn-squad')!.addEventListener('click', () => {
+      this.menuDrawerEl.classList.add('hidden');
+      this.cb.onOpenSquadModal();
+    });
+    this.root.querySelector('#btn-skill-forge')!.addEventListener('click', () => {
+      this.menuDrawerEl.classList.add('hidden');
+      this.cb.onOpenSkillForgeModal();
+    });
+    this.root.querySelector('#btn-wardrobe')!.addEventListener('click', () => {
+      this.menuDrawerEl.classList.add('hidden');
+      this.cb.onOpenWardrobeModal();
+    });
+    this.root.querySelector('#btn-lang-vi')!.addEventListener('click', () => {
+      this.cb.onSetLanguage('vi');
+    });
+    this.root.querySelector('#btn-lang-en')!.addEventListener('click', () => {
+      this.cb.onSetLanguage('en');
+    });
+    this.root.querySelector('#btn-lang-toggle')!.addEventListener('click', () => {
+      this.cb.onToggleLanguage();
+    });
+    this.root.querySelector('#btn-cam-mode')!.addEventListener('click', () => {
+      this.cb.onToggleCameraControlMode();
+    });
+    this.root.querySelector('#btn-menu-drawer')!.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.menuDrawerEl.classList.toggle('hidden');
+    });
+    this.root.querySelector('#btn-save-mgr')!.addEventListener('click', () => {
+      this.menuDrawerEl.classList.add('hidden');
+      this.cb.onOpenSaveModal();
+    });
     this.root.querySelector('#btn-mute')!.addEventListener('click', (e) => {
       const muted = this.cb.onToggleMute();
-      (e.currentTarget as HTMLButtonElement).textContent = muted ? '🔇' : '🔊';
+      (e.currentTarget as HTMLButtonElement).textContent = muted ? '🔇 Đang Tắt' : '🔊 Âm Thanh';
+    });
+    this.root.querySelector('#btn-bgm')!.addEventListener('click', (e) => {
+      const bgmOff = this.cb.onToggleBgm();
+      (e.currentTarget as HTMLButtonElement).textContent = bgmOff ? '🎵 Nhạc: Tắt' : '🎵 Nhạc: Bật';
     });
     this.root.querySelector('#btn-elder-shortcut')!.addEventListener('click', () => {
+      this.menuDrawerEl.classList.add('hidden');
       this.cb.onOpenElderModal();
     });
     this.root.querySelector('#btn-map-compass')!.addEventListener('click', () => {
+      this.menuDrawerEl.classList.add('hidden');
       this.cb.onOpenMapCompass();
     });
     this.root.querySelector('#btn-time-cycle')!.addEventListener('click', () => {
@@ -257,6 +399,11 @@ export class HudManager {
     });
     this.root.querySelector('#btn-gfx-quality')!.addEventListener('click', () => {
       this.cb.onToggleGraphicsQuality();
+    });
+    this.root.querySelector('#btn-toggle-hud')!.addEventListener('click', () => {
+      this.menuDrawerEl.classList.add('hidden');
+      const hidden = this.toggleHudVisibility();
+      this.showToast(hidden ? '👁️ Đã ẩn HUD — Nhấn [H] để hiện lại' : '👁️ Đã hiện lại HUD');
     });
     this.root.querySelector('#map-banner')!.addEventListener('click', () => {
       this.cb.onOpenMapCompass();
@@ -270,7 +417,7 @@ export class HudManager {
       const cfg = DIFFICULTIES[id];
       const btn = document.createElement('button');
       btn.className = `diff-pill ${id === this.selectedDifficulty ? 'active' : ''}`;
-      btn.textContent = id === 'dia_nguc' ? 'Địa Ngục' : id === 'tu_la' ? 'Tu La' : 'Phàm Nhân';
+      btn.textContent = getDifficultyLabel(id, id === 'dia_nguc' ? 'Địa Ngục' : id === 'tu_la' ? 'Tu La' : 'Phàm Nhân');
       btn.title = cfg.description;
       btn.addEventListener('click', () => {
         this.selectedDifficulty = id;
@@ -285,16 +432,21 @@ export class HudManager {
     list.innerHTML = '';
     (Object.keys(HERO_CLASSES) as HeroClassId[]).forEach((id) => {
       const cls = HERO_CLASSES[id];
+      const genderBadge =
+        cls.gender === 'female'
+          ? `<span class="gender-pill female">♀ Nữ</span>`
+          : `<span class="gender-pill male">♂ Nam</span>`;
       const card = document.createElement('div');
       card.className = `class-card ${id === this.selectedClass ? 'selected' : ''}`;
       card.innerHTML = `
         <div class="class-card-top">
-          <span>${cls.heroName} · ${cls.title}</span>
-          <span class="class-badge">Hệ ${cls.element}</span>
+          <span>${cls.heroName} ${genderBadge}</span>
+          <span class="class-badge">${cls.styleTag} · ${cls.element}</span>
         </div>
         <div class="class-desc">${cls.roleSummary}</div>
         <div class="class-skills-mini">
           ${cls.skills.map((s) => `<span class="skill-chip">${s.icon} ${s.name}</span>`).join('')}
+          <span class="skill-chip" style="border-color:${cls.ultimate.colorCss};color:${cls.ultimate.colorCss}">[4] ${cls.ultimate.icon} ${cls.ultimate.shortName}</span>
         </div>
       `;
       card.addEventListener('click', () => {
@@ -312,26 +464,120 @@ export class HudManager {
     this.loadingSub.textContent = `Đang nạp tài nguyên 3D (${loaded}/${total}): ${key}`;
   }
 
-  setPointerLocked(locked: boolean): void {
+  setPointerLocked(locked: boolean, mode: CameraControlMode = 'auto_lock'): void {
     this.crosshairEl.classList.toggle('hidden', !locked);
-    this.pointerHintEl.classList.toggle('hidden', locked);
+    if (mode === 'rmb_orbit') {
+      this.pointerHintEl.classList.add('hidden');
+    } else {
+      this.pointerHintEl.classList.toggle('hidden', locked);
+    }
+  }
+
+  setCameraControlModeLabel(mode: CameraControlMode): void {
+    const btn = this.root.querySelector('#btn-cam-mode');
+    if (!btn) return;
+    btn.textContent =
+      mode === 'rmb_orbit'
+        ? tr('🖱️ Tự Do (2 Màn)', '🖱️ Free Mouse (2-Mon)')
+        : tr('🖱️ Tự Khóa 360°', '🖱️ Auto-Lock 360°');
+  }
+
+  refreshLanguage(
+    activeClassId?: HeroClassId,
+    skillForge?: SkillForgeState,
+    sens: CameraSensitivityPreset = 'medium',
+    camMode: CameraControlMode = 'auto_lock',
+    gfx: GraphicsQualityPreset = 'balanced'
+  ): void {
+    const lang = getLanguage();
+    const isEn = lang === 'en';
+    this.root.querySelector('#btn-lang-vi')?.classList.toggle('active', !isEn);
+    this.root.querySelector('#btn-lang-en')?.classList.toggle('active', isEn);
+
+    const h1 = this.root.querySelector('#title-h1');
+    if (h1) {
+      h1.textContent = isEn
+        ? 'AZURE CLOUD CONTINENT 3D — 6 REALMS & 24 HEROES (21F · 3M)'
+        : 'ĐẠI LỤC THANH VÂN 3D — 6 ĐẠI VÙNG & 24 NHÂN VẬT (21 NỮ · 3 NAM)';
+    }
+    const sub = this.root.querySelector('#title-sub');
+    if (sub) {
+      sub.textContent = isEn
+        ? '21 Heroines (Chinese Goddesses · Bikini · Midriff · Slit Gowns) · 200 Outfits [O] · Skill Forge [K] · 9,999 Secret Realms'
+        : '21 Nữ Hiệp (Phượng Kim Hoàng · Tử Vi Nhi · Bạch Ngưng Băng · Bikini · Hở Eo) · Tủ Đồ 200 Outfit [O] · Ghép Skill [K] · 9,999 Bí Cảnh';
+    }
+    const diffHead = this.root.querySelector('#title-diff-heading');
+    if (diffHead) diffHead.textContent = isEn ? 'Select Starting Difficulty' : 'Chọn Độ Khó Khởi Đầu';
+    const startBtn = this.root.querySelector('#btn-start');
+    if (startBtn) startBtn.textContent = isEn ? '🌍 Explore Azure Cloud Continent' : '🌍 Khám Phá 6 Đại Vùng Thanh Vân';
+    const contBtn = this.root.querySelector('#btn-continue');
+    if (contBtn) contBtn.textContent = isEn ? 'Continue Saved Journey' : 'Tiếp Tục Hành Trình Đã Lưu';
+    const savesBtn = this.root.querySelector('#btn-title-saves');
+    if (savesBtn) savesBtn.textContent = isEn ? '💾 Save Slots (3)' : '💾 Quản Lý 3 Ô Lưu';
+
+    const langBtn = this.root.querySelector('#btn-lang-toggle');
+    if (langBtn) langBtn.textContent = isEn ? '🌐 Language: EN' : '🌐 Ngôn Ngữ: VI';
+    const saveMgrBtn = this.root.querySelector('#btn-save-mgr');
+    if (saveMgrBtn) saveMgrBtn.textContent = isEn ? '💾 Save / Load (P)' : '💾 Lưu Game (P)';
+    const elderBtn = this.root.querySelector('#btn-elder-shortcut');
+    if (elderBtn) elderBtn.textContent = isEn ? '⚡ Breakthrough (B)' : '⚡ Đột Phá (B)';
+    const hudBtn = this.root.querySelector('#btn-toggle-hud');
+    if (hudBtn) hudBtn.textContent = isEn ? '👁️ Toggle HUD (H)' : '👁️ Ẩn HUD (H)';
+
+    this.pointerHintEl.innerHTML = isEn
+      ? '🖱️ Press <strong>WASD</strong> / Click to Lock Camera · <strong>[O]</strong> 200 Outfits · <strong>[K]</strong> Skill Forge · <strong>[U]</strong> 24 Heroes'
+      : '🖱️ Nhấn <strong>WASD</strong> / Nhấp để khóa Camera · <strong>[O]</strong> 200 Outfit · <strong>[K]</strong> Ghép Skill · <strong>[U]</strong> 24 Nhân Vật';
+
+    this.setSensitivityLabel(sens);
+    this.setCameraControlModeLabel(camMode);
+    this.setGraphicsQualityLabel(gfx);
+    this.renderTitleDifficulties();
+    this.lastPartyKey = '';
+    if (activeClassId) {
+      this.rebuildHotbar(activeClassId, skillForge);
+    }
   }
 
   setSensitivityLabel(preset: CameraSensitivityPreset): void {
     const btn = this.root.querySelector('#btn-cam-sens');
     if (!btn) return;
     const map: Record<CameraSensitivityPreset, string> = {
-      low: '🎯 Thấp',
-      medium: '🎯 Vừa',
-      high: '🎯 Cao',
+      low: '🎯 Chuột: Thấp',
+      medium: '🎯 Chuột: Vừa',
+      high: '🎯 Chuột: Cao',
     };
     btn.textContent = map[preset];
   }
 
-  setGraphicsQualityLabel(quality: 'high' | 'medium'): void {
+  toggleHudVisibility(): boolean {
+    this.hudMinimalHidden = !this.hudMinimalHidden;
+    this.hudWrap.classList.toggle('hud-minimal-hidden', this.hudMinimalHidden);
+    return this.hudMinimalHidden;
+  }
+
+  pulseSkillError(slotKey: string): void {
+    const slotEl = this.root.querySelector(`#hotbar .skill-slot[data-slot="${slotKey}"]`) as HTMLElement | null;
+    if (!slotEl) return;
+    slotEl.classList.remove('skill-error-pulse');
+    void slotEl.offsetWidth;
+    slotEl.classList.add('skill-error-pulse');
+    window.setTimeout(() => {
+      slotEl.classList.remove('skill-error-pulse');
+    }, 320);
+  }
+
+  setGraphicsQualityLabel(quality: GraphicsQualityPreset): void {
     const btn = this.root.querySelector('#btn-gfx-quality');
     if (!btn) return;
-    btn.textContent = quality === 'high' ? '✨ Cao' : '⚡ Mượt';
+    btn.textContent =
+      quality === 'ultra' ? '💎 Siêu Nét' : quality === 'balanced' ? '✨ Cân Bằng' : '⚡ Mượt';
+  }
+
+  updatePerfBadge(fps: number, drawCalls: number): void {
+    const el = this.root.querySelector('#perf-badge') as HTMLElement | null;
+    if (!el) return;
+    el.textContent = `${fps} FPS · ${drawCalls} DC`;
+    el.style.color = fps >= 50 ? '#4ade80' : fps >= 35 ? '#fbbf24' : '#fb7185';
   }
 
   showZoneTransition(title: string, subtitle: string): void {
@@ -353,16 +599,29 @@ export class HudManager {
     contBtn.classList.toggle('hidden', !hasSave);
   }
 
-  showInGameHud(classId: HeroClassId): void {
+  showInGameHud(classId: HeroClassId, skillForge?: SkillForgeState): void {
     this.loadingEl.classList.add('hidden');
     this.titleEl.classList.add('hidden');
     this.hudWrap.classList.remove('hidden');
-    this.rebuildHotbar(classId);
+    this.rebuildHotbar(classId, skillForge);
   }
 
-  rebuildHotbar(classId: HeroClassId): void {
+  rebuildHotbar(classId: HeroClassId, skillForge?: SkillForgeState): void {
     const cls = HERO_CLASSES[classId];
     const bar = this.root.querySelector('#hotbar')!;
+    const lvBadge = (slotKey: SkillSlotKey) => {
+      if (!skillForge) return '';
+      const lv = getHeroSkillLevel(skillForge, classId, slotKey);
+      return lv > 1 ? `<span class="skill-lv-badge">Lv${lv}</span>` : '';
+    };
+    const extraInfo = skillForge ? getActiveExtraSkillInfo(skillForge) : null;
+    const extraIcon = extraInfo?.icon ?? '⚔️';
+    const extraShort = extraInfo?.shortName ?? 'Vạn Kiếm';
+    const extraBorder = extraInfo?.colorCss ?? '#38bdf8';
+    const extraTitle = extraInfo
+      ? `${extraInfo.icon} ${extraInfo.name} (Phím X · ${extraInfo.mpCost} MP · ${extraInfo.cooldown}s CD): ${extraInfo.description}`
+      : 'Bí Kíp / Hợp Kích (Phím X · Mở [K] để Nâng Cấp & Ghép Skill)';
+
     bar.innerHTML = `
       <div class="skill-slot" data-slot="basic" title="Chém Hoành Đao Combo 3 Đòn (Chuột trái / J)">
         <span class="skill-key">LMB</span>
@@ -370,22 +629,38 @@ export class HudManager {
         <span class="skill-cost">Hoành Đao</span>
       </div>
       ${cls.skills
-        .map(
-          (s) => `
+        .map((s) => {
+          const sk: SkillSlotKey = s.slot === 1 ? 's1' : s.slot === 2 ? 's2' : 's3';
+          return `
         <div class="skill-slot" data-slot="${s.slot}" title="${s.name}: ${s.description}">
           <span class="skill-key">${s.slot}</span>
+          ${lvBadge(sk)}
           <span class="skill-icon">${s.icon}</span>
           <span class="skill-cost">${s.mpCost} MP</span>
           <div class="skill-cd-overlay hidden" id="cd-slot-${s.slot}"></div>
         </div>
-      `
-        )
+      `;
+        })
         .join('')}
-      <div class="skill-slot skill-ult-thunder" data-slot="4" title="⚡ Lôi Tổ Giáng Lâm (Phím 4 · 40 MP · 14s CD): Mở Lôi Trận Bát Quái 9m gọi 7 đợt Cửu Tiêu Thần Lôi & Sét Liên Hoàn!">
+      <div class="skill-slot skill-ult-thunder" data-slot="4" style="border-color:${cls.ultimate.colorCss}" title="${cls.ultimate.icon} ${cls.ultimate.name} (Phím 4 · ${cls.ultimate.mpCost} MP · ${cls.ultimate.cooldown}s CD): ${cls.ultimate.description}">
         <span class="skill-key">4</span>
-        <span class="skill-icon">⚡</span>
-        <span class="skill-cost">Lôi Tổ</span>
+        ${lvBadge('ult')}
+        <span class="skill-icon">${cls.ultimate.icon}</span>
+        <span class="skill-cost">${cls.ultimate.shortName}</span>
         <div class="skill-cd-overlay hidden" id="cd-slot-4"></div>
+      </div>
+      <div class="skill-slot skill-charge-thunder" data-slot="5" title="⚡ Thái Cổ Lôi Hoàng Trảm · TÍCH LỰC 3 TẦNG (Giữ Phím 5 hoặc Giữ Chuột Trái >0.28s)">
+        <span class="skill-key">5</span>
+        <span class="skill-icon">🔱</span>
+        <span class="skill-cost">Tụ Lực</span>
+        <div class="skill-cd-overlay hidden" id="cd-slot-5"></div>
+      </div>
+      <div class="skill-slot skill-extra-fused" data-slot="x" style="border-color:${extraBorder}" title="${extraTitle}">
+        <span class="skill-key">X</span>
+        ${extraInfo?.isFused ? '<span class="skill-lv-badge">HỢP</span>' : ''}
+        <span class="skill-icon">${extraIcon}</span>
+        <span class="skill-cost">${extraShort}</span>
+        <div class="skill-cd-overlay hidden" id="cd-slot-x"></div>
       </div>
       <div class="skill-slot" id="slot-blade-morph" data-slot="morph" title="Hóa Hình Trảm Yêu Hoành Đao (Phím R · Nhị Giải ≥35 · Chung Giải ≥80)">
         <span class="skill-key">R</span>
@@ -406,12 +681,25 @@ export class HudManager {
     `;
 
     bar.querySelectorAll('.skill-slot').forEach((el) => {
+      const slot = el.getAttribute('data-slot');
+      if (slot === '5') {
+        el.addEventListener('mousedown', (ev) => {
+          ev.stopPropagation();
+          this.cb.onStartChargeSkill();
+        });
+        el.addEventListener('mouseup', (ev) => {
+          ev.stopPropagation();
+          this.cb.onReleaseChargeSkill();
+        });
+        return;
+      }
       el.addEventListener('click', () => {
-        const slot = el.getAttribute('data-slot');
         if (slot === '1' || slot === '2' || slot === '3') {
           this.cb.onTriggerSkill(Number(slot) as 1 | 2 | 3);
         } else if (slot === '4') {
           this.cb.onTriggerUltimate();
+        } else if (slot === 'x') {
+          this.cb.onTriggerExtraSkill();
         } else if (slot === 'morph') {
           this.cb.onTransformBlade();
         } else if (slot === 'pill') {
@@ -425,13 +713,16 @@ export class HudManager {
     player: PlayerState,
     quest: QuestState,
     blueprint: DungeonBlueprint,
-    cooldowns: { s1: number; s2: number; s3: number; ult: number; dash: number },
+    cooldowns: { s1: number; s2: number; s3: number; ult: number; charge: number; extra?: number; dash: number },
     interactLabel: string | null,
     boss: EnemyEntity | undefined,
     playerInBossZone: boolean,
     openWorldRegionName?: string,
     timeOfDay: TimeOfDayMode = 'day',
-    qinggongInfo?: { stamina: number; maxStamina: number; mode: QinggongMode; altitude: number }
+    qinggongInfo?: { stamina: number; maxStamina: number; mode: QinggongMode; altitude: number },
+    chargeInfo?: { active: boolean; progress: number; tier: ChargeTier; inPerfectWindow: boolean },
+    partyRoster?: Record<HeroClassId, PartyMemberState>,
+    activeSquad?: readonly HeroClassId[]
   ): void {
     const cls = HERO_CLASSES[player.classId];
     const realm = REALMS[player.realmIndex];
@@ -441,22 +732,23 @@ export class HudManager {
 
     const todIcon = timeOfDay === 'night' ? '🌙' : timeOfDay === 'sunset' ? '🌅' : '☀️';
     const timeBtn = this.root.querySelector('#btn-time-cycle');
-    if (timeBtn) timeBtn.textContent = `${todIcon} (T)`;
+    if (timeBtn) timeBtn.textContent = `${todIcon} Bầu Trời (T)`;
 
     if (isOpenWorld) {
-      this.root.querySelector('#map-banner-text')!.textContent = `🌍 Đại Lục Thanh Vân · ${openWorldRegionName ?? 'Thanh Vân Sơn Môn'} · ${todIcon}`;
-      this.root.querySelector('#minimap-title')!.textContent = `🌍 ${openWorldRegionName ?? 'Đại Lục Thanh Vân'}`;
+      const regLabel = getRegionLabel(player.currentZoneId ?? 'sanctuary', openWorldRegionName ?? 'Thanh Vân Sơn Môn');
+      this.root.querySelector('#map-banner-text')!.textContent = `${regLabel} · ${todIcon}`;
+      this.root.querySelector('#minimap-title')!.textContent = regLabel;
     } else {
       const envIcon = blueprint.biome.environment === 'outdoor' ? '🏔️' : '🏛️';
-      this.root.querySelector('#map-banner-text')!.textContent = `${envIcon} Tầng #${blueprint.mapId.toLocaleString()} / ${MAX_MAP_ID.toLocaleString()} · ${blueprint.biome.name} · ${blueprint.layoutName}`;
-      this.root.querySelector('#minimap-title')!.textContent = `${envIcon} Tầng #${blueprint.mapId} · ${blueprint.layoutName}`;
+      this.root.querySelector('#map-banner-text')!.textContent = `${envIcon} ${tr('Tầng', 'Floor')} #${blueprint.mapId.toLocaleString()} · ${blueprint.biome.name}`;
+      this.root.querySelector('#minimap-title')!.textContent = `${tr('Tầng', 'Floor')} #${blueprint.mapId}`;
     }
     const diffBadge = this.root.querySelector('#map-diff-badge') as HTMLElement;
-    diffBadge.textContent = `[${diffCfg.label}]`;
+    diffBadge.textContent = getDifficultyLabel(player.difficulty, diffCfg.label);
     diffBadge.style.color = diffCfg.colorCss;
 
-    this.root.querySelector('#hud-hero-name')!.textContent = `${cls.heroName} (${cls.element})`;
-    this.root.querySelector('#hud-realm')!.textContent = `${realm.name} · Cấp ${player.level}`;
+    this.root.querySelector('#hud-hero-name')!.textContent = `${cls.heroName}`;
+    this.root.querySelector('#hud-realm')!.textContent = `${getRealmLabel(player.realmIndex, realm.name)} · ${tr('C', 'Lv')}${player.level}`;
 
     this.root.querySelector('#hud-hp-txt')!.textContent = `${Math.ceil(player.hp)} / ${player.maxHp}`;
     (this.root.querySelector('#hud-hp-fill') as HTMLElement).style.width = `${Math.max(0, (player.hp / player.maxHp) * 100)}%`;
@@ -468,7 +760,7 @@ export class HudManager {
     (this.root.querySelector('#hud-xp-fill') as HTMLElement).style.width = `${Math.min(100, (player.xp / player.xpToNext) * 100)}%`;
 
     const formLabel = this.root.querySelector('#hud-blade-form') as HTMLElement;
-    formLabel.textContent = `⚔️ Đao Ý · ${bladeCfg.shortTitle}`;
+    formLabel.textContent = `⚔️ ${bladeCfg.shortTitle}`;
     formLabel.style.color = bladeCfg.colorCss;
     this.root.querySelector('#hud-spirit-txt')!.textContent = `${Math.floor(player.bladeSpirit)} / 100`;
     (this.root.querySelector('#hud-spirit-fill') as HTMLElement).style.width = `${Math.min(100, player.bladeSpirit)}%`;
@@ -477,14 +769,16 @@ export class HudManager {
       const pct = Math.max(0, Math.min(100, (qinggongInfo.stamina / Math.max(1, qinggongInfo.maxStamina)) * 100));
       this.root.querySelector('#hud-qinggong-txt')!.textContent = `${Math.floor(qinggongInfo.stamina)} / ${qinggongInfo.maxStamina}`;
       (this.root.querySelector('#hud-qinggong-fill') as HTMLElement).style.width = `${pct}%`;
+      const isIdleGround = qinggongInfo.mode === 'ground' && qinggongInfo.stamina >= qinggongInfo.maxStamina - 0.5;
+      this.qinggongRowEl.classList.toggle('qg-idle', isIdleGround);
       const flightBadge = this.root.querySelector('#flight-badge');
       if (flightBadge) {
         if (qinggongInfo.mode === 'soar') {
           flightBadge.classList.remove('hidden');
-          flightBadge.textContent = `☁️ NGỰ PHONG KHINH CÔNG (${qinggongInfo.altitude.toFixed(0)}m) · [Shift] Xung Phong · [LMB] Không Trung Trảm · [G] Hạ cánh`;
+          flightBadge.textContent = `☁️ NGỰ PHONG (${qinggongInfo.altitude.toFixed(0)}m) · [Shift] Xung Phong · [LMB] Không Trung Trảm · [G] Hạ`;
         } else if (qinggongInfo.mode === 'plunge') {
           flightBadge.classList.remove('hidden');
-          flightBadge.textContent = '⚔️ KHÔNG TRUNG TRẢM — ĐANG BỔ NHÀO!';
+          flightBadge.textContent = '⚔️ KHÔNG TRUNG TRẢM';
         } else {
           flightBadge.classList.add('hidden');
         }
@@ -510,22 +804,25 @@ export class HudManager {
                 : 'Tích Ý';
     }
 
-    this.root.querySelector('#hud-stones')!.textContent = `💎 ${player.spiritStones} Linh Thạch`;
-    this.root.querySelector('#hud-pills')!.textContent = `🧪 ${player.pills} Đan Dược`;
+    this.root.querySelector('#hud-stones')!.textContent = `💎 ${player.spiritStones}`;
+    this.root.querySelector('#hud-pills')!.textContent = `🧪 ${player.pills}`;
     this.root.querySelector('#hud-key')!.textContent = isOpenWorld
-      ? `⚔️ Đã trảm: ${player.defeatedEnemies}`
+      ? `⚔️ ${player.defeatedEnemies}`
       : player.hasBossKey
-        ? '🗝️ Đã có Chìa'
-        : '🔒 Chưa có Chìa';
+        ? '🗝️ Chìa'
+        : '🔒 Chưa';
 
     const pillCnt = this.root.querySelector('#hotbar-pill-cnt');
     if (pillCnt) pillCnt.textContent = String(player.pills);
 
     if (isOpenWorld) {
-      this.root.querySelector('#quest-title')!.textContent = `${openWorldRegionName ?? 'Thanh Vân Sơn Môn'} (1,600×1,600m)`;
-      this.root.querySelector('#quest-desc')!.textContent =
-        'Bay Khinh Công [G] lên 4 Tiên Đảo Lơ Lửng mở Rương Vàng, kích hoạt 5 Điểm Truyền Tống Cao Nguyên (E), săn World Boss hoặc qua 4 Cổng Sơn Môn!';
-      this.root.querySelector('#quest-progress')!.textContent = `[Space/G] Bay Khinh Công · [Shift/RMB] Né · [N] Dịch Chuyển Nhanh`;
+      const regLabel = getRegionLabel(player.currentZoneId ?? 'sanctuary', openWorldRegionName ?? 'Thanh Vân Sơn Môn');
+      this.root.querySelector('#quest-title')!.textContent = regLabel;
+      this.root.querySelector('#quest-desc')!.textContent = tr(
+        'Khám phá Tiên Đảo [G], Tủ Đồ 200 Outfit [O], Ghép Skill [K] hoặc Bản Đồ [N]',
+        'Fly Sky Islands [G], 200 Outfits [O], Skill Forge [K] or World Map [N]'
+      );
+      this.root.querySelector('#quest-progress')!.textContent = '';
     } else {
       const obj = getQuestObjective(quest);
       this.root.querySelector('#quest-title')!.textContent = obj.title;
@@ -547,7 +844,82 @@ export class HudManager {
     setCd('cd-slot-2', cooldowns.s2);
     setCd('cd-slot-3', cooldowns.s3);
     setCd('cd-slot-4', cooldowns.ult);
+    setCd('cd-slot-5', cooldowns.charge);
+    setCd('cd-slot-x', cooldowns.extra ?? 0);
     setCd('cd-slot-dash', cooldowns.dash);
+
+    // Update 3-Tier Charged Skill Curved/Segmented Gauge
+    if (chargeInfo?.active) {
+      this.chargeGaugeEl.classList.remove('hidden');
+      this.chargeGaugeEl.classList.toggle('tier-2', chargeInfo.tier === 2);
+      this.chargeGaugeEl.classList.toggle('tier-3', chargeInfo.tier === 3);
+      const fill = this.chargeGaugeEl.querySelector('#charge-gauge-fill') as HTMLElement;
+      const lbl = this.chargeGaugeEl.querySelector('#charge-gauge-label') as HTMLElement;
+      fill.style.width = `${Math.min(100, Math.round(chargeInfo.progress * 100))}%`;
+      lbl.textContent = chargeInfo.inPerfectWindow
+        ? '🔱 THẢ NGAY · HOÀN MỸ LÔI HOÀNG TRẢM (×5.6)!'
+        : chargeInfo.tier === 3
+          ? '⚡ TẦNG III MAX · LÔI TỔ PHÁ THIÊN TRẢM!'
+          : chargeInfo.tier === 2
+            ? '⚡ TẦNG II · CỬU TIÊU CUỒNG LÔI TRẢM'
+            : '⚡ TỤ LÔI HOÀNG TRẢM · Đang tích lực...';
+    } else {
+      this.chargeGaugeEl.classList.add('hidden');
+    }
+
+    // Update Genshin-style Right-Side 4-Slot Quick-Swap Party Rail (customizable from 8 Female Heroines!)
+    if (partyRoster) {
+      const squad = activeSquad && activeSquad.length > 0 ? activeSquad : (['KiemTu', 'PhapTu', 'AnhTu', 'LoiCo'] as HeroClassId[]);
+      const squadKey = squad.join(',');
+      if (this.lastPartyKey !== squadKey) {
+        this.lastPartyKey = squadKey;
+        this.partyRailEl.innerHTML = '';
+        squad.forEach((cid, idx) => {
+          const hero = HERO_CLASSES[cid];
+          const badge = ELEMENT_BADGES[hero.element];
+          const btn = document.createElement('button');
+          btn.className = 'party-card';
+          btn.dataset.classId = cid;
+          btn.title = `Bấm F${idx + 1} hoặc click chuyển sang ${hero.heroName} (${badge.label} · [4] ${hero.ultimate.name})`;
+          btn.innerHTML = `
+            <span class="party-key">F${idx + 1}</span>
+            <span class="party-elem">${badge.icon}</span>
+            <div class="party-info">
+              <div class="party-name">${hero.heroName}</div>
+              <div class="party-hp-track"><div class="party-hp-fill" id="party-hp-${cid}" style="width:100%"></div></div>
+            </div>
+            <span class="party-burst-dot" id="party-burst-${cid}" title="Tuyệt Kỹ [4] ${hero.ultimate.name}"></span>
+          `;
+          btn.addEventListener('click', (ev) => {
+            ev.stopPropagation();
+            this.cb.onSwapPartyMember(cid);
+          });
+          this.partyRailEl.appendChild(btn);
+        });
+        const editBtn = document.createElement('button');
+        editBtn.className = 'party-edit-btn';
+        editBtn.textContent = tr(`👥 ${ALL_HERO_IDS.length} Nhân Vật (U)`, `👥 ${ALL_HERO_IDS.length} Heroes (U)`);
+        editBtn.addEventListener('click', (ev) => {
+          ev.stopPropagation();
+          this.cb.onOpenSquadModal();
+        });
+        this.partyRailEl.appendChild(editBtn);
+      }
+      squad.forEach((cid) => {
+        const m = partyRoster[cid];
+        const card = this.partyRailEl.querySelector(`.party-card[data-class-id="${cid}"]`);
+        if (!card || !m) return;
+        const isActive = cid === player.classId;
+        const curHp = isActive ? player.hp : m.hp;
+        const curMaxHp = isActive ? player.maxHp : m.maxHp;
+        card.classList.toggle('active', isActive);
+        card.classList.toggle('fainted', curHp <= 0);
+        const hpEl = card.querySelector(`#party-hp-${cid}`) as HTMLElement | null;
+        if (hpEl) hpEl.style.width = `${Math.max(0, Math.min(100, (curHp / Math.max(1, curMaxHp)) * 100))}%`;
+        const burstEl = card.querySelector(`#party-burst-${cid}`);
+        if (burstEl) burstEl.classList.toggle('ready', m.burstEnergy >= 100 && (isActive ? cooldowns.ult <= 0.05 : m.ultCd <= 0.05));
+      });
+    }
 
     if (interactLabel) {
       this.interactEl.textContent = interactLabel;
@@ -581,44 +953,51 @@ export class HudManager {
     zonePortals: readonly ZonePortalInstance[] = []
   ): void {
     const ctx = this.minimapCtx;
-    const W = 150;
-    const H = 200;
+    const W = 144;
+    const H = 144;
+    const cx = W * 0.5;
+    const cy = H * 0.5;
+    const radius = W * 0.5 - 2;
     ctx.clearRect(0, 0, W, H);
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(cx, cy, radius, 0, Math.PI * 2);
+    ctx.clip();
 
     const isOpenWorld = blueprint.mapId === 0;
     const b = blueprint.bounds;
     const spanX = Math.max(10, b.maxX - b.minX);
     const spanZ = Math.max(10, b.maxZ - b.minZ);
-    // Genshin-style Player-Centered Radar (±240m window) in massive 1,600m Open Zones!
+    // Genshin-style Circular Player-Centered Radar (±240m window) in Open Zones!
     const radarHalfSpan = 240;
     const scale = isOpenWorld
-      ? (W * 0.5 - 6) / radarHalfSpan
-      : Math.min((W - 12) / spanX, (H - 12) / spanZ);
+      ? (radius - 6) / radarHalfSpan
+      : Math.min((W - 22) / spanX, (H - 22) / spanZ);
     const offX = (W - spanX * scale) * 0.5;
     const offY = (H - spanZ * scale) * 0.5;
 
-    const toX = (wx: number) => (isOpenWorld ? W * 0.5 + (wx - playerPos.x) * scale : offX + (wx - b.minX) * scale);
-    const toY = (wz: number) => (isOpenWorld ? H * 0.5 + (wz - playerPos.z) * scale : offY + (wz - b.minZ) * scale);
+    const toX = (wx: number) => (isOpenWorld ? cx + (wx - playerPos.x) * scale : offX + (wx - b.minX) * scale);
+    const toY = (wz: number) => (isOpenWorld ? cy + (wz - playerPos.z) * scale : offY + (wz - b.minZ) * scale);
 
     if (isOpenWorld) {
-      // Soft dark radar background & playable 720m zone boundary circle
-      ctx.fillStyle = 'rgba(11, 20, 34, 0.85)';
+      // Soft dark translucent radar background & playable 720m zone boundary circle
+      ctx.fillStyle = 'rgba(8, 15, 28, 0.72)';
       ctx.fillRect(0, 0, W, H);
 
       const baseColor = rooms[0]?.color ?? '#1e3a4c';
       ctx.fillStyle = baseColor;
-      ctx.globalAlpha = 0.52;
+      ctx.globalAlpha = 0.45;
       ctx.beginPath();
       ctx.arc(toX(0), toY(0), 720 * scale, 0, Math.PI * 2);
       ctx.fill();
       ctx.globalAlpha = 1;
-      ctx.strokeStyle = 'rgba(148,163,184,0.5)';
-      ctx.lineWidth = 1.4;
+      ctx.strokeStyle = 'rgba(148,163,184,0.38)';
+      ctx.lineWidth = 1.2;
       ctx.stroke();
 
       // Compass stone highways from center to each Zone Portal
-      ctx.strokeStyle = 'rgba(226, 232, 240, 0.32)';
-      ctx.lineWidth = 2.4;
+      ctx.strokeStyle = 'rgba(226, 232, 240, 0.28)';
+      ctx.lineWidth = 2.0;
       for (const zp of zonePortals) {
         ctx.beginPath();
         ctx.moveTo(toX(0), toY(0));
@@ -626,18 +1005,26 @@ export class HudManager {
         ctx.stroke();
       }
 
-      // Edge-clamped Zone Portal compass indicators (always visible even 640m away!)
+      // Rim-clamped Zone Portal compass indicators around circular radar!
       const dirVn: Record<string, string> = { N: 'B', S: 'N', E: 'Đ', W: 'T' };
       ctx.font = 'bold 8px sans-serif';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       for (const zp of zonePortals) {
-        const px = Math.max(9, Math.min(W - 9, toX(zp.position.x)));
-        const py = Math.max(9, Math.min(H - 9, toY(zp.position.z)));
+        let dx = toX(zp.position.x) - cx;
+        let dy = toY(zp.position.z) - cy;
+        const d = Math.hypot(dx, dy);
+        const maxR = radius - 10;
+        if (d > maxR && d > 0.001) {
+          dx = (dx / d) * maxR;
+          dy = (dy / d) * maxR;
+        }
+        const px = cx + dx;
+        const py = cy + dy;
         const hex = `#${zp.colorHex.toString(16).padStart(6, '0')}`;
         ctx.fillStyle = hex;
         ctx.beginPath();
-        ctx.arc(px, py, 6.2, 0, Math.PI * 2);
+        ctx.arc(px, py, 5.8, 0, Math.PI * 2);
         ctx.fill();
         ctx.strokeStyle = '#ffffff';
         ctx.lineWidth = 1.1;
@@ -646,6 +1033,8 @@ export class HudManager {
         ctx.fillText(dirVn[zp.direction] ?? zp.direction, px, py + 0.5);
       }
     } else {
+      ctx.fillStyle = 'rgba(8, 15, 28, 0.72)';
+      ctx.fillRect(0, 0, W, H);
       for (const r of rooms) {
         ctx.fillStyle = r.color;
         ctx.strokeStyle = 'rgba(148,163,184,0.45)';
@@ -753,6 +1142,7 @@ export class HudManager {
     ctx.closePath();
     ctx.fill();
     ctx.restore();
+    ctx.restore();
   }
 
   spawnFloatingNumber(worldPos: THREE.Vector3, text: string, color = '#ffffff', size = 18): void {
@@ -829,7 +1219,7 @@ export class HudManager {
         bar = document.createElement('div');
         bar.className = 'enemy-hp-float';
         const nameCol = e.archetype.isMiniBoss ? '#e879f9' : e.eliteAffix ? '#fdba74' : '#f8fafc';
-        bar.innerHTML = `<div class="enemy-hp-name" style="color:${nameCol}">${e.displayName}</div><div class="enemy-hp-bar"><div class="enemy-hp-fill"></div></div>`;
+        bar.innerHTML = `<div class="enemy-hp-name" style="color:${nameCol}">${e.displayName}<span class="enemy-aura-badge"></span></div><div class="enemy-hp-bar"><div class="enemy-hp-fill"></div></div>`;
         this.worldLayer.appendChild(bar);
         this.enemyBarMap.set(e.id, bar);
       }
@@ -846,6 +1236,13 @@ export class HudManager {
         bar.style.top = `${(-proj.y * 0.5 + 0.5) * h}px`;
         const fill = bar.querySelector('.enemy-hp-fill') as HTMLElement;
         fill.style.width = `${Math.max(0, (e.hp / e.maxHp) * 100)}%`;
+        const badgeEl = bar.querySelector('.enemy-aura-badge') as HTMLElement | null;
+        if (badgeEl) {
+          const auraIcon = e.auraElement ? ELEMENT_BADGES[e.auraElement].icon : '';
+          const shredIcon = e.defShredTimer > 0 ? '💔' : '';
+          const burnIcon = e.burningTimer > 0 ? '🔥' : '';
+          badgeEl.textContent = `${auraIcon}${shredIcon}${burnIcon}`;
+        }
       }
     }
 
@@ -858,13 +1255,39 @@ export class HudManager {
   }
 
   showToast(message: string): void {
+    const dedupKey = message.replace(/[\d.,]+/g, '#').trim().slice(0, 40);
+    const existingIdx = this.activeToasts.findIndex((t) => t.key === dedupKey);
+    const removeToast = (entry: { key: string; el: HTMLDivElement; timer: number }) => {
+      window.clearTimeout(entry.timer);
+      entry.el.classList.add('toast-fade-out');
+      window.setTimeout(() => entry.el.remove(), 180);
+      const idx = this.activeToasts.indexOf(entry);
+      if (idx >= 0) this.activeToasts.splice(idx, 1);
+    };
+
+    if (existingIdx >= 0) {
+      const existing = this.activeToasts[existingIdx];
+      existing.el.textContent = message;
+      existing.el.classList.remove('toast-fade-out');
+      window.clearTimeout(existing.timer);
+      existing.timer = window.setTimeout(() => removeToast(existing), 1800);
+      return;
+    }
+
+    // Minimalist strict cap: at most 2 sleek toast pills visible at once!
+    while (this.activeToasts.length >= 2) {
+      const oldest = this.activeToasts.shift()!;
+      window.clearTimeout(oldest.timer);
+      oldest.el.remove();
+    }
+
     const el = document.createElement('div');
     el.className = 'toast-item';
     el.textContent = message;
     this.toastStack.appendChild(el);
-    setTimeout(() => {
-      el.remove();
-    }, 3600);
+    const entry = { key: dedupKey, el, timer: 0 };
+    entry.timer = window.setTimeout(() => removeToast(entry), 1800);
+    this.activeToasts.push(entry);
   }
 
   openMapCompassModal(
@@ -879,17 +1302,38 @@ export class HudManager {
 
     const render = () => {
       const statusText = isOpenWorld
-        ? `Hiện tại: <strong>🌍 ${blueprint.biome.name} (Đại Vùng 1,600×1,600m)</strong> · 6 Đại Vùng chuẩn Genshin · Bí Cảnh cao nhất: <strong>Tầng #${player.highestMapCleared}</strong>.`
+        ? `Hiện tại: <strong>🌍 ${blueprint.biome.name} (Đại Vùng 1,040×1,040m)</strong> · Lộ trình tiến cấp T1→T6 · Bí Cảnh cao nhất: <strong>Tầng #${player.highestMapCleared}</strong>.`
         : `Hiện tại: <strong>Tầng #${blueprint.mapId}</strong> · <em>${blueprint.biome.name}</em> · <strong>${blueprint.layoutName}</strong> (${blueprint.rooms.length} phòng, ${blueprint.enemySpawns.length} yêu ma) · Cao nhất: <strong>Tầng #${player.highestMapCleared}</strong>.`;
 
-      const wpButtons = OPEN_WORLD_REGIONS.map((r) => {
-        const wpId = `wp-${r.id}`;
-        const isCurrent = isOpenWorld && currentZoneId === r.id;
-        const unlocked = unlockedWaypoints.has(wpId);
-        return `<button class="preset-btn ow-wp-btn" data-wp="${wpId}" style="border-color:${isCurrent ? '#fbbf24' : unlocked ? '#22d3ee' : 'rgba(148,163,184,0.28)'};background:${isCurrent ? 'rgba(251,191,36,0.16)' : ''}" title="${r.subtitle}">
-          ${isCurrent ? '📍' : unlocked ? '✨' : '🌍'} ${r.name}
-        </button>`;
-      }).join('');
+      const zoneIcons: Record<OpenWorldRegionId, string> = {
+        sanctuary: '🏯',
+        bamboo_forest: '🎋',
+        peach_valley: '🌸',
+        snow_peaks: '❄️',
+        volcanic_basin: '🌋',
+        thunder_ruins: '⚡',
+      };
+      const gridOrder: OpenWorldRegionId[] = [
+        'peach_valley',
+        'snow_peaks',
+        'thunder_ruins',
+        'sanctuary',
+        'bamboo_forest',
+        'volcanic_basin',
+      ];
+      const mapCells = gridOrder
+        .map((zid) => {
+          const r = OPEN_WORLD_REGIONS.find((x) => x.id === zid)!;
+          const wpId = `wp-${r.id}`;
+          const isCurrent = isOpenWorld && currentZoneId === r.id;
+          const unlocked = unlockedWaypoints.has(wpId);
+          return `<button class="continent-node ow-wp-btn ${isCurrent ? 'current' : ''} ${unlocked ? 'unlocked' : ''}" data-wp="${wpId}" style="--zone-col:${r.minimapColor}" title="${r.subtitle}">
+            <div class="cn-top"><span>${zoneIcons[r.id]} T${r.tierLevel}</span><span>${r.recommendedLevel}</span></div>
+            <div class="cn-name">${isCurrent ? '📍 ' : ''}${r.name}</div>
+            <div class="cn-realm">${r.recommendedRealm}</div>
+          </button>`;
+        })
+        .join('');
 
       const localWpHtml =
         isOpenWorld && localWaypoints.length > 1
@@ -905,8 +1349,8 @@ export class HudManager {
           : '';
 
       this.modalEl.innerHTML = `
-        <div class="modal-card">
-          <h2>🌍 Bản Đồ Đại Lục Thanh Vân & 9,999 Bí Cảnh</h2>
+        <div class="modal-card" style="max-width:740px">
+          <h2>🌍 Sơ Đồ Đại Lục Thanh Vân (6 Khu Vực T1→T6) & 9,999 Bí Cảnh</h2>
           <p>${statusText}</p>
           <div style="font-size:12px;color:#94a3b8;margin-bottom:6px;font-weight:700">1. Chọn Độ Khó:</div>
           <div class="diff-pill-row" id="compass-diff-row">
@@ -917,13 +1361,14 @@ export class HudManager {
               )
               .join('')}
           </div>
-          <div style="font-size:12px;color:#38bdf8;margin-bottom:6px;font-weight:700">2. 🌍 6 Đại Vùng Thế Giới Mở (1,600×1,600m mỗi vùng):</div>
+          <div style="font-size:12px;color:#38bdf8;margin-bottom:6px;font-weight:700">2. 🌍 Sơ Đồ Địa Lý 6 Đại Vùng (Bắc ↑ · Nam ↓ · Tây ← · Đông →):</div>
           ${
             !isOpenWorld
               ? `<button id="compass-return-ow" class="btn-primary" style="width:100%;margin-bottom:8px;padding:9px 14px">🌍 Quay Về Thế Giới Mở (Thanh Vân Sơn Môn)</button>`
               : ''
           }
-          <div class="preset-grid" style="margin-bottom:10px">${wpButtons}</div>
+          <div class="continent-map-grid">${mapCells}</div>
+          <div class="continent-legend">Lộ trình đề nghị: 🏯 Sơn Môn (T1) → 🎋 Trúc Lâm (T2) / 🌸 Đào Hoa (T3) → ❄️ Tuyết Lĩnh (T4) / 🌋 Hỏa Cốc (T5) → ⚡ Lôi Đỉnh (T6)</div>
           ${localWpHtml}
           <div style="font-size:12px;color:#94a3b8;margin-bottom:6px;font-weight:700">3. 🏛️ La Bàn 9,999 Tầng Bí Cảnh (1 → 9,999):</div>
           <div class="map-input-row">
@@ -997,17 +1442,27 @@ export class HudManager {
     this.modalEl.classList.remove('hidden');
   }
 
-  openElderModal(player: PlayerState, quest: QuestState): void {
+  openElderModal(
+    player: PlayerState,
+    quest: QuestState,
+    elderInfo?: { name: string; title: string; gender: 'female' | 'male'; greeting: string }
+  ): void {
     const bt = canAttemptBreakthrough(player);
     const atk = computePlayerAttack(player);
     const def = computePlayerDefense(player);
     const realm = REALMS[player.realmIndex];
     const obj = getQuestObjective(quest);
+    const heading = elderInfo
+      ? `${elderInfo.gender === 'female' ? '♀' : '♂'} ${elderInfo.name}`
+      : `Trưởng Lão Thanh Vân Tông`;
+    const quote = elderInfo
+      ? elderInfo.greeting
+      : `Mục tiêu hiện tại: ${obj.description}`;
 
     this.modalEl.innerHTML = `
       <div class="modal-card">
-        <h2>Trưởng Lão Thanh Vân Tông — Tầng #${player.currentMapId}</h2>
-        <p>"Đệ tử <strong>${HERO_CLASSES[player.classId].heroName}</strong>, cảnh giới <strong>${realm.name}</strong> (Công ${atk} · Thủ ${def} · Đao Ý ${Math.floor(player.bladeSpirit)}/100). Mục tiêu: <em>${obj.description}</em>"</p>
+        <h2>${heading}</h2>
+        <p>"${quote}"<br/><span style="color:#94a3b8;font-size:12.5px">Đệ tử <strong>${HERO_CLASSES[player.classId].heroName}</strong> · Cảnh giới <strong>${realm.name}</strong> (Công ${atk} · Thủ ${def} · Đao Ý ${Math.floor(player.bladeSpirit)}/100)</span></p>
         <div class="modal-grid">
           <button id="m-breakthrough" class="modal-action">
             <strong>⚡ Đột Phá Cảnh Giới</strong>
@@ -1017,21 +1472,21 @@ export class HudManager {
             <strong>🧪 Mua Trúc Cơ Đan (25 Linh Thạch)</strong>
             <span>Hiện có: ${player.pills} Đan Dược · ${player.spiritStones} Linh Thạch</span>
           </button>
-          <button id="m-cls-kiem" class="modal-action">
-            <strong>⚔️ Đổi sang Bạch Tuyết Nhi (Tóc Đen Dài · Váy Học Sinh)</strong>
-            <span>Nữ sinh mái bằng VRM · Hoành Đao Đoạn Không 360°</span>
-          </button>
-          <button id="m-cls-phap" class="modal-action">
-            <strong>🔥 Đổi sang Lâm Thanh Nguyệt (Tóc Đen Bob · Váy Học Sinh)</strong>
-            <span>Nữ sinh tóc bob VRM · Đao Viêm & Cửu Tiêu Thần Lôi</span>
-          </button>
-          <button id="m-cls-anh" class="modal-action">
-            <strong>💨 Đổi sang Tô Mộc Tuyết (Hoa Khôi · Váy Học Sinh)</strong>
-            <span>Savi School VRM · Lướt Chém & Hồi Xuân</span>
+          <button id="m-squad-open" class="modal-action">
+            <strong>👥 Đội Hình 22 Nhân Vật (19 Nữ · 3 Nam)</strong>
+            <span>Bikini, Hở Eo, Quần Ngắn, Kimono, Hán Phục &amp; Nạp .VRM [U]</span>
           </button>
           <button id="m-compass" class="modal-action">
-            <strong>🗺️ Mở La Bàn 9,999 Map (Phím N)</strong>
-            <span>Dịch chuyển tới bất kỳ tầng nào & đổi Độ Khó</span>
+            <strong>🗺️ Sơ Đồ 6 Đại Vùng & 9,999 Bí Cảnh [N]</strong>
+            <span>Xem bản đồ tiến cấp T1→T6, dịch chuyển nhanh & đổi Độ Khó</span>
+          </button>
+          <button id="m-save-open" class="modal-action">
+            <strong>💾 Lưu / Tải Tiến Trình (3 Ô Lưu) [P]</strong>
+            <span>Lưu tọa độ 3D, đội hình, cảnh giới & xuất file JSON</span>
+          </button>
+          <button id="m-cls-hanfu" class="modal-action">
+            <strong>🏮 Đổi nhanh sang Mộ Dung Cẩm (♀ Hán Phục)</strong>
+            <span>Nữ Hán Phục Đỏ Vàng · Thiên Tinh Nham Sư hộ thuẫn bất hoại</span>
           </button>
         </div>
         <div style="display:flex;gap:10px">
@@ -1044,9 +1499,9 @@ export class HudManager {
 
     this.modalEl.querySelector('#m-breakthrough')!.addEventListener('click', () => this.cb.onElderBreakthrough());
     this.modalEl.querySelector('#m-buy-pill')!.addEventListener('click', () => this.cb.onElderBuyPill());
-    this.modalEl.querySelector('#m-cls-kiem')!.addEventListener('click', () => this.cb.onElderSwitchClass('KiemTu'));
-    this.modalEl.querySelector('#m-cls-phap')!.addEventListener('click', () => this.cb.onElderSwitchClass('PhapTu'));
-    this.modalEl.querySelector('#m-cls-anh')!.addEventListener('click', () => this.cb.onElderSwitchClass('AnhTu'));
+    this.modalEl.querySelector('#m-squad-open')!.addEventListener('click', () => this.cb.onOpenSquadModal());
+    this.modalEl.querySelector('#m-save-open')!.addEventListener('click', () => this.cb.onOpenSaveModal());
+    this.modalEl.querySelector('#m-cls-hanfu')!.addEventListener('click', () => this.cb.onElderSwitchClass('NhamSu'));
     this.modalEl.querySelector('#m-compass')!.addEventListener('click', () => this.cb.onOpenMapCompass());
     this.modalEl.querySelector('#m-title')!.addEventListener('click', () => this.cb.onReturnTitle());
     this.modalEl.querySelector('#m-close')!.addEventListener('click', () => this.cb.onCloseModal());
@@ -1079,7 +1534,643 @@ export class HudManager {
     this.modalEl.querySelector('#m-end-compass')!.addEventListener('click', () => this.cb.onOpenMapCompass());
   }
 
+  openSquadModal(
+    activeSquad: readonly HeroClassId[],
+    roster: Record<HeroClassId, PartyMemberState>,
+    activeClassId: HeroClassId
+  ): void {
+    let selectedSlot = 0;
+    let genderFilter: 'all' | 'female' | 'male' = 'all';
+
+    const render = () => {
+      const slotPills = [0, 1, 2, 3]
+        .map((idx) => {
+          const cid = activeSquad[idx];
+          const hero = cid ? HERO_CLASSES[cid] : null;
+          const badge = hero ? ELEMENT_BADGES[hero.element] : null;
+          return `<button class="squad-slot-pill ${idx === selectedSlot ? 'selected' : ''}" data-slot-idx="${idx}">
+            [F${idx + 1}] ${badge ? badge.icon : ''} ${hero ? hero.heroName : 'Trống'}
+          </button>`;
+        })
+        .join('');
+
+      const filteredIds = ALL_HERO_IDS.filter((cid) =>
+        genderFilter === 'all' ? true : HERO_CLASSES[cid].gender === genderFilter
+      );
+      const femaleCount = ALL_HERO_IDS.filter((cid) => HERO_CLASSES[cid].gender === 'female').length;
+      const maleCount = ALL_HERO_IDS.length - femaleCount;
+
+      const heroCards = filteredIds
+        .map((cid) => {
+          const hero = HERO_CLASSES[cid];
+          const badge = ELEMENT_BADGES[hero.element];
+          const slotIdx = activeSquad.indexOf(cid);
+          const m = roster[cid];
+          const gPill =
+            hero.gender === 'female'
+              ? `<span class="gender-pill female">♀ Nữ</span>`
+              : `<span class="gender-pill male">♂ Nam</span>`;
+          return `<div class="squad-hero-card ${slotIdx >= 0 ? 'in-squad' : ''}" data-hero-id="${cid}" role="button" tabindex="0">
+          <div style="display:flex;justify-content:space-between;align-items:center;font-weight:800;font-size:12.5px;gap:4px">
+            <span>${badge.icon} ${hero.heroName} ${gPill} ${cid === activeClassId ? '★' : ''}</span>
+            <span style="display:flex;align-items:center;gap:5px">
+              <button class="vrm-mini-btn squad-vrm-upload" data-hero-id="${cid}" title="Nạp file .VRM riêng (Bikini / VRoid Hub / Booth) cho ${hero.heroName}">📂 .VRM</button>
+              <span style="font-size:10.5px;color:${slotIdx >= 0 ? '#fde047' : badge.colorCss}">${slotIdx >= 0 ? `F${slotIdx + 1}` : badge.label}</span>
+            </span>
+          </div>
+          <div style="font-size:10.5px;color:#94a3b8">${hero.styleTag} · ${hero.title}</div>
+          <div style="font-size:10.5px;color:#cbd5e1">${hero.skills.map((s) => `${s.icon}${s.name}`).join(' · ')}</div>
+          <div style="font-size:11px;font-weight:700;color:${hero.ultimate.colorCss}">[4] ${hero.ultimate.icon} ${hero.ultimate.name}</div>
+          <div style="font-size:10.5px;color:#86efac">HP: ${m ? `${Math.ceil(m.hp)}/${m.maxHp}` : hero.baseHp}</div>
+        </div>`;
+        })
+        .join('');
+
+      const activeSlotHeroId = activeSquad[selectedSlot] ?? activeClassId;
+      const activeSlotHero = HERO_CLASSES[activeSlotHeroId];
+
+      this.modalEl.innerHTML = `
+        <div class="modal-card" style="max-width:800px">
+          <h2>👥 Đội Hình ${ALL_HERO_IDS.length} Nhân Vật (${femaleCount} Nữ Hiệp · ${maleCount} Nam Hiệp)</h2>
+          <p style="margin-bottom:8px">Chọn ô <strong>[F1]–[F4]</strong> bên dưới rồi bấm chọn nhân vật (đủ phong cách Mùa Hè, Nhật Bản Kimono, Trung Quốc Hán Phục &amp; Hoa Tiên). Hỗ trợ <strong>📂 Nạp file .VRM</strong> (VRoid Hub / Booth — cả VRM 0.x &amp; VRM 1.0) cho từng nhân vật!</p>
+          <div class="squad-slot-bar">${slotPills}</div>
+          <div class="diff-pill-row" style="margin-bottom:8px">
+            <button class="diff-pill squad-filter ${genderFilter === 'all' ? 'active' : ''}" data-filter="all">Tất Cả (${ALL_HERO_IDS.length})</button>
+            <button class="diff-pill squad-filter ${genderFilter === 'female' ? 'active' : ''}" data-filter="female">♀ Nữ Hiệp (${femaleCount})</button>
+            <button class="diff-pill squad-filter ${genderFilter === 'male' ? 'active' : ''}" data-filter="male">♂ Nam Hiệp (${maleCount})</button>
+          </div>
+          <div class="squad-grid" style="max-height:340px;overflow-y:auto">${heroCards}</div>
+          <input id="squad-vrm-file" type="file" accept=".vrm,.glb" style="display:none" />
+          <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px">
+            <button id="m-squad-vrm-pick" class="btn-secondary" style="border-color:#f472b6;color:#fbcfe8">📂 Nạp .VRM Cho ${activeSlotHero.heroName}</button>
+            <button id="m-squad-vrm-reset" class="btn-secondary" title="Khôi phục model 3D mặc định cho ${activeSlotHero.heroName}">↺ Model Gốc</button>
+            <button id="m-squad-close" class="btn-primary" style="flex:1">Xác Nhận &amp; Chiến Đấu (Esc)</button>
+          </div>
+        </div>
+      `;
+
+      const vrmInput = this.modalEl.querySelector('#squad-vrm-file') as HTMLInputElement;
+      let vrmTargetHero: HeroClassId = activeSlotHeroId;
+
+      this.modalEl.querySelectorAll('.squad-slot-pill').forEach((el) => {
+        el.addEventListener('click', () => {
+          selectedSlot = Number(el.getAttribute('data-slot-idx') || 0);
+          render();
+        });
+      });
+
+      this.modalEl.querySelectorAll('.squad-filter').forEach((el) => {
+        el.addEventListener('click', () => {
+          genderFilter = (el.getAttribute('data-filter') as 'all' | 'female' | 'male') || 'all';
+          render();
+        });
+      });
+
+      this.modalEl.querySelectorAll('.squad-vrm-upload').forEach((btn) => {
+        btn.addEventListener('click', (ev) => {
+          ev.stopPropagation();
+          vrmTargetHero = btn.getAttribute('data-hero-id') as HeroClassId;
+          vrmInput.value = '';
+          vrmInput.click();
+        });
+      });
+
+      this.modalEl.querySelectorAll('.squad-hero-card').forEach((el) => {
+        el.addEventListener('click', () => {
+          const heroId = el.getAttribute('data-hero-id') as HeroClassId;
+          this.cb.onSetSquadSlot(selectedSlot, heroId);
+        });
+      });
+
+      this.modalEl.querySelector('#m-squad-vrm-pick')!.addEventListener('click', () => {
+        vrmTargetHero = activeSlotHeroId;
+        vrmInput.value = '';
+        vrmInput.click();
+      });
+
+      this.modalEl.querySelector('#m-squad-vrm-reset')!.addEventListener('click', () => {
+        this.cb.onRestoreDefaultVrm(activeSlotHeroId);
+      });
+
+      vrmInput.addEventListener('change', () => {
+        const f = vrmInput.files?.[0];
+        if (!f) return;
+        f.arrayBuffer().then((buf) => {
+          this.cb.onLoadCustomVrm(vrmTargetHero, buf, f.name);
+        });
+      });
+
+      this.modalEl.querySelector('#m-squad-close')!.addEventListener('click', () => this.cb.onCloseModal());
+    };
+
+    render();
+    this.modalEl.classList.remove('hidden');
+  }
+
+  openSaveManagerModal(slots: readonly SaveSlotSummary[], activeSlot: SaveSlotId, canSaveNow: boolean): void {
+    const fmtTime = (sec = 0) => {
+      const m = Math.floor(sec / 60);
+      const s = sec % 60;
+      return `${m}p ${String(s).padStart(2, '0')}s`;
+    };
+    const fmtDate = (iso?: string) => {
+      if (!iso) return '';
+      try {
+        return new Date(iso).toLocaleString('vi-VN');
+      } catch {
+        return iso;
+      }
+    };
+
+    const rows = slots
+      .map((s) => {
+        const info = s.empty
+          ? `<div style="color:#94a3b8;font-size:12.5px">Ô lưu trống — Chưa có dữ liệu</div>`
+          : `<div style="font-weight:800;font-size:14px;color:#f8fafc">${s.heroName} · ${s.realmName} (Cấp ${s.level})</div>
+             <div style="font-size:12px;color:#38bdf8">📍 ${s.zoneLabel} · 👥 Đội ${s.squadCount ?? 4} Nữ Tu · ⏱️ ${fmtTime(s.playTimeSeconds)}</div>
+             <div style="font-size:11px;color:#94a3b8">Lưu lúc: ${fmtDate(s.savedAt)}</div>`;
+        return `
+          <div class="save-slot-card ${s.slot === activeSlot ? 'active-slot' : ''}">
+            <div>
+              <div style="font-size:11px;font-weight:800;color:#fbbf24;margin-bottom:2px">Ô LƯU #${s.slot} ${s.slot === activeSlot ? '· ĐANG DÙNG (AUTO-SAVE)' : ''}</div>
+              ${info}
+            </div>
+            <div class="save-slot-actions">
+              ${canSaveNow ? `<button class="preset-btn save-do-save" data-slot="${s.slot}" style="border-color:#34d399;color:#6ee7b7">💾 Lưu Ngay</button>` : ''}
+              ${!s.empty ? `<button class="preset-btn save-do-load" data-slot="${s.slot}" style="border-color:#38bdf8;color:#7dd3fc">📂 Tải</button>` : ''}
+              ${!s.empty ? `<button class="preset-btn save-do-export" data-slot="${s.slot}">⬇️ JSON</button>` : ''}
+              <button class="preset-btn save-do-import" data-slot="${s.slot}">⬆️ Nhập</button>
+              ${!s.empty ? `<button class="preset-btn save-do-del" data-slot="${s.slot}" style="border-color:#f43f5e;color:#fda4af">🗑️</button>` : ''}
+            </div>
+          </div>
+        `;
+      })
+      .join('');
+
+    this.modalEl.innerHTML = `
+      <div class="modal-card" style="max-width:700px">
+        <h2>💾 Quản Lý Lưu Tiến Trình (3 Ô Lưu + Tự Động Lưu Mỗi 30 Giây)</h2>
+        <p style="margin-bottom:8px">Lưu trọn vẹn vị trí 3D, đại vùng, đội hình 4 nhân vật, trạng thái cả 17 nhân vật, cảnh giới, Điểm Truyền Tống &amp; rương báu. Hỗ trợ xuất/nhập file <code>.json</code> để sao lưu ra máy.</p>
+        <div class="save-slot-list">${rows}</div>
+        <input id="save-import-file" type="file" accept=".json,application/json" style="display:none" />
+        <div style="display:flex;gap:10px;margin-top:10px">
+          <button id="m-save-close" class="btn-primary" style="flex:1">Đóng (Esc)</button>
+        </div>
+      </div>
+    `;
+    this.modalEl.classList.remove('hidden');
+
+    const fileInput = this.modalEl.querySelector('#save-import-file') as HTMLInputElement;
+    let importTargetSlot: SaveSlotId = 1;
+
+    this.modalEl.querySelectorAll('.save-do-save').forEach((el) => {
+      el.addEventListener('click', () => {
+        this.cb.onSaveToSlot(Number(el.getAttribute('data-slot')) as SaveSlotId);
+      });
+    });
+    this.modalEl.querySelectorAll('.save-do-load').forEach((el) => {
+      el.addEventListener('click', () => {
+        this.cb.onLoadFromSlot(Number(el.getAttribute('data-slot')) as SaveSlotId);
+      });
+    });
+    this.modalEl.querySelectorAll('.save-do-export').forEach((el) => {
+      el.addEventListener('click', () => {
+        this.cb.onExportSaveSlot(Number(el.getAttribute('data-slot')) as SaveSlotId);
+      });
+    });
+    this.modalEl.querySelectorAll('.save-do-del').forEach((el) => {
+      el.addEventListener('click', () => {
+        this.cb.onDeleteSaveSlot(Number(el.getAttribute('data-slot')) as SaveSlotId);
+      });
+    });
+    this.modalEl.querySelectorAll('.save-do-import').forEach((el) => {
+      el.addEventListener('click', () => {
+        importTargetSlot = Number(el.getAttribute('data-slot')) as SaveSlotId;
+        fileInput.value = '';
+        fileInput.click();
+      });
+    });
+    fileInput.addEventListener('change', () => {
+      const f = fileInput.files?.[0];
+      if (!f) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        if (typeof reader.result === 'string') {
+          this.cb.onImportSaveSlot(importTargetSlot, reader.result);
+        }
+      };
+      reader.readAsText(f);
+    });
+    this.modalEl.querySelector('#m-save-close')!.addEventListener('click', () => this.cb.onCloseModal());
+  }
+
+  openSkillForgeModal(
+    player: PlayerState,
+    skillForge: SkillForgeState,
+    activeSquad: readonly HeroClassId[],
+    initialTab: 'upgrade' | 'scrolls' | 'fusion' = 'upgrade'
+  ): void {
+    let tab: 'upgrade' | 'scrolls' | 'fusion' = initialTab;
+    const ingredients: Array<{ key: string; label: string; ref: FusionIngredientRef }> = [];
+    for (const hid of activeSquad) {
+      const h = HERO_CLASSES[hid];
+      for (const s of h.skills) {
+        const badge = ELEMENT_BADGES[s.element];
+        ingredients.push({
+          key: `hero:${hid}:${s.slot}`,
+          label: `${badge.icon} ${h.heroName} · ${s.name} (${badge.label})`,
+          ref: { kind: 'hero_skill', heroId: hid, slot: s.slot },
+        });
+      }
+    }
+    for (const sid of skillForge.unlockedScrolls) {
+      const sc = IMMORTAL_SCROLLS.find((x) => x.id === sid);
+      if (sc) {
+        const badge = ELEMENT_BADGES[sc.element];
+        ingredients.push({
+          key: `scroll:${sid}`,
+          label: `📜 ${sc.icon} ${sc.name} (${badge.label})`,
+          ref: { kind: 'scroll', scrollId: sid },
+        });
+      }
+    }
+    let selectedAKey = ingredients[0]?.key ?? 'scroll:van_kiem_quy_tong';
+    let selectedBKey = ingredients[Math.min(3, Math.max(0, ingredients.length - 1))]?.key ?? selectedAKey;
+
+    const render = () => {
+      const hero = HERO_CLASSES[player.classId];
+      const activeExtra = getActiveExtraSkillInfo(skillForge);
+
+      let bodyHtml = '';
+      if (tab === 'upgrade') {
+        const rows: Array<{ slotKey: SkillSlotKey; label: string; icon: string; desc: string; dmg: number; cd: number; rad: number }> = [
+          ...hero.skills.map((s) => ({
+            slotKey: (s.slot === 1 ? 's1' : s.slot === 2 ? 's2' : 's3') as SkillSlotKey,
+            label: `[${s.slot}] ${s.name}`,
+            icon: s.icon,
+            desc: s.description,
+            dmg: s.damageMultiplier,
+            cd: s.cooldown,
+            rad: Math.max(4.5, s.radius || 5.0),
+          })),
+          {
+            slotKey: 'ult',
+            label: `[4] ${hero.ultimate.name}`,
+            icon: hero.ultimate.icon,
+            desc: hero.ultimate.description,
+            dmg: hero.ultimate.damageMultiplier,
+            cd: hero.ultimate.cooldown,
+            rad: hero.ultimate.radius,
+          },
+        ];
+
+        bodyHtml = `
+          <div style="font-size:12px;color:#cbd5e1;margin-bottom:8px">
+            Đang tu luyện kỹ năng cho <strong style="color:#fde68a">${hero.heroName}</strong> · Mốc <strong>Lv.3</strong> &amp; <strong>Lv.5</strong> mở thêm Đợt Nổ Phụ!
+          </div>
+          <div class="forge-list">
+            ${rows
+              .map((r) => {
+                const lv = getHeroSkillLevel(skillForge, player.classId, r.slotKey);
+                const cur = getScaledSkillStats(r.dmg, r.cd, r.rad, lv);
+                const check = canUpgradeHeroSkill(skillForge, player.spiritStones, player.classId, r.slotKey);
+                const next = lv < MAX_SKILL_LEVEL ? getScaledSkillStats(r.dmg, r.cd, r.rad, lv + 1) : null;
+                return `
+                  <div class="forge-card">
+                    <div class="forge-card-info">
+                      <div style="font-weight:800;font-size:13px;color:#f8fafc">${r.icon} ${r.label} <span class="forge-lv-pill">Lv.${lv}/${MAX_SKILL_LEVEL}</span></div>
+                      <div style="font-size:11px;color:#94a3b8;margin-top:2px">${r.desc}</div>
+                      <div style="font-size:11px;color:#7dd3fc;margin-top:4px">
+                        Hiện tại: ST ×${cur.damageMultiplier} · CD ${cur.cooldown}s · Tầm ${cur.radius}m
+                        ${next ? ` → <strong style="color:#4ade80">Lv.${lv + 1}: ST ×${next.damageMultiplier} · CD ${next.cooldown}s</strong>` : ' · <strong style="color:#fde047">MAX CẤP!</strong>'}
+                      </div>
+                    </div>
+                    <button class="preset-btn forge-up-btn" data-slot-key="${r.slotKey}" ${!check.ok ? 'disabled style="opacity:0.5;cursor:not-allowed"' : 'style="border-color:#fbbf24;color:#fef08a"'}>
+                      ${lv >= MAX_SKILL_LEVEL ? '👑 MAX' : `⬆️ Lv.${lv + 1}<br/><span style="font-size:10px">⭐${check.pointCost} · 💎${check.stoneCost}</span>`}
+                    </button>
+                  </div>
+                `;
+              })
+              .join('')}
+          </div>
+        `;
+      } else if (tab === 'scrolls') {
+        bodyHtml = `
+          <div style="font-size:12px;color:#cbd5e1;margin-bottom:8px">
+            Lĩnh ngộ <strong>8 Bí Kíp Tiên Thuật</strong> mở rộng để gắn thẳng lên phím <strong>[X]</strong> hoặc dùng làm nguyên liệu Ghép Chiêu!
+          </div>
+          <div class="squad-grid" style="max-height:360px">
+            ${IMMORTAL_SCROLLS.map((sc) => {
+              const unlocked = skillForge.unlockedScrolls.includes(sc.id);
+              const equipped = skillForge.equippedExtra.kind === 'scroll' && skillForge.equippedExtra.scrollId === sc.id;
+              const badge = ELEMENT_BADGES[sc.element];
+              return `
+                <div class="forge-scroll-card ${equipped ? 'equipped' : ''}">
+                  <div style="display:flex;justify-content:space-between;align-items:center;font-weight:800;font-size:12.5px">
+                    <span>${sc.icon} ${sc.name}</span>
+                    <span style="font-size:10.5px;color:${badge.colorCss}">${badge.icon} ${badge.label}</span>
+                  </div>
+                  <div style="font-size:11px;color:#cbd5e1;margin:4px 0">${sc.description}</div>
+                  <div style="font-size:10.5px;color:#94a3b8;margin-bottom:6px">ST ×${sc.damageMultiplier} · ${sc.mpCost} MP · CD ${sc.cooldown}s · R ${sc.radius}m</div>
+                  ${
+                    unlocked
+                      ? `<button class="preset-btn forge-equip-scroll" data-scroll="${sc.id}" style="width:100%;border-color:${equipped ? '#fbbf24' : '#38bdf8'};color:${equipped ? '#fde047' : '#bae6fd'}">${equipped ? '✅ Đang Gắn Phím [X]' : '⚡ Gắn Lên Phím [X]'}</button>`
+                      : `<button class="preset-btn forge-unlock-scroll" data-scroll="${sc.id}" style="width:100%;border-color:#34d399;color:#6ee7b7">🔓 Lĩnh Ngộ (💎 ${sc.unlockStoneCost} Linh Thạch)</button>`
+                  }
+                </div>
+              `;
+            }).join('')}
+          </div>
+        `;
+      } else {
+        const refA = ingredients.find((x) => x.key === selectedAKey)?.ref ?? ingredients[0].ref;
+        const refB = ingredients.find((x) => x.key === selectedBKey)?.ref ?? ingredients[0].ref;
+        const preview = fuseSkills(refA, refB, skillForge);
+
+        bodyHtml = `
+          <div style="font-size:12px;color:#cbd5e1;margin-bottom:8px">
+            Chọn <strong>Skill Gốc (A)</strong> + <strong>Skill Phụ (B)</strong> để luyện ra <strong>Tuyệt Học Hợp Kích</strong> mang 2 tầng hiệu ứng &amp; tự kích Phản Ứng Nguyên Tố trên phím <strong>[X]</strong>!
+          </div>
+          <div class="fusion-picker-row">
+            <div class="fusion-col">
+              <label>1. Kỹ Năng Gốc (A)</label>
+              <select id="forge-sel-a" class="forge-select">
+                ${ingredients.map((it) => `<option value="${it.key}" ${it.key === selectedAKey ? 'selected' : ''}>${it.label}</option>`).join('')}
+              </select>
+            </div>
+            <div class="fusion-plus">➕</div>
+            <div class="fusion-col">
+              <label>2. Kỹ Năng Phụ (B)</label>
+              <select id="forge-sel-b" class="forge-select">
+                ${ingredients.map((it) => `<option value="${it.key}" ${it.key === selectedBKey ? 'selected' : ''}>${it.label}</option>`).join('')}
+              </select>
+            </div>
+          </div>
+          <div class="fusion-preview-card" style="border-color:${preview.colorCss}">
+            <div style="display:flex;justify-content:space-between;align-items:center">
+              <strong style="font-size:15px;color:${preview.colorCss}">${preview.icon} ${preview.name}</strong>
+              <span class="forge-lv-pill">${preview.recipeTag}</span>
+            </div>
+            <div style="font-size:12px;color:#e2e8f0;margin:5px 0">${preview.description}</div>
+            <div style="font-size:11.5px;color:#7dd3fc">
+              Sát Thương: <strong>×${preview.damageMultiplier}</strong> · Hồi Chiêu: <strong>${preview.cooldown}s</strong> · Tiêu Hao: <strong>${preview.mpCost} MP</strong> · Phạm Vi: <strong>${preview.radius}m</strong>
+            </div>
+            <button id="forge-do-fuse" class="btn-primary" style="width:100%;margin-top:9px;padding:9px 14px">🔥 Luyện Hợp Kích &amp; Gắn Ngay Phím [X]</button>
+          </div>
+          <div style="font-size:11.5px;font-weight:700;color:#94a3b8;margin:10px 0 6px">Kho Tuyệt Học Đã Ghép (${skillForge.fusedSkills.length}/3):</div>
+          <div class="forge-list">
+            ${
+              skillForge.fusedSkills.length === 0
+                ? '<div style="font-size:11.5px;color:#64748b">Chưa có chiêu ghép nào — hãy chọn A + B rồi bấm Luyện Hợp Kích ở trên!</div>'
+                : skillForge.fusedSkills
+                    .map((f) => {
+                      const eq = skillForge.equippedExtra.kind === 'fused' && skillForge.equippedExtra.fusedId === f.id;
+                      return `
+                        <div class="forge-card ${eq ? 'equipped' : ''}">
+                          <div class="forge-card-info">
+                            <div style="font-weight:800;font-size:12.5px;color:${f.colorCss}">${f.icon} ${f.name} <span class="forge-lv-pill">${f.recipeTag}</span></div>
+                            <div style="font-size:11px;color:#cbd5e1">ST ×${f.damageMultiplier} · ${f.mpCost} MP · CD ${f.cooldown}s · R ${f.radius}m</div>
+                          </div>
+                          <div style="display:flex;gap:5px">
+                            <button class="preset-btn forge-equip-fused" data-fid="${f.id}" style="border-color:${eq ? '#fbbf24' : '#38bdf8'}">${eq ? '✅ [X]' : 'Gắn [X]'}</button>
+                            <button class="preset-btn forge-del-fused" data-fid="${f.id}" style="border-color:#f43f5e;color:#fda4af">🗑️</button>
+                          </div>
+                        </div>
+                      `;
+                    })
+                    .join('')
+            }
+          </div>
+        `;
+      }
+
+      this.modalEl.innerHTML = `
+        <div class="modal-card" style="max-width:800px">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:8px">
+            <h2 style="margin:0">✨ Tàng Kinh Các &amp; Lò Ghép Chiêu [K]</h2>
+            <div style="display:flex;gap:8px;font-size:12px;font-weight:800">
+              <span class="realm-pill">⭐ ${skillForge.skillPoints} Điểm Tu Luyện</span>
+              <span class="realm-pill" style="color:#7dd3fc;border-color:rgba(56,189,248,0.45)">💎 ${player.spiritStones} Linh Thạch</span>
+            </div>
+          </div>
+          <div style="font-size:11.5px;color:#94a3b8;margin-bottom:10px">
+            Phím <strong style="color:#fde047">[X]</strong> đang trang bị: <strong style="color:${activeExtra.colorCss}">${activeExtra.icon} ${activeExtra.name}</strong>
+          </div>
+          <div class="diff-pill-row" style="margin-bottom:10px">
+            <button class="diff-pill forge-tab ${tab === 'upgrade' ? 'active' : ''}" data-tab="upgrade">⬆️ Nâng Cấp (Lv.1→5)</button>
+            <button class="diff-pill forge-tab ${tab === 'scrolls' ? 'active' : ''}" data-tab="scrolls">📜 8 Bí Kíp Tiên Thuật</button>
+            <button class="diff-pill forge-tab ${tab === 'fusion' ? 'active' : ''}" data-tab="fusion">🔥 Lò Ghép Chiêu</button>
+          </div>
+          ${bodyHtml}
+          <div style="display:flex;gap:10px;margin-top:12px">
+            <button id="m-forge-close" class="btn-primary" style="flex:1">Hoàn Tất &amp; Chiến Đấu (Esc)</button>
+          </div>
+        </div>
+      `;
+
+      this.modalEl.querySelectorAll('.forge-tab').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          tab = (btn.getAttribute('data-tab') as 'upgrade' | 'scrolls' | 'fusion') || 'upgrade';
+          render();
+        });
+      });
+      this.modalEl.querySelectorAll('.forge-up-btn').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const sk = btn.getAttribute('data-slot-key') as SkillSlotKey;
+          this.cb.onUpgradeHeroSkill(player.classId, sk);
+        });
+      });
+      this.modalEl.querySelectorAll('.forge-unlock-scroll').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          this.cb.onUnlockScroll(btn.getAttribute('data-scroll') as ImmortalScrollId);
+        });
+      });
+      this.modalEl.querySelectorAll('.forge-equip-scroll').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          this.cb.onEquipScroll(btn.getAttribute('data-scroll') as ImmortalScrollId);
+        });
+      });
+      const selA = this.modalEl.querySelector('#forge-sel-a') as HTMLSelectElement | null;
+      const selB = this.modalEl.querySelector('#forge-sel-b') as HTMLSelectElement | null;
+      if (selA) {
+        selA.addEventListener('change', () => {
+          selectedAKey = selA.value;
+          render();
+        });
+      }
+      if (selB) {
+        selB.addEventListener('change', () => {
+          selectedBKey = selB.value;
+          render();
+        });
+      }
+      const fuseBtn = this.modalEl.querySelector('#forge-do-fuse');
+      if (fuseBtn) {
+        fuseBtn.addEventListener('click', () => {
+          const rA = ingredients.find((x) => x.key === selectedAKey)?.ref ?? ingredients[0].ref;
+          const rB = ingredients.find((x) => x.key === selectedBKey)?.ref ?? ingredients[0].ref;
+          this.cb.onFuseSkills(rA, rB);
+        });
+      }
+      this.modalEl.querySelectorAll('.forge-equip-fused').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          this.cb.onEquipFusedSkill(btn.getAttribute('data-fid') || '');
+        });
+      });
+      this.modalEl.querySelectorAll('.forge-del-fused').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          this.cb.onDeleteFusedSkill(btn.getAttribute('data-fid') || '');
+        });
+      });
+      this.modalEl.querySelector('#m-forge-close')!.addEventListener('click', () => this.cb.onCloseModal());
+    };
+
+    render();
+    this.modalEl.classList.remove('hidden');
+  }
+
+  openWardrobeModal(
+    player: PlayerState,
+    wardrobe: OutfitWardrobeState,
+    initialCategory: OutfitCategory = 'sexy_beach'
+  ): void {
+    let category: OutfitCategory = initialCategory;
+    let subFilter: 'all' | OutfitSubGroup = 'all';
+    let searchQuery = '';
+
+    const subGroupsByCat: Record<OutfitCategory, Array<{ id: 'all' | OutfitSubGroup; vi: string; en: string }>> = {
+      sexy_beach: [
+        { id: 'all', vi: 'Tất Cả (100)', en: 'All (100)' },
+        { id: 'bikini', vi: '👙 Bikini Biển (25)', en: '👙 Bikini (25)' },
+        { id: 'midriff_shorts', vi: '🔥 Hở Eo · Short (25)', en: '🔥 Midriff & Shorts (25)' },
+        { id: 'slit_gothic', vi: '👑 Váy Xẻ · Gothic (25)', en: '👑 High-Slit & Goth (25)' },
+        { id: 'qipao_summer', vi: '💃 Sườn Xám · Hè (25)', en: '💃 Qipao & Mini (25)' },
+      ],
+      fantasy_elegant: [
+        { id: 'all', vi: 'Tất Cả (100)', en: 'All (100)' },
+        { id: 'tuvinhi_style', vi: '💎 Kiểu Tử Vi Nhi (30)', en: '💎 Vivian Style (30)' },
+        { id: 'donghua_empress', vi: '👑 Phượng Hoàng · Băng Đế (25)', en: '👑 Donghua Empress (25)' },
+        { id: 'lamdaotien_style', vi: '🌸 Kiểu Lâm Đào Tiên (25)', en: '🌸 Fairy Gown (25)' },
+        { id: 'hanfu_immortal', vi: '🏮 Hán Phục · Hồ Tiên (20)', en: '🏮 Hanfu & Fox (20)' },
+      ],
+    };
+
+    const render = () => {
+      const hero = HERO_CLASSES[player.classId];
+      const equippedId = wardrobe.equippedByHero[player.classId];
+      const isEn = getLanguage() === 'en';
+      const q = searchQuery.trim().toLowerCase();
+
+      const filtered = OUTFIT_CATALOG.filter((o) => {
+        if (o.category !== category) return false;
+        if (subFilter !== 'all' && o.subGroup !== subFilter) return false;
+        if (q && !o.nameVi.toLowerCase().includes(q) && !o.nameEn.toLowerCase().includes(q)) return false;
+        return true;
+      });
+
+      const subPills = subGroupsByCat[category]
+        .map(
+          (g) =>
+            `<button class="wardrobe-chip ${subFilter === g.id ? 'active' : ''}" data-sub="${g.id}">${isEn ? g.en : g.vi}</button>`
+        )
+        .join('');
+
+      const cardsHtml = filtered
+        .map((o) => {
+          const unlocked = isOutfitUnlocked(wardrobe, o.id);
+          const active = equippedId === o.id;
+          const accBadge = o.accessory !== 'none' ? '✨' : '';
+          const pHex = `#${o.primaryHex.toString(16).padStart(6, '0')}`;
+          const sHex = `#${o.secondaryHex.toString(16).padStart(6, '0')}`;
+          return `
+            <button class="outfit-card ${active ? 'active' : ''}" data-oid="${o.id}" title="${isEn ? o.nameEn : o.nameVi}">
+              <div class="outfit-swatch" style="background:linear-gradient(135deg,${pHex},${sHex})">${accBadge}</div>
+              <div class="outfit-meta">
+                <div class="outfit-name">${isEn ? o.nameEn : o.nameVi}</div>
+                <div class="outfit-status" style="color:${active ? '#fde047' : unlocked ? '#6ee7b7' : '#7dd3fc'}">
+                  ${active ? tr('✅ Đang Mặc', '✅ Equipped') : unlocked ? tr('Mặc Ngay', 'Equip') : `💎 ${o.unlockStoneCost}`}
+                </div>
+              </div>
+            </button>
+          `;
+        })
+        .join('');
+
+      this.modalEl.classList.add('wardrobe-side-mode');
+      this.modalEl.innerHTML = `
+        <div class="modal-card wardrobe-panel">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:6px">
+            <h2 style="margin:0;font-size:18px">${tr('👗 Tủ Đồ 200 Outfit [O]', '👗 200-Outfit Wardrobe [O]')}</h2>
+            <span class="realm-pill" style="color:#7dd3fc;border-color:rgba(56,189,248,0.45)">💎 ${player.spiritStones}</span>
+          </div>
+          <div style="font-size:11.5px;color:#cbd5e1;margin-bottom:8px">
+            ${tr('Đang thay đồ 3D trực tiếp cho', 'Live 3D Wardrobe for')}: <strong style="color:#fde68a">${hero.heroName}</strong>
+          </div>
+          <div class="diff-pill-row" style="margin-bottom:7px">
+            <button class="diff-pill w-cat ${category === 'sexy_beach' ? 'active' : ''}" data-cat="sexy_beach">${tr('👙 100 Đồ Sexy · Biển', '👙 100 Sexy · Beach')}</button>
+            <button class="diff-pill w-cat ${category === 'fantasy_elegant' ? 'active' : ''}" data-cat="fantasy_elegant">${tr('👑 100 Tiên Hiệp · Đẹp', '👑 100 Fantasy · Chic')}</button>
+          </div>
+          <div class="wardrobe-chip-row">${subPills}</div>
+          <div style="display:flex;gap:6px;margin-bottom:8px">
+            <input id="w-search" class="map-input" style="padding:6px 10px;font-size:12px" placeholder="${tr('Tìm tên bộ đồ (VD: Bikini, Tử Vi, Phượng, Ren...)', 'Search outfits (Bikini, Vivian, Phoenix, Lace...)')}" value="${searchQuery.replace(/"/g, '&quot;')}" />
+            <button id="w-random" class="preset-btn" title="${tr('Mặc ngẫu nhiên 1 bộ trong tab hiện tại', 'Equip random outfit')}">🎲</button>
+          </div>
+          <div class="outfit-grid">${cardsHtml || `<div style="color:#94a3b8;font-size:12px">${tr('Không tìm thấy bộ đồ phù hợp', 'No matching outfits')}</div>`}</div>
+          <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:10px">
+            ${!wardrobe.allUnlocked ? `<button id="w-unlock-all" class="btn-secondary" style="padding:8px 10px;font-size:12px;border-color:#f472b6;color:#fbcfe8">${tr('🎁 Mở Hết 200 Bộ', '🎁 Unlock All 200')}</button>` : ''}
+            <button id="w-default" class="btn-secondary" style="padding:8px 10px;font-size:12px">${tr('↺ Đồ Gốc', '↺ Default')}</button>
+            <button id="m-wardrobe-close" class="btn-primary" style="flex:1;padding:8px 12px;font-size:13px">${tr('Xong (Esc)', 'Done (Esc)')}</button>
+          </div>
+        </div>
+      `;
+
+      this.modalEl.querySelectorAll('.w-cat').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          category = (btn.getAttribute('data-cat') as OutfitCategory) || 'sexy_beach';
+          subFilter = 'all';
+          render();
+        });
+      });
+      this.modalEl.querySelectorAll('.wardrobe-chip').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          subFilter = (btn.getAttribute('data-sub') as 'all' | OutfitSubGroup) || 'all';
+          render();
+        });
+      });
+      const searchEl = this.modalEl.querySelector('#w-search') as HTMLInputElement;
+      searchEl.addEventListener('input', () => {
+        searchQuery = searchEl.value;
+        render();
+        const fresh = this.modalEl.querySelector('#w-search') as HTMLInputElement | null;
+        if (fresh) {
+          fresh.focus();
+          fresh.setSelectionRange(fresh.value.length, fresh.value.length);
+        }
+      });
+      this.modalEl.querySelector('#w-random')!.addEventListener('click', () => {
+        const pool = filtered.filter((o) => isOutfitUnlocked(wardrobe, o.id));
+        const pick = (pool.length > 0 ? pool : filtered)[Math.floor(Math.random() * (pool.length > 0 ? pool.length : filtered.length))];
+        if (pick) this.cb.onEquipOutfit(pick.id);
+      });
+      this.modalEl.querySelectorAll('.outfit-card').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          this.cb.onEquipOutfit(btn.getAttribute('data-oid') || null);
+        });
+      });
+      const unlockAllBtn = this.modalEl.querySelector('#w-unlock-all');
+      if (unlockAllBtn) {
+        unlockAllBtn.addEventListener('click', () => this.cb.onUnlockAllOutfits());
+      }
+      this.modalEl.querySelector('#w-default')!.addEventListener('click', () => this.cb.onEquipOutfit(null));
+      this.modalEl.querySelector('#m-wardrobe-close')!.addEventListener('click', () => this.cb.onCloseModal());
+    };
+
+    render();
+    this.modalEl.classList.remove('hidden');
+  }
+
   closeModal(): void {
+    this.modalEl.classList.remove('wardrobe-side-mode');
     this.modalEl.classList.add('hidden');
   }
 

@@ -62,6 +62,12 @@ export interface EnemyEntity {
   hitFlashTimer: number;
   deadTimer: number;
   auraMesh?: THREE.Mesh;
+  // Genshin Elemental Aura & Status Effects
+  auraElement: ElementType | null;
+  auraTimer: number;
+  burningTimer: number;
+  burningTickTimer: number;
+  defShredTimer: number;
 }
 
 export interface EnemyUpdateCallbacks {
@@ -185,6 +191,11 @@ export class EnemyManager {
       hitFlashTimer: 0,
       deadTimer: 0,
       auraMesh,
+      auraElement: null,
+      auraTimer: 0,
+      burningTimer: 0,
+      burningTickTimer: 0,
+      defShredTimer: 0,
     };
 
     this.enemies.push(entity);
@@ -254,6 +265,10 @@ export class EnemyManager {
 
     if (enemy.hp <= 0) {
       enemy.state = 'dead';
+      enemy.auraElement = null;
+      enemy.auraTimer = 0;
+      enemy.burningTimer = 0;
+      enemy.defShredTimer = 0;
       enemy.root.visible = true;
       enemy.position.y = this.groundHeightFn(enemy.position.x, enemy.position.z);
       enemy.root.position.y = enemy.position.y;
@@ -308,6 +323,10 @@ export class EnemyManager {
           enemy.hp = enemy.maxHp;
           enemy.state = 'patrol';
           enemy.deadTimer = 0;
+          enemy.auraElement = null;
+          enemy.auraTimer = 0;
+          enemy.burningTimer = 0;
+          enemy.defShredTimer = 0;
           enemy.bossSummonedAdds = false;
           enemy.bossEnraged = false;
           enemy.position.copy(enemy.homePos);

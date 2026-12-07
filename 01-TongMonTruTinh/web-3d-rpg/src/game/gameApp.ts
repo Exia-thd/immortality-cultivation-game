@@ -4,6 +4,22 @@ import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
+import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
+import { SMAAPass } from 'three/examples/jsm/postprocessing/SMAAPass.js';
+import {
+  buildDefaultSquadFor,
+  CHARGE_MAX_SECONDS,
+  computeChargedSkillRelease,
+  createPartyRoster,
+  ELEMENT_BADGES,
+  evaluateChargeTier,
+  grantPartyElementalEnergy,
+  healActiveSquad,
+  resolveElementalReaction,
+  swapActivePartyMember,
+  syncPartyStatsToProgression,
+  tickPartyOffField,
+} from '../core/genshinMechanics';
 import {
   buyPillFromElder,
   calculateDamage,
@@ -42,18 +58,56 @@ import {
   onKeyCollected,
   onTalkToElder,
 } from '../core/questSystem';
-import { loadFromLocalStorage, saveToLocalStorage } from '../core/saveSystem';
+import {
+  deleteSaveSlot,
+  exportSaveSlotJson,
+  getLastUsedSaveSlot,
+  hasAnySavedProgress,
+  importSaveSlotJson,
+  listSaveSlots,
+  loadFromLocalStorage,
+  loadProgressFromSlot,
+  saveProgressToSlot,
+} from '../core/saveSystem';
+import { getLanguage, initLanguage, setLanguage, toggleLanguage, tr } from '../core/i18n';
+import {
+  cloneWardrobeState,
+  createInitialWardrobeState,
+  getOutfitById,
+  isOutfitUnlocked,
+  OutfitWardrobeState,
+  unlockOutfit,
+} from '../core/outfitCatalog';
+import {
+  cloneSkillForgeState,
+  createInitialSkillForgeState,
+  fuseSkills,
+  FusionIngredientRef,
+  getActiveExtraSkillInfo,
+  getHeroSkillLevel,
+  getScaledSkillStats,
+  ImmortalScrollDef,
+  ImmortalScrollId,
+  SkillForgeState,
+  SkillSlotKey,
+  unlockImmortalScroll,
+  upgradeHeroSkill,
+} from '../core/skillForge';
 import {
   BLADE_FORMS,
+  ChargeTier,
   DIFFICULTIES,
   DifficultyId,
   ElementType,
   ENEMY_ARCHETYPES,
   HERO_CLASSES,
   HeroClassId,
+  PartyMemberState,
   PlayerState,
   QuestState,
   REALMS,
+  SaveDataV2,
+  SaveSlotId,
 } from '../core/types';
 import { CharacterAnimator } from '../engine/animator';
 import {
@@ -63,12 +117,16 @@ import {
   getZoneTerrainPbrKey,
 } from '../engine/assetLoader';
 import { SynthAudio } from '../engine/audioSystem';
-import { CameraSensitivityPreset, ThirdPersonCameraRig } from '../engine/cameraRig';
+import { CameraControlMode, CameraSensitivityPreset, ThirdPersonCameraRig } from '../engine/cameraRig';
 import { HengdaoWeapon } from '../engine/hengdaoWeapon';
+import { applyOutfitStylingToCharacter } from '../engine/outfitApplier';
+import { createGenshinColorGradePass, sharedStyleUniforms } from '../engine/stylizedShaders';
 import { VfxSystem } from '../engine/vfxSystem';
 import { buildOpenZone } from '../engine/openWorldBuilder';
 import {
   buildDungeonWorld,
+  ElderInstance,
+  GraphicsQualityPreset,
   TimeOfDayMode,
   WaypointInstance,
   WorldBuildResult,
@@ -81,6 +139,9 @@ export class GameApp {
   private readonly renderer: THREE.WebGLRenderer;
   private readonly composer: EffectComposer;
   private readonly bloomPass: UnrealBloomPass;
+  private readonly colorGradePass: ShaderPass;
+  private readonly smaaPass: SMAAPass;
+  private readonly playerFillLight: THREE.PointLight;
   private readonly scene: THREE.Scene;
   private readonly fallbackEnvMap: THREE.Texture;
   private readonly camera: THREE.PerspectiveCamera;
@@ -97,6 +158,7 @@ export class GameApp {
 
   private playerRoot: THREE.Group | null = null;
   private playerVisualTilt: THREE.Group | null = null;
+  private playerOutfitAccessory: THREE.Group | null = null;
   private playerAnimator: CharacterAnimator | null = null;
   private hengdao: HengdaoWeapon | null = null;
   private handGripSocket: THREE.Group | null = null;
@@ -125,6 +187,26 @@ export class GameApp {
   private comboResetTimer = 0;
   private skillCds: [number, number, number] = [0, 0, 0];
   private ultCd = 0;
+  private chargeCd = 0;
+  private extraSkillCd = 0;
+  private skillForge: SkillForgeState = createInitialSkillForgeState();
+  private wardrobe: OutfitWardrobeState = createInitialWardrobeState();
+  private chargeActive = false;
+  private chargeElapsed = 0;
+  private chargeLastTier: ChargeTier = 0;
+  private chargeVfxTick = 0;
+  private chargeAuraRing: THREE.Mesh | null = null;
+  private lmbHolding = false;
+  private lmbChargeAttempted = false;
+  private lmbDownTime = 0;
+  private hitStopTimer = 0;
+  private partyRoster: Record<HeroClassId, PartyMemberState> = createPartyRoster(this.player);
+  private activeSquad: HeroClassId[] = buildDefaultSquadFor('KiemTu');
+  private partySwapCd = 0;
+  private isSwappingParty = false;
+  private currentSaveSlot: SaveSlotId = getLastUsedSaveSlot();
+  private playTimeSeconds = 0;
+  private autoSaveTimer = 0;
   private readonly activeThunderStorms: Array<{
     center: THREE.Vector3;
     radius: number;
@@ -149,12 +231,15 @@ export class GameApp {
   private currentRegionName = 'Thanh Vân Sơn Môn';
   private lockedEnemy: EnemyEntity | null = null;
   private isZoneLoading = false;
-  private graphicsQuality: 'high' | 'medium' = 'high';
+  private graphicsQuality: GraphicsQualityPreset = 'balanced';
   private deathModalTimer: number | null = null;
+  private fpsAccumTime = 0;
+  private fpsAccumFrames = 0;
+  private footstepTimer = 0;
 
   constructor(private readonly canvas: HTMLCanvasElement, uiLayer: HTMLElement) {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.25));
     this.renderer.setSize(window.innerWidth, window.innerHeight);
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -169,21 +254,42 @@ export class GameApp {
     pmrem.dispose();
 
     this.camera = new THREE.PerspectiveCamera(58, window.innerWidth / window.innerHeight, 0.2, 1450);
+
+    // D3D11/WebView2-safe Post-Processing Composer for Ultra mode (samples=0 + SMAAPass -> zero black-screen bugs!)
+    const dpr = this.renderer.getPixelRatio();
     this.composer = new EffectComposer(this.renderer);
+    this.composer.setPixelRatio(dpr);
+    this.composer.setSize(window.innerWidth, window.innerHeight);
     this.composer.addPass(new RenderPass(this.scene, this.camera));
+
+    // Half-resolution Bloom (4x lighter on GPU & dreamier glow!)
     this.bloomPass = new UnrealBloomPass(
-      new THREE.Vector2(window.innerWidth, window.innerHeight),
-      0.36, // Subtle dreamy AAA Bloom on lanterns, portals, magma, and sword aura!
-      0.45,
-      0.88 // High threshold so bright daylight skies & snow stay crisp and natural
+      new THREE.Vector2(Math.max(1, Math.floor(window.innerWidth * 0.5)), Math.max(1, Math.floor(window.innerHeight * 0.5))),
+      0.3,
+      0.44,
+      0.87
     );
     this.composer.addPass(this.bloomPass);
     this.composer.addPass(new OutputPass());
+    this.colorGradePass = createGenshinColorGradePass();
+    this.composer.addPass(this.colorGradePass);
+
+    // Battle-tested SMAA Anti-Aliasing pass (pure GLSL, zero D3D11 HLSL warnings!)
+    this.smaaPass = new SMAAPass(
+      Math.max(1, Math.floor(window.innerWidth * dpr)),
+      Math.max(1, Math.floor(window.innerHeight * dpr))
+    );
+    this.composer.addPass(this.smaaPass);
+
+    // Subtle warm anime fill light following the heroine so VRM faces stay radiant in any lighting!
+    this.playerFillLight = new THREE.PointLight(0xfff1dc, 1.05, 6.8, 1.8);
+    this.scene.add(this.playerFillLight);
 
     this.cameraRig = new ThirdPersonCameraRig(this.camera, canvas);
     this.vfx = new VfxSystem(this.scene, this.assets);
     this.enemies = new EnemyManager(this.scene, this.assets, this.vfx);
 
+    initLanguage();
     this.hud = new HudManager(uiLayer, {
       onSelectPreviewClass: (id) => {
         void this.spawnPlayerAvatar(id);
@@ -195,12 +301,51 @@ export class GameApp {
         void this.continueSavedGame();
       },
       onTriggerSkill: (slot) => this.queueOrCastSkill(slot),
-      onTriggerUltimate: () => this.castThunderAncestorUlt(),
+      onTriggerUltimate: () => this.castHeroUltimate(),
+      onTriggerExtraSkill: () => this.castExtraSkill(),
+      onStartChargeSkill: () => this.startChargeSkill(),
+      onReleaseChargeSkill: () => this.releaseChargeSkill(),
+      onSwapPartyMember: (id) => {
+        void this.quickSwapParty(id);
+      },
       onTransformBlade: () => this.tryTransformBlade(),
       onTriggerPill: () => this.tryUsePill(),
       onToggleMute: () => this.audio.toggleMute(),
+      onToggleBgm: () => this.audio.toggleBgm(),
       onOpenElderModal: () => this.openElderDialog(),
       onOpenMapCompass: () => this.openMapCompass(),
+      onOpenSquadModal: () => this.openSquadModal(),
+      onOpenSkillForgeModal: () => this.openSkillForgeModal(),
+      onOpenWardrobeModal: () => this.openWardrobeModal(),
+      onEquipOutfit: (outfitId) => {
+        void this.handleEquipOutfit(outfitId);
+      },
+      onUnlockAllOutfits: () => this.handleUnlockAllOutfits(),
+      onToggleLanguage: () => this.handleToggleLanguage(),
+      onSetLanguage: (lang) => this.handleSetLanguage(lang),
+      onOpenSaveModal: () => this.openSaveModal(),
+      onUpgradeHeroSkill: (heroId, slot) => this.handleUpgradeHeroSkill(heroId, slot),
+      onUnlockScroll: (scrollId) => this.handleUnlockScroll(scrollId),
+      onEquipScroll: (scrollId) => this.handleEquipScroll(scrollId),
+      onFuseSkills: (sourceA, sourceB) => this.handleFuseSkills(sourceA, sourceB),
+      onEquipFusedSkill: (fusedId) => this.handleEquipFusedSkill(fusedId),
+      onDeleteFusedSkill: (fusedId) => this.handleDeleteFusedSkill(fusedId),
+      onSetSquadSlot: (slotIdx, heroId) => {
+        void this.setSquadSlot(slotIdx, heroId);
+      },
+      onLoadCustomVrm: (heroId, buffer, fileName) => {
+        void this.handleLoadCustomVrm(heroId, buffer, fileName);
+      },
+      onRestoreDefaultVrm: (heroId) => {
+        void this.handleRestoreDefaultVrm(heroId);
+      },
+      onSaveToSlot: (slot) => this.handleSaveToSlot(slot),
+      onLoadFromSlot: (slot) => {
+        void this.handleLoadFromSlot(slot);
+      },
+      onDeleteSaveSlot: (slot) => this.handleDeleteSaveSlot(slot),
+      onExportSaveSlot: (slot) => this.handleExportSaveSlot(slot),
+      onImportSaveSlot: (slot, jsonText) => this.handleImportSaveSlot(slot, jsonText),
       onWarpToMap: (mapId, diff) => {
         void this.warpToMap(mapId, diff);
       },
@@ -221,13 +366,14 @@ export class GameApp {
       },
       onCycleTimeOfDay: () => this.cycleTimeOfDay(),
       onCycleSensitivity: () => this.cycleCameraSensitivity(),
+      onToggleCameraControlMode: () => this.toggleCameraControlMode(),
       onToggleGraphicsQuality: () => this.toggleGraphicsQuality(),
       onElderBreakthrough: () => this.handleBreakthrough(),
       onElderBuyPill: () => this.handleBuyPill(),
       onElderSwitchClass: (id) => {
         void this.handleSwitchClass(id);
       },
-      onCloseModal: () => this.hud.closeModal(),
+      onCloseModal: () => this.closeModalAndResume(true),
       onRespawn: () => {
         void this.respawnAtHub();
       },
@@ -242,48 +388,74 @@ export class GameApp {
       if (savedSens === 'low' || savedSens === 'medium' || savedSens === 'high') {
         this.cameraRig.setSensitivity(savedSens);
       }
-      const savedGfx = localStorage.getItem('thanh-van-gfx-v1');
-      if (savedGfx === 'high' || savedGfx === 'medium') {
+      const savedGfx = localStorage.getItem('thanh-van-gfx-v2');
+      if (savedGfx === 'fast' || savedGfx === 'balanced' || savedGfx === 'ultra') {
         this.graphicsQuality = savedGfx;
+      }
+      const savedCamMode = localStorage.getItem('thanh-van-cam-mode-v1');
+      if (savedCamMode === 'auto_lock' || savedCamMode === 'rmb_orbit') {
+        this.cameraRig.setControlMode(savedCamMode);
       }
     } catch {
       // Ignore storage errors
     }
+    this.applyGraphicsQuality(false);
     this.hud.setSensitivityLabel(this.cameraRig.sensitivity);
+    this.hud.setCameraControlModeLabel(this.cameraRig.controlMode);
     this.hud.setGraphicsQualityLabel(this.graphicsQuality);
     this.cameraRig.onPointerLockChange((locked) => {
-      this.hud.setPointerLocked(locked);
+      this.hud.setPointerLocked(locked, this.cameraRig.controlMode);
     });
 
     window.addEventListener('resize', () => this.handleResize());
+    window.addEventListener('beforeunload', () => {
+      if (this.mode === 'playing') this.persistProgress();
+    });
     this.bindInput();
   }
 
   private renderScene(): void {
-    if (this.graphicsQuality === 'high') {
+    if (this.graphicsQuality === 'ultra') {
+      // Ultra: EffectComposer + Half-Res Bloom + Color Grading + SMAA Anti-Aliasing
       this.composer.render();
     } else {
+      // Balanced & Fast: Direct Native WebGL2 4x Hardware MSAA (100% crisp, zero D3D11 composer bugs, locked 60 FPS!)
       this.renderer.render(this.scene, this.camera);
     }
   }
 
-  private toggleGraphicsQuality(): 'high' | 'medium' {
-    this.graphicsQuality = this.graphicsQuality === 'high' ? 'medium' : 'high';
-    this.renderer.setPixelRatio(
-      this.graphicsQuality === 'high' ? Math.min(window.devicePixelRatio || 1, 2) : 1
-    );
+  private applyGraphicsQuality(showToast: boolean): void {
+    const rawDpr = window.devicePixelRatio || 1;
+    const targetDpr =
+      this.graphicsQuality === 'ultra'
+        ? Math.min(rawDpr, 1.5)
+        : this.graphicsQuality === 'balanced'
+          ? Math.min(rawDpr, 1.5)
+          : 1.0;
+    this.renderer.setPixelRatio(targetDpr);
     this.handleResize();
+    this.world?.setGraphicsQuality?.(this.graphicsQuality);
     this.hud.setGraphicsQualityLabel(this.graphicsQuality);
+
+    if (showToast) {
+      const msg: Record<GraphicsQualityPreset, string> = {
+        fast: '⚡ Đồ họa: Mượt (Native 4× MSAA · 2.2k cỏ · Tối đa FPS cho mọi máy!)',
+        balanced: '✨ Đồ họa: Cân Bằng (Native 4× MSAA sắc nét · 5.5k cỏ · 60 FPS Khuyến nghị)',
+        ultra: '💎 Đồ họa: Siêu Nét + Bloom (SMAA + Bloom + Shadow 2K + 9k cỏ · GPU rời)',
+      };
+      this.hud.showToast(msg[this.graphicsQuality]);
+    }
+  }
+
+  private toggleGraphicsQuality(): GraphicsQualityPreset {
+    const order: GraphicsQualityPreset[] = ['balanced', 'ultra', 'fast'];
+    this.graphicsQuality = order[(order.indexOf(this.graphicsQuality) + 1) % order.length];
+    this.applyGraphicsQuality(true);
     try {
-      localStorage.setItem('thanh-van-gfx-v1', this.graphicsQuality);
+      localStorage.setItem('thanh-van-gfx-v2', this.graphicsQuality);
     } catch {
       // Ignore
     }
-    this.hud.showToast(
-      this.graphicsQuality === 'high'
-        ? '✨ Đồ họa: Cao (HDRI 360° + PBR + Bloom điện ảnh)'
-        : '⚡ Đồ họa: Mượt (Tắt Bloom — Tối đa FPS)'
-    );
     return this.graphicsQuality;
   }
 
@@ -308,7 +480,7 @@ export class GameApp {
     await this.loadOpenZone('sanctuary', 'tu_la');
     await this.spawnPlayerAvatar('KiemTu');
 
-    const hasSave = loadFromLocalStorage() !== null;
+    const hasSave = hasAnySavedProgress();
     this.mode = 'title';
     this.cameraRig.setAllowPointerLock(false);
     this.hud.showTitleScreen(hasSave);
@@ -319,17 +491,25 @@ export class GameApp {
   }
 
   private handleResize(): void {
-    const w = window.innerWidth;
-    const h = window.innerHeight;
+    const w = Math.max(1, window.innerWidth);
+    const h = Math.max(1, window.innerHeight);
+    const dpr = this.renderer.getPixelRatio();
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
     this.renderer.setSize(w, h);
+    this.composer.setPixelRatio(dpr);
     this.composer.setSize(w, h);
-    this.bloomPass.setSize(w, h);
+    this.bloomPass.setSize(Math.max(1, Math.floor(w * 0.5)), Math.max(1, Math.floor(h * 0.5)));
+    this.smaaPass.setSize(Math.max(1, Math.floor(w * dpr)), Math.max(1, Math.floor(h * dpr)));
   }
 
   private bindInput(): void {
+    const unlockAudioOnce = () => {
+      this.audio.unlockAndStartBgm();
+    };
+    window.addEventListener('pointerdown', unlockAudioOnce, { passive: true });
     window.addEventListener('keydown', (e) => {
+      this.audio.unlockAndStartBgm();
       const code = e.code;
       if (this.mode !== 'playing') return;
 
@@ -340,33 +520,82 @@ export class GameApp {
       }
 
       if (code === 'Escape') {
-        if (this.hud.isModalOpen()) this.hud.closeModal();
-        else this.cameraRig.exitLock();
+        if (this.hud.isModalOpen()) this.closeModalAndResume(true);
+        else this.cameraRig.exitLock(true);
         return;
       }
 
-      // Naraka / Genshin cursor release: pressing Alt frees the mouse pointer immediately!
+      // Hold Alt to temporarily free cursor for UI buttons; releasing Alt re-arms auto-relock!
       if (code === 'AltLeft' || code === 'AltRight') {
         e.preventDefault();
-        if (this.cameraRig.isLocked()) this.cameraRig.exitLock();
+        if (this.cameraRig.isLocked()) this.cameraRig.exitLock(true);
         return;
       }
 
-      if (code === 'KeyB' || code === 'Tab') {
+      if (code === 'KeyB') {
         e.preventDefault();
-        if (this.hud.isModalOpen()) this.hud.closeModal();
+        if (this.hud.isModalOpen()) this.closeModalAndResume(true);
         else this.openElderDialog();
         return;
       }
 
       if (code === 'KeyN') {
         e.preventDefault();
-        if (this.hud.isModalOpen()) this.hud.closeModal();
+        if (this.hud.isModalOpen()) this.closeModalAndResume(true);
         else this.openMapCompass();
         return;
       }
 
+      if (code === 'KeyU') {
+        e.preventDefault();
+        if (this.hud.isModalOpen()) this.closeModalAndResume(true);
+        else this.openSquadModal();
+        return;
+      }
+
+      if (code === 'KeyK') {
+        e.preventDefault();
+        if (this.hud.isModalOpen()) this.closeModalAndResume(true);
+        else this.openSkillForgeModal();
+        return;
+      }
+
+      if (code === 'KeyO') {
+        e.preventDefault();
+        if (this.hud.isModalOpen()) this.closeModalAndResume(true);
+        else this.openWardrobeModal();
+        return;
+      }
+
+      if (code === 'KeyP') {
+        e.preventDefault();
+        if (this.hud.isModalOpen()) this.closeModalAndResume(true);
+        else this.openSaveModal();
+        return;
+      }
+
       if (this.hud.isModalOpen() || this.isZoneLoading) return;
+
+      // Native-game feel: pressing ANY movement/combat key after Alt+Tab immediately re-locks 360° camera!
+      if (
+        code === 'KeyW' ||
+        code === 'KeyA' ||
+        code === 'KeyS' ||
+        code === 'KeyD' ||
+        code === 'Space' ||
+        code === 'ShiftLeft' ||
+        code === 'ShiftRight' ||
+        code === 'Digit1' ||
+        code === 'Digit2' ||
+        code === 'Digit3' ||
+        code === 'Digit4' ||
+        code === 'Digit5' ||
+        code === 'KeyX' ||
+        code === 'KeyJ' ||
+        code === 'KeyG'
+      ) {
+        this.cameraRig.tryAutoRelock();
+      }
 
       this.keys.add(code);
 
@@ -380,40 +609,103 @@ export class GameApp {
           this.tryDash();
         }
       } else if (code === 'KeyR') {
-        this.tryTransformBlade();
+        if (!e.repeat) this.tryTransformBlade();
       } else if (code === 'Digit1') {
-        this.queueOrCastSkill(1);
+        if (!e.repeat) this.queueOrCastSkill(1);
       } else if (code === 'Digit2') {
-        this.queueOrCastSkill(2);
+        if (!e.repeat) this.queueOrCastSkill(2);
       } else if (code === 'Digit3') {
-        this.queueOrCastSkill(3);
+        if (!e.repeat) this.queueOrCastSkill(3);
       } else if (code === 'Digit4') {
-        this.castThunderAncestorUlt();
+        if (!e.repeat) this.castHeroUltimate();
+      } else if (code === 'Digit5') {
+        if (!e.repeat) this.startChargeSkill();
+      } else if (code === 'KeyX') {
+        if (!e.repeat) this.castExtraSkill();
+      } else if (code === 'F1') {
+        e.preventDefault();
+        if (!e.repeat && this.activeSquad[0]) void this.quickSwapParty(this.activeSquad[0]);
+      } else if (code === 'F2') {
+        e.preventDefault();
+        if (!e.repeat && this.activeSquad[1]) void this.quickSwapParty(this.activeSquad[1]);
+      } else if (code === 'F3') {
+        e.preventDefault();
+        if (!e.repeat && this.activeSquad[2]) void this.quickSwapParty(this.activeSquad[2]);
+      } else if (code === 'F4') {
+        e.preventDefault();
+        if (!e.repeat && this.activeSquad[3]) void this.quickSwapParty(this.activeSquad[3]);
+      } else if (code === 'KeyZ') {
+        if (!e.repeat) this.cycleQuickSwapParty();
       } else if (code === 'KeyQ') {
-        this.tryUsePill();
+        if (!e.repeat) this.tryUsePill();
       } else if (code === 'KeyE') {
-        this.tryInteract();
+        if (!e.repeat) this.tryInteract();
       } else if (code === 'KeyJ') {
-        this.queueOrBasicAttack();
+        if (!e.repeat) this.queueOrBasicAttack();
       } else if (code === 'KeyF') {
-        this.toggleWeaponMount();
+        if (!e.repeat) this.toggleWeaponMount();
       } else if (code === 'KeyV') {
-        this.toggleTargetLock();
+        if (!e.repeat) this.toggleTargetLock();
       } else if (code === 'KeyC') {
-        this.cameraRig.recenterBehind(this.playerYaw);
+        if (!e.repeat) this.cameraRig.recenterBehind(this.playerYaw);
       } else if (code === 'KeyT') {
-        this.cycleTimeOfDay();
+        if (!e.repeat) this.cycleTimeOfDay();
+      } else if (code === 'KeyH') {
+        if (!e.repeat) {
+          const hidden = this.hud.toggleHudVisibility();
+          this.hud.showToast(hidden ? '👁️ Đã ẩn giao diện — nhấn [H] để hiện lại' : '👁️ Đã hiện giao diện Minimalist');
+        }
       } else if (code === 'KeyM') {
-        this.audio.toggleMute();
+        if (!e.repeat) this.audio.toggleMute();
       }
     });
 
     window.addEventListener('keyup', (e) => {
       this.keys.delete(e.code);
+      if (e.code === 'Digit5' && this.chargeActive) {
+        this.releaseChargeSkill();
+      }
+      if ((e.code === 'AltLeft' || e.code === 'AltRight') && this.mode === 'playing' && !this.hud.isModalOpen()) {
+        this.cameraRig.markPendingRelock();
+      }
     });
 
     window.addEventListener('blur', () => {
       this.keys.clear();
+      this.lmbHolding = false;
+      this.lmbChargeAttempted = false;
+      if (this.chargeActive) this.cancelChargeSkill(true);
+    });
+
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) {
+        this.keys.clear();
+        this.lmbHolding = false;
+        this.lmbChargeAttempted = false;
+        if (this.chargeActive) this.cancelChargeSkill(true);
+      } else if (this.mode === 'playing' && !this.hud.isModalOpen()) {
+        this.cameraRig.markPendingRelock();
+      }
+    });
+
+    window.addEventListener('mouseup', (e) => {
+      if (e.button === 2 && this.mode === 'playing' && !this.hud.isModalOpen() && !this.isZoneLoading) {
+        if (this.cameraRig.controlMode === 'rmb_orbit' && !this.cameraRig.wasRmbDragged()) {
+          if (this.qinggong.mode === 'ground') this.tryDash();
+        }
+      }
+      if (e.button === 0) {
+        this.lmbChargeAttempted = false;
+        if (this.chargeActive && this.lmbHolding) {
+          this.lmbHolding = false;
+          this.releaseChargeSkill();
+        } else if (this.lmbHolding) {
+          this.lmbHolding = false;
+          if (this.mode === 'playing' && !this.hud.isModalOpen() && !this.isZoneLoading) {
+            this.queueOrBasicAttack();
+          }
+        }
+      }
     });
 
     this.canvas.addEventListener('mousedown', (e) => {
@@ -430,12 +722,18 @@ export class GameApp {
         return;
       }
       if (e.button === 0) {
-        if (!this.cameraRig.isLocked()) {
-          // Naraka-style: first click on canvas cleanly locks cursor for 360° free orbit!
+        if (this.cameraRig.controlMode === 'auto_lock' && !this.cameraRig.isLocked()) {
           this.cameraRig.requestLock();
           return;
         }
-        this.queueOrBasicAttack();
+        // In the air: instant Aerial Plunge Slam! On ground: tap = Combo, hold >0.28s = 3-Tier Charged Skill!
+        if (this.qinggong.mode !== 'ground') {
+          this.queueOrBasicAttack();
+        } else {
+          this.lmbHolding = true;
+          this.lmbChargeAttempted = false;
+          this.lmbDownTime = performance.now();
+        }
       }
     });
   }
@@ -494,6 +792,31 @@ export class GameApp {
     return preset;
   }
 
+  private toggleCameraControlMode(): CameraControlMode {
+    const mode = this.cameraRig.toggleControlMode();
+    this.hud.setCameraControlModeLabel(mode);
+    this.hud.setPointerLocked(this.cameraRig.isLocked(), mode);
+    try {
+      localStorage.setItem('thanh-van-cam-mode-v1', mode);
+    } catch {
+      // Ignore storage errors
+    }
+    this.hud.showToast(
+      mode === 'rmb_orbit'
+        ? '🖱️ Chuột Tự Do (2 Màn Hình): Giữ Chuột Phải xoay 360° · Chuột Trái chém'
+        : '🖱️ Tự Khóa 360°: Nhấn WASD hoặc click là tự khóa camera ngay!'
+    );
+    return mode;
+  }
+
+  private closeModalAndResume(relock = true): void {
+    this.hud.closeModal();
+    if (relock && this.mode === 'playing' && this.cameraRig.controlMode === 'auto_lock') {
+      this.cameraRig.markPendingRelock();
+      this.cameraRig.requestLock();
+    }
+  }
+
   private toggleTargetLock(): void {
     if (this.lockedEnemy) {
       this.lockedEnemy = null;
@@ -547,8 +870,8 @@ export class GameApp {
     try {
       const blueprint = generateOpenZoneBlueprint(zoneId, difficulty);
 
-      // Lightweight zone streaming: load ONLY this zone's 3–5 monsters, Asian GLB landmarks, PBR terrain & HDRI!
-      const neededChars: CharacterModelKey[] = ['VrmChina'];
+      // Lightweight zone streaming: load ONLY this zone's elders, 3–5 monsters, Asian GLB landmarks, PBR terrain & HDRI!
+      const neededChars: CharacterModelKey[] = blueprint.elders.map((el) => el.modelKey);
       for (const sp of blueprint.enemySpawns) {
         neededChars.push(sp.modelKeyOverride ?? ENEMY_ARCHETYPES[sp.kind].modelKey);
       }
@@ -564,6 +887,7 @@ export class GameApp {
 
       this.lockedEnemy = null;
       this.activeThunderStorms.length = 0;
+      this.cancelChargeSkill(true);
       this.cameraRig.setLockTarget(null);
       this.cameraRig.clearOccluders();
       if (this.world) {
@@ -574,6 +898,7 @@ export class GameApp {
 
       this.unlockedWaypoints.add(`wp-${zoneId}`);
       this.world = buildOpenZone(this.scene, this.assets, blueprint, this.unlockedWaypoints);
+      this.world.setGraphicsQuality?.(this.graphicsQuality);
       await this.applyHdriSky(this.timeOfDay);
       this.vfx.setGroundHeightFn(this.world.getGroundHeight);
       this.enemies.setGroundHeightFn(this.world.getGroundHeight);
@@ -630,8 +955,8 @@ export class GameApp {
     this.vfx.spawnShockwave(this.playerPos, 4.5, 0x34d399, 0.6);
     this.audio.playGateOpen();
     const zInfo = getOpenWorldRegion(zoneId);
-    this.hud.showToast(`🌍 Đã tiến vào ${zInfo.name} (1,600×1,600m · ${DIFFICULTIES[difficulty].label})!`);
-    saveToLocalStorage(this.player, this.quest);
+    this.hud.showToast(`🌍 Đã tiến vào ${zInfo.name} (${zInfo.recommendedLevel} · ${DIFFICULTIES[difficulty].label})!`);
+    this.persistProgress();
   }
 
   private teleportToLocalWaypoint(wp: WaypointInstance): void {
@@ -686,12 +1011,47 @@ export class GameApp {
     const safeMap = clampMapId(mapId);
     const blueprint = generateDungeonBlueprint(safeMap, difficulty);
 
-    // Ensure all biome-specific monsters, Boss, Mini-Boss & Fairy NPC models are loaded before building!
-    const neededChars: CharacterModelKey[] = ['VrmChina'];
+    // Ensure all biome-specific monsters, Boss, alternating Male/Female Elder, PBR terrain & CC0 Scenery are loaded!
+    const isFemaleElder = safeMap % 2 === 1;
+    const elderKey: CharacterModelKey = isFemaleElder
+      ? safeMap % 4 === 1
+        ? 'VrmElderFemale'
+        : 'VrmFoxFairy'
+      : safeMap % 4 === 2
+        ? 'VrmXianYi'
+        : 'VrmChina';
+    const neededChars: CharacterModelKey[] = [elderKey];
     for (const sp of blueprint.enemySpawns) {
       neededChars.push(sp.modelKeyOverride ?? ENEMY_ARCHETYPES[sp.kind].modelKey);
     }
-    await this.assets.ensureCharactersLoaded(neededChars);
+    const styleToZone: Record<string, OpenWorldRegionId> = {
+      jade_bamboo: 'sanctuary',
+      peach_autumn: 'peach_valley',
+      snow_peaks: 'snow_peaks',
+      mist_bamboo: 'bamboo_forest',
+      volcano_dead: 'volcanic_basin',
+      thunder_peak: 'thunder_ruins',
+    };
+    const mappedZone: OpenWorldRegionId = styleToZone[blueprint.biome.treeStyle ?? ''] ?? 'thunder_ruins';
+    const realmScenery = getZoneSceneryKeys(mappedZone);
+    await Promise.all([
+      this.assets.ensureCharactersLoaded(neededChars),
+      this.assets.ensureSceneryLoaded([
+        ...realmScenery,
+        'Shrine',
+        'MainAltar',
+        'Portal',
+        'ArchBanner',
+        'BellStructure',
+        'Dragon',
+        'OutterLamp',
+        'CrystalCluster',
+        'HoloTree01',
+        'ArtMushroom01',
+      ]),
+      this.assets.loadTerrainPbrSet(getZoneTerrainPbrKey(mappedZone), 28),
+      this.assets.loadTerrainPbrSet('cobblestone_pavement', 6),
+    ]);
 
     // Cleanly dispose previous map, camera occluders, projectiles, telegraphs, pools, loot & enemies
     this.lockedEnemy = null;
@@ -705,6 +1065,7 @@ export class GameApp {
     this.vfx.clearTransientForMapChange();
 
     this.world = buildDungeonWorld(this.scene, this.assets, blueprint);
+    this.world.setGraphicsQuality?.(this.graphicsQuality);
     this.scene.environment = this.fallbackEnvMap;
     this.scene.environmentIntensity = 0.65;
     this.scene.backgroundBlurriness = 0;
@@ -714,6 +1075,7 @@ export class GameApp {
     this.cameraRig.setGroundHeightFn(this.world.getGroundHeight);
     this.cameraRig.setOccluders(this.world.occluderObjects);
     this.enemies.spawnAll(blueprint.enemySpawns);
+    this.world.updateVisuals?.(this.elapsed, new THREE.Vector3(blueprint.playerSpawn.x, 0, blueprint.playerSpawn.z));
 
     this.player.currentMapId = safeMap;
     this.player.difficulty = difficulty;
@@ -750,7 +1112,7 @@ export class GameApp {
     this.hud.showToast(
       `Tầng #${safeMap} · ${envTag} · ${bp.biome.name} [${bp.layoutName}] (${bp.rooms.length} khu, ${bp.enemySpawns.length} yêu ma)!`
     );
-    saveToLocalStorage(this.player, this.quest);
+    this.persistProgress();
   }
 
   private openMapCompass(): void {
@@ -767,17 +1129,24 @@ export class GameApp {
 
   private async spawnPlayerAvatar(classId: HeroClassId): Promise<void> {
     const cls = HERO_CLASSES[classId];
-    await this.assets.ensureCharactersLoaded([cls.modelKey]);
+    const equippedOutfitId = this.wardrobe.equippedByHero[classId];
+    const outfit = getOutfitById(equippedOutfitId);
+    const activeModelKey = outfit ? outfit.baseModelKey : cls.modelKey;
+    await this.assets.ensureCharactersLoaded([activeModelKey]);
 
     if (this.hengdao) {
       this.hengdao.dispose();
       this.hengdao = null;
     }
+    this.playerOutfitAccessory = null;
     if (this.playerRoot) {
       this.scene.remove(this.playerRoot);
     }
 
-    const cloned = this.assets.cloneCharacter(cls.modelKey, 1.74);
+    const cloned = this.assets.cloneCharacter(activeModelKey, 1.74);
+    if (outfit) {
+      this.playerOutfitAccessory = applyOutfitStylingToCharacter(cloned.model, cloned.backBone, outfit);
+    }
 
     // Wrap character inside a visual tilt group so turning smoothly banks the body without altering world physics
     const outerRoot = new THREE.Group();
@@ -810,10 +1179,14 @@ export class GameApp {
 
       const grip = new THREE.Group();
       grip.name = 'HengdaoGripSocket';
-      if (cloned.isVrm0) {
+      if (cloned.vrmSpec === 'vrm0') {
         // VRM 0.x J_Bip_R_Hand extends along +X (right in -Z-forward frame); seat hilt in palm pointing forward!
         grip.position.set(0.075 * invScale, -0.018 * invScale, 0);
         grip.rotation.set(-Math.PI * 0.5, 0, -Math.PI * 0.05);
+      } else if (cloned.vrmSpec === 'vrm1') {
+        // VRM 1.0 faces +Z directly: J_Bip_R_Hand extends along -X; seat hilt in palm pointing forward along +Z!
+        grip.position.set(-0.075 * invScale, -0.018 * invScale, 0);
+        grip.rotation.set(Math.PI * 0.5, 0, Math.PI * 0.05);
       } else {
         grip.position.set(0.015 * invScale, 0.085 * invScale, 0.025 * invScale);
         grip.rotation.set(Math.PI * 0.5, 0, Math.PI * 0.04);
@@ -882,30 +1255,305 @@ export class GameApp {
     this.playerShieldMesh.position.y = 1.05;
     this.playerShieldMesh.visible = false;
     outerRoot.add(this.playerShieldMesh);
-  }
 
-  private async startNewGame(classId: HeroClassId, difficulty: DifficultyId): Promise<void> {
-    this.player = createInitialPlayerState(classId, difficulty);
-    this.player.currentMapId = 0;
-    this.player.currentZoneId = 'sanctuary';
-    await this.loadOpenZone('sanctuary', difficulty);
-    await this.spawnPlayerAvatar(classId);
-
-    this.mode = 'playing';
-    this.cameraRig.setAllowPointerLock(true);
-    this.hud.showInGameHud(classId);
-    this.hud.showToast(
-      `🌍 Thanh Vân Sơn Môn (320×320m) · Nhấp màn hình xoay Camera kiểu Naraka · [MMB]/[V] Khóa mục tiêu · 4 Cổng Đông/Tây/Nam/Bắc!`
+    this.chargeAuraRing = new THREE.Mesh(
+      new THREE.RingGeometry(1.15, 1.55, 32),
+      new THREE.MeshBasicMaterial({
+        color: 0x38bdf8,
+        side: THREE.DoubleSide,
+        transparent: true,
+        opacity: 0.85,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      })
     );
-    saveToLocalStorage(this.player, this.quest);
+    this.chargeAuraRing.rotation.x = -Math.PI / 2;
+    this.chargeAuraRing.position.y = 0.12;
+    this.chargeAuraRing.visible = false;
+    outerRoot.add(this.chargeAuraRing);
   }
 
-  private async continueSavedGame(): Promise<void> {
-    const saved = loadFromLocalStorage();
-    if (!saved) {
-      await this.startNewGame('KiemTu', 'tu_la');
+  private persistProgress(slot: SaveSlotId = this.currentSaveSlot, showToast = false): void {
+    const activeM = this.partyRoster[this.player.classId];
+    if (activeM) {
+      activeM.hp = this.player.hp;
+      activeM.maxHp = this.player.maxHp;
+      activeM.mp = this.player.mp;
+      activeM.maxMp = this.player.maxMp;
+      activeM.skillCds = [...this.skillCds] as [number, number, number];
+      activeM.ultCd = this.ultCd;
+      activeM.chargeCd = this.chargeCd;
+    }
+    this.currentSaveSlot = slot;
+    saveProgressToSlot(slot, {
+      player: this.player,
+      quest: this.quest,
+      position: {
+        x: Number(this.playerPos.x.toFixed(2)),
+        y: Number(this.playerPos.y.toFixed(2)),
+        z: Number(this.playerPos.z.toFixed(2)),
+        yaw: Number(this.playerYaw.toFixed(3)),
+      },
+      unlockedWaypoints: this.unlockedWaypoints,
+      activeSquad: this.activeSquad,
+      partyRoster: this.partyRoster,
+      skillForge: this.skillForge,
+      wardrobe: this.wardrobe,
+      timeOfDay: this.timeOfDay,
+      playTimeSeconds: this.playTimeSeconds,
+    });
+    if (showToast) {
+      this.audio.playCoinPickup();
+      this.hud.showToast(`💾 Đã lưu tiến trình vào Ô Lưu #${slot}!`);
+    }
+  }
+
+  private openSquadModal(): void {
+    if (this.mode !== 'playing') return;
+    this.cameraRig.exitLock(true);
+    this.hud.openSquadModal(this.activeSquad, this.partyRoster, this.player.classId);
+  }
+
+  private openSkillForgeModal(): void {
+    if (this.mode !== 'playing') return;
+    this.cameraRig.exitLock(true);
+    this.hud.openSkillForgeModal(this.player, this.skillForge, this.activeSquad);
+  }
+
+  private openWardrobeModal(): void {
+    if (this.mode !== 'playing') return;
+    this.cameraRig.exitLock(true);
+    this.hud.openWardrobeModal(this.player, this.wardrobe);
+  }
+
+  private async handleEquipOutfit(outfitId: string | null): Promise<void> {
+    const hid = this.player.classId;
+    if (!outfitId) {
+      delete this.wardrobe.equippedByHero[hid];
+      await this.spawnPlayerAvatar(hid);
+      this.audio.playPartySwap();
+      this.persistProgress();
+      this.hud.openWardrobeModal(this.player, this.wardrobe);
+      this.hud.showToast(tr(`↺ Đã khôi phục trang phục gốc cho ${HERO_CLASSES[hid].heroName}`, `↺ Restored default look for ${HERO_CLASSES[hid].heroName}`));
       return;
     }
+    const def = getOutfitById(outfitId);
+    if (!def) return;
+    if (!isOutfitUnlocked(this.wardrobe, outfitId)) {
+      const res = unlockOutfit(this.wardrobe, this.player.spiritStones, outfitId);
+      if (!res.ok) {
+        this.hud.showToast(`⚠️ ${getLanguage() === 'en' ? res.reasonEn : res.reasonVi}`);
+        return;
+      }
+      this.player.spiritStones = res.remainingStones;
+    }
+    this.wardrobe.equippedByHero[hid] = outfitId;
+    await this.spawnPlayerAvatar(hid);
+    this.audio.playBreakthrough();
+    this.vfx.spawnShockwave(this.playerPos, 3.6, def.primaryHex, 0.52);
+    this.persistProgress();
+    this.hud.openWardrobeModal(this.player, this.wardrobe, def.category);
+    this.hud.showToast(
+      tr(`👗 Đã mặc [${def.nameVi}] cho ${HERO_CLASSES[hid].heroName}!`, `👗 Equipped [${def.nameEn}] on ${HERO_CLASSES[hid].heroName}!`)
+    );
+  }
+
+  private handleUnlockAllOutfits(): void {
+    this.wardrobe.allUnlocked = true;
+    this.audio.playBreakthrough();
+    this.vfx.spawnShockwave(this.playerPos, 4.5, 0xf472b6, 0.6);
+    this.persistProgress();
+    this.hud.openWardrobeModal(this.player, this.wardrobe);
+    this.hud.showToast(tr('🎁 Đã mở khóa toàn bộ 200 bộ Outfit miễn phí!', '🎁 Unlocked all 200 Outfits for free!'));
+  }
+
+  private handleToggleLanguage(): void {
+    const next = toggleLanguage();
+    this.hud.refreshLanguage(this.mode === 'playing' ? this.player.classId : undefined, this.skillForge, this.cameraRig.sensitivity, this.cameraRig.controlMode, this.graphicsQuality);
+    this.hud.showToast(next === 'en' ? '🌐 Switched language to English' : '🌐 Đã chuyển ngôn ngữ sang Tiếng Việt');
+  }
+
+  private handleSetLanguage(lang: 'vi' | 'en'): void {
+    setLanguage(lang);
+    this.hud.refreshLanguage(this.mode === 'playing' ? this.player.classId : undefined, this.skillForge, this.cameraRig.sensitivity, this.cameraRig.controlMode, this.graphicsQuality);
+    this.hud.showToast(lang === 'en' ? '🌐 Switched language to English' : '🌐 Đã chuyển ngôn ngữ sang Tiếng Việt');
+  }
+
+  private handleUpgradeHeroSkill(heroId: HeroClassId, slot: SkillSlotKey): void {
+    const res = upgradeHeroSkill(this.skillForge, this.player.spiritStones, heroId, slot);
+    if (!res.ok) {
+      this.hud.showToast(`⚠️ ${res.reason}`);
+      return;
+    }
+    this.player.spiritStones = res.remainingStones;
+    this.audio.playBreakthrough();
+    this.vfx.spawnShockwave(this.playerPos, 3.8, 0xfbbf24, 0.55);
+    this.persistProgress();
+    this.hud.rebuildHotbar(this.player.classId, this.skillForge);
+    this.hud.openSkillForgeModal(this.player, this.skillForge, this.activeSquad, 'upgrade');
+    this.hud.showToast(`⬆️ Đã nâng kỹ năng lên Lv.${res.newLevel}! (${res.reason})`);
+  }
+
+  private handleUnlockScroll(scrollId: ImmortalScrollId): void {
+    const res = unlockImmortalScroll(this.skillForge, this.player.spiritStones, scrollId);
+    if (!res.ok) {
+      this.hud.showToast(`⚠️ ${res.reason}`);
+      return;
+    }
+    this.player.spiritStones = res.remainingStones;
+    this.skillForge.equippedExtra = { kind: 'scroll', scrollId };
+    this.audio.playBreakthrough();
+    this.persistProgress();
+    this.hud.rebuildHotbar(this.player.classId, this.skillForge);
+    this.hud.openSkillForgeModal(this.player, this.skillForge, this.activeSquad, 'scrolls');
+    this.hud.showToast(`📜 ${res.reason} — Đã gắn vào phím [X]!`);
+  }
+
+  private handleEquipScroll(scrollId: ImmortalScrollId): void {
+    if (!this.skillForge.unlockedScrolls.includes(scrollId)) return;
+    this.skillForge.equippedExtra = { kind: 'scroll', scrollId };
+    this.audio.playPartySwap();
+    this.persistProgress();
+    this.hud.rebuildHotbar(this.player.classId, this.skillForge);
+    this.hud.openSkillForgeModal(this.player, this.skillForge, this.activeSquad, 'scrolls');
+    this.hud.showToast(`✨ Đã trang bị Bí Kíp lên phím [X]!`);
+  }
+
+  private handleFuseSkills(sourceA: FusionIngredientRef, sourceB: FusionIngredientRef): void {
+    const fused = fuseSkills(sourceA, sourceB, this.skillForge);
+    this.skillForge.fusedSkills.unshift(fused);
+    if (this.skillForge.fusedSkills.length > 3) {
+      this.skillForge.fusedSkills.pop();
+    }
+    this.skillForge.equippedExtra = { kind: 'fused', fusedId: fused.id };
+    this.audio.playBreakthrough();
+    this.vfx.spawnShockwave(this.playerPos, 4.6, fused.colorHex, 0.65);
+    this.persistProgress();
+    this.hud.rebuildHotbar(this.player.classId, this.skillForge);
+    this.hud.openSkillForgeModal(this.player, this.skillForge, this.activeSquad, 'fusion');
+    this.hud.showToast(`🔥 Luyện thành công Hợp Kích [${fused.name}] — Đã gắn lên phím [X]!`);
+  }
+
+  private handleEquipFusedSkill(fusedId: string): void {
+    const f = this.skillForge.fusedSkills.find((x) => x.id === fusedId);
+    if (!f) return;
+    this.skillForge.equippedExtra = { kind: 'fused', fusedId };
+    this.audio.playPartySwap();
+    this.persistProgress();
+    this.hud.rebuildHotbar(this.player.classId, this.skillForge);
+    this.hud.openSkillForgeModal(this.player, this.skillForge, this.activeSquad, 'fusion');
+    this.hud.showToast(`✨ Đã gắn Hợp Kích [${f.name}] lên phím [X]!`);
+  }
+
+  private handleDeleteFusedSkill(fusedId: string): void {
+    this.skillForge.fusedSkills = this.skillForge.fusedSkills.filter((x) => x.id !== fusedId);
+    if (this.skillForge.equippedExtra.kind === 'fused' && this.skillForge.equippedExtra.fusedId === fusedId) {
+      this.skillForge.equippedExtra = { kind: 'scroll', scrollId: 'van_kiem_quy_tong' };
+    }
+    this.persistProgress();
+    this.hud.rebuildHotbar(this.player.classId, this.skillForge);
+    this.hud.openSkillForgeModal(this.player, this.skillForge, this.activeSquad, 'fusion');
+  }
+
+  private async setSquadSlot(slotIdx: number, heroId: HeroClassId): Promise<void> {
+    if (slotIdx < 0 || slotIdx > 3) return;
+    const existingIdx = this.activeSquad.indexOf(heroId);
+    if (existingIdx >= 0 && existingIdx !== slotIdx) {
+      const tmp = this.activeSquad[slotIdx];
+      this.activeSquad[slotIdx] = heroId;
+      this.activeSquad[existingIdx] = tmp;
+    } else {
+      this.activeSquad[slotIdx] = heroId;
+    }
+    if (!this.activeSquad.includes(this.player.classId)) {
+      await this.quickSwapParty(this.activeSquad[0]);
+    }
+    void this.assets.ensureCharactersLoaded([HERO_CLASSES[heroId].modelKey]);
+    this.audio.playPartySwap();
+    this.persistProgress();
+    this.hud.openSquadModal(this.activeSquad, this.partyRoster, this.player.classId);
+    this.hud.showToast(`👥 Đã xếp ${HERO_CLASSES[heroId].heroName} vào vị trí [F${slotIdx + 1}]!`);
+  }
+
+  private async handleLoadCustomVrm(heroId: HeroClassId, buffer: ArrayBuffer, fileName: string): Promise<void> {
+    const hero = HERO_CLASSES[heroId];
+    try {
+      const spec = await this.assets.loadCustomVrmFromBuffer(hero.modelKey, buffer);
+      if (this.player.classId === heroId) {
+        await this.spawnPlayerAvatar(heroId);
+      }
+      this.audio.playBreakthrough();
+      this.hud.showToast(`✨ Đã nạp ${fileName} (${spec.toUpperCase()}) cho ${hero.heroName}!`);
+    } catch {
+      this.hud.showToast('❌ File .vrm không hợp lệ hoặc bị lỗi cấu trúc!');
+    }
+  }
+
+  private async handleRestoreDefaultVrm(heroId: HeroClassId): Promise<void> {
+    const hero = HERO_CLASSES[heroId];
+    if (this.assets.restoreDefaultVrm(hero.modelKey)) {
+      if (this.player.classId === heroId) {
+        await this.spawnPlayerAvatar(heroId);
+      }
+      this.hud.showToast(`↺ Đã khôi phục ngoại hình mặc định cho ${hero.heroName}.`);
+    }
+  }
+
+  private openSaveModal(): void {
+    this.cameraRig.exitLock();
+    this.hud.openSaveManagerModal(listSaveSlots(), this.currentSaveSlot, this.mode === 'playing');
+  }
+
+  private handleSaveToSlot(slot: SaveSlotId): void {
+    if (this.mode !== 'playing') return;
+    this.persistProgress(slot, true);
+    this.hud.openSaveManagerModal(listSaveSlots(), this.currentSaveSlot, true);
+  }
+
+  private async handleLoadFromSlot(slot: SaveSlotId): Promise<void> {
+    const saved = loadProgressFromSlot(slot);
+    if (!saved) {
+      this.hud.showToast(`Ô Lưu #${slot} đang trống!`);
+      return;
+    }
+    this.hud.closeModal();
+    await this.applySavedDataV2(saved);
+  }
+
+  private handleDeleteSaveSlot(slot: SaveSlotId): void {
+    deleteSaveSlot(slot);
+    this.hud.showToast(`🗑️ Đã xóa dữ liệu Ô Lưu #${slot}.`);
+    this.hud.openSaveManagerModal(listSaveSlots(), this.currentSaveSlot, this.mode === 'playing');
+  }
+
+  private handleExportSaveSlot(slot: SaveSlotId): void {
+    const json = exportSaveSlotJson(slot);
+    if (!json) {
+      this.hud.showToast(`Ô Lưu #${slot} không có dữ liệu để xuất!`);
+      return;
+    }
+    const blob = new Blob([json], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `thanh-van-save-slot-${slot}.json`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    this.hud.showToast(`⬇️ Đã xuất file thanh-van-save-slot-${slot}.json!`);
+  }
+
+  private handleImportSaveSlot(slot: SaveSlotId, raw: string): void {
+    const imported = importSaveSlotJson(raw, slot);
+    if (!imported) {
+      this.hud.showToast('❌ File JSON không hợp lệ — không thể nhập tiến trình!');
+      return;
+    }
+    this.audio.playBreakthrough();
+    this.hud.showToast(`⬆️ Đã nhập tiến trình vào Ô Lưu #${slot}! Bấm "📂 Tải" để vào game.`);
+    this.hud.openSaveManagerModal(listSaveSlots(), this.currentSaveSlot, this.mode === 'playing');
+  }
+
+  private async applySavedDataV2(saved: SaveDataV2): Promise<void> {
     const diff: DifficultyId =
       saved.player.difficulty === 'pham_nhan' || saved.player.difficulty === 'dia_nguc'
         ? saved.player.difficulty
@@ -917,6 +1565,9 @@ export class GameApp {
       ? saved.player.currentZoneId
       : 'sanctuary';
 
+    this.currentSaveSlot = saved.slot;
+    this.playTimeSeconds = saved.playTimeSeconds ?? 0;
+    this.timeOfDay = saved.timeOfDay ?? 'day';
     this.player = {
       ...createInitialPlayerState(saved.player.classId, diff),
       ...saved.player,
@@ -927,26 +1578,113 @@ export class GameApp {
       bladeSpirit: typeof saved.player.bladeSpirit === 'number' ? saved.player.bladeSpirit : 40,
       bladeForm: saved.player.bladeForm === 1 || saved.player.bladeForm === 2 ? saved.player.bladeForm : 0,
     };
+    this.quest = { ...saved.quest };
+    this.unlockedWaypoints.clear();
+    for (const w of saved.unlockedWaypoints) this.unlockedWaypoints.add(w);
+    this.unlockedWaypoints.add('wp-sanctuary');
+
+    this.activeSquad = saved.activeSquad.length > 0 ? [...saved.activeSquad] : buildDefaultSquadFor(this.player.classId);
+    this.partyRoster = createPartyRoster(this.player);
+    if (saved.partyRoster) {
+      for (const [k, v] of Object.entries(saved.partyRoster)) {
+        const cid = k as HeroClassId;
+        if (this.partyRoster[cid] && v) {
+          this.partyRoster[cid] = {
+            ...this.partyRoster[cid],
+            ...v,
+            skillCds: [0, 0, 0],
+            ultCd: 0,
+            chargeCd: 0,
+          };
+        }
+      }
+    }
+    this.skillCds = [0, 0, 0];
+    this.ultCd = 0;
+    this.chargeCd = 0;
+    this.extraSkillCd = 0;
+    this.skillForge = cloneSkillForgeState(saved.skillForge);
+    this.wardrobe = cloneWardrobeState(saved.wardrobe);
+
+    // Clamp legacy save coordinates cleanly inside the redesigned 1,040m Open World playable radius
+    let safePos = saved.position ? { ...saved.position } : undefined;
+    if (isSavedOpenWorld && safePos) {
+      const dist = Math.hypot(safePos.x, safePos.z);
+      if (dist > OPEN_ZONE_PLAYABLE_RADIUS - 24) {
+        safePos = undefined;
+      }
+    }
 
     if (isSavedOpenWorld) {
-      await this.loadOpenZone(savedZone, diff);
+      await this.loadOpenZone(
+        savedZone,
+        diff,
+        safePos ? { x: safePos.x, z: safePos.z } : undefined
+      );
     } else {
       await this.loadMapWorld(mapId, diff, mapId > 1);
     }
+    if (safePos && this.world) {
+      const gy = this.world.getGroundHeight(safePos.x, safePos.z);
+      this.playerPos.set(safePos.x, Math.max(gy, safePos.y), safePos.z);
+      this.playerYaw = safePos.yaw;
+      this.cameraRig.recenterBehind(this.playerYaw);
+      this.cameraRig.snapTo(this.playerPos);
+    }
     await this.spawnPlayerAvatar(this.player.classId);
+    void this.assets.ensureCharactersLoaded(this.activeSquad.map((id) => HERO_CLASSES[id].modelKey));
 
     this.mode = 'playing';
+    this.audio.unlockAndStartBgm();
     this.cameraRig.setAllowPointerLock(true);
-    this.hud.showInGameHud(this.player.classId);
+    this.hud.showInGameHud(this.player.classId, this.skillForge);
     this.hud.showToast(
-      isSavedOpenWorld
-        ? `🌍 Tiếp tục du ngoạn ${getOpenWorldRegion(savedZone).name} · ${HERO_CLASSES[this.player.classId].heroName}!`
-        : `Tiếp tục Tầng #${mapId} · ${HERO_CLASSES[this.player.classId].heroName} (${REALMS[this.player.realmIndex].name})!`
+      `📂 Đã tải Ô Lưu #${saved.slot} · ${HERO_CLASSES[this.player.classId].heroName} (${REALMS[this.player.realmIndex].name} · Cấp ${this.player.level})!`
     );
   }
 
+  private async startNewGame(classId: HeroClassId, difficulty: DifficultyId): Promise<void> {
+    this.player = createInitialPlayerState(classId, difficulty);
+    this.player.currentMapId = 0;
+    this.player.currentZoneId = 'sanctuary';
+    this.playTimeSeconds = 0;
+    this.autoSaveTimer = 0;
+    this.activeSquad = buildDefaultSquadFor(classId);
+    this.partyRoster = createPartyRoster(this.player);
+    this.skillCds = [0, 0, 0];
+    this.ultCd = 0;
+    this.chargeCd = 0;
+    this.extraSkillCd = 0;
+    this.skillForge = createInitialSkillForgeState();
+    this.wardrobe = createInitialWardrobeState();
+    await this.loadOpenZone('sanctuary', difficulty);
+    await this.spawnPlayerAvatar(classId);
+    void this.assets.ensureCharactersLoaded(this.activeSquad.map((id) => HERO_CLASSES[id].modelKey));
+
+    this.mode = 'playing';
+    this.audio.unlockAndStartBgm();
+    this.cameraRig.setAllowPointerLock(true);
+    this.hud.showInGameHud(classId, this.skillForge);
+    this.hud.showToast(
+      tr(
+        '🌍 24 Nhân Vật (21 Nữ · 3 Nam) · [O] Tủ Đồ 200 Outfit · [K] Ghép Skill · [U] Đội Hình!',
+        '🌍 24 Heroes (21F · 3M) · [O] 200 Outfits · [K] Skill Forge · [U] Squad!'
+      )
+    );
+    this.persistProgress();
+  }
+
+  private async continueSavedGame(): Promise<void> {
+    const saved = loadFromLocalStorage();
+    if (!saved) {
+      await this.startNewGame('KiemTu', 'tu_la');
+      return;
+    }
+    await this.applySavedDataV2(saved);
+  }
+
   private async returnToTitle(): Promise<void> {
-    saveToLocalStorage(this.player, this.quest);
+    this.persistProgress();
     this.cameraRig.setAllowPointerLock(false);
     this.hud.closeModal();
     this.mode = 'title';
@@ -975,6 +1713,9 @@ export class GameApp {
     this.player.hp = this.player.maxHp;
     this.player.mp = this.player.maxMp;
     this.player.bladeForm = 0;
+    this.chargeCd = 0;
+    this.cancelChargeSkill(true);
+    syncPartyStatsToProgression(this.partyRoster, this.player, true);
     this.hengdao?.setForm(0);
     this.qinggong = createInitialQinggongState();
 
@@ -1003,6 +1744,13 @@ export class GameApp {
         this.playerRoot.position.copy(this.playerPos);
         this.playerRoot.rotation.y = this.playerYaw;
       }
+      // Keep warm anime face fill light gently positioned in front/above the heroine
+      this.playerFillLight.position.set(
+        this.playerPos.x + Math.sin(this.playerYaw) * 1.45,
+        this.playerPos.y + 1.95,
+        this.playerPos.z + Math.cos(this.playerYaw) * 1.45
+      );
+      this.playerFillLight.intensity = this.timeOfDay === 'night' ? 1.45 : this.timeOfDay === 'sunset' ? 1.2 : 0.95;
       this.cameraRig.recenterBehind(this.playerYaw);
       this.cameraRig.snapTo(this.playerPos);
     }
@@ -1015,7 +1763,7 @@ export class GameApp {
         ? '✨ Đã hồi sinh tại Quảng Trường Thanh Vân Sơn Môn với đầy Sinh Lực & Linh Lực!'
         : `✨ Đã hồi sinh tại đầu Tầng #${this.player.currentMapId} với đầy Sinh Lực & Linh Lực!`
     );
-    saveToLocalStorage(this.player, this.quest);
+    this.persistProgress();
   }
 
   private attachHengdaoTo(mount: 'back' | 'hand', withBurst: boolean): void {
@@ -1047,12 +1795,12 @@ export class GameApp {
     if (this.weaponMount === 'back') {
       this.weaponDrawTimer = 999; // Keep drawn until player presses F again or attacks reset timer
       this.attachHengdaoTo('hand', true);
-      this.audio.playSlash();
+      this.audio.playDrawSword();
       this.hud.showToast('⚔️ Đã rút Trảm Yêu Hoành Đao ra tay!');
     } else {
       this.weaponDrawTimer = 0;
       this.attachHengdaoTo('back', true);
-      this.audio.playDash();
+      this.audio.playDrawSword();
       this.hud.showToast('✨ Đã vắt Trảm Yêu Hoành Đao sau lưng!');
     }
   }
@@ -1096,15 +1844,27 @@ export class GameApp {
     }
   }
 
-  private openElderDialog(): void {
+  private openElderDialog(spokenElder?: ElderInstance): void {
     this.cameraRig.exitLock();
     const res = onTalkToElder(this.quest);
+    const activeElder = spokenElder ?? this.world?.elders?.[0];
     if (res.toast) {
       this.hud.showToast(res.toast);
-      this.world?.elder.animator.playOnce('cheer', 0.8, 1.15);
-      saveToLocalStorage(this.player, this.quest);
+      (activeElder?.animator ?? this.world?.elder.animator)?.playOnce('cheer', 0.8, 1.15);
+      this.persistProgress();
     }
-    this.hud.openElderModal(this.player, this.quest);
+    this.hud.openElderModal(
+      this.player,
+      this.quest,
+      activeElder
+        ? {
+            name: activeElder.name,
+            title: activeElder.title,
+            gender: activeElder.gender,
+            greeting: activeElder.greeting,
+          }
+        : undefined
+    );
   }
 
   private handleBreakthrough(): void {
@@ -1120,7 +1880,10 @@ export class GameApp {
       this.vfx.spawnBurst(this.playerPos.clone().add(new THREE.Vector3(0, 1.2, 0)), realm.auraColor, 24);
       this.playerAnimator?.playOnce('cheer', 0.75, 1.2);
       this.cameraRig.addShake(0.28);
-      saveToLocalStorage(this.player, this.quest);
+      syncPartyStatsToProgression(this.partyRoster, this.player, true);
+      this.skillForge.skillPoints += 3;
+      this.persistProgress();
+      this.hud.showToast(`⚡ Đột phá thành công! Nhận +3 Điểm Tu Luyện Kỹ Năng [K]!`);
     }
     this.hud.openElderModal(this.player, this.quest);
   }
@@ -1129,7 +1892,7 @@ export class GameApp {
     if (buyPillFromElder(this.player, 25)) {
       this.audio.playChestOpen();
       this.hud.showToast('Đã mua 1 Trúc Cơ Đan (-25 Linh Thạch). Nhấn Q trong trận để hồi phục!');
-      saveToLocalStorage(this.player, this.quest);
+      this.persistProgress();
     } else {
       this.hud.showToast('Không đủ 25 Linh Thạch để mua Đan Dược!');
     }
@@ -1139,12 +1902,13 @@ export class GameApp {
   private async handleSwitchClass(next: HeroClassId): Promise<void> {
     if (this.player.classId === next) return;
     switchHeroClass(this.player, next);
+    syncPartyStatsToProgression(this.partyRoster, this.player, false);
     await this.spawnPlayerAvatar(next);
-    this.hud.rebuildHotbar(next);
+    this.hud.rebuildHotbar(next, this.skillForge);
     this.vfx.spawnShockwave(this.playerPos, 3.0, 0x38bdf8, 0.45);
     this.audio.playCast();
     this.hud.showToast(`Đã chuyển tu luyện sang ${HERO_CLASSES[next].heroName} — ${HERO_CLASSES[next].title}!`);
-    saveToLocalStorage(this.player, this.quest);
+    this.persistProgress();
     this.hud.openElderModal(this.player, this.quest);
   }
 
@@ -1163,7 +1927,11 @@ export class GameApp {
 
   private tryDash(): void {
     if (this.dashCd > 0 || this.player.hp <= 0) return;
-    // Instant Dodge-Cancel: breaks out of ANY attack/recovery animation cleanly!
+    // Instant Dodge-Cancel: breaks out of ANY attack, charge-up, or recovery animation cleanly!
+    if (this.chargeActive) {
+      this.cancelChargeSkill(true);
+      this.hud.showToast('💨 Né đòn hủy Tụ Lực (hoàn 100% MP & hồi chiêu)!');
+    }
     this.playerAnimator?.cancelOneShot();
     this.bufferedAction = null;
     this.lungeVel.set(0, 0, 0);
@@ -1275,11 +2043,23 @@ export class GameApp {
     if (this.player.hp <= 0 || !this.world) return;
     const idx = slot - 1;
     const cls = HERO_CLASSES[this.player.classId];
-    const skill = cls.skills[idx];
+    const baseSkill = cls.skills[idx];
+    const slotKey: SkillSlotKey = slot === 1 ? 's1' : slot === 2 ? 's2' : 's3';
+    const skillLv = getHeroSkillLevel(this.skillForge, this.player.classId, slotKey);
+    const scaled = getScaledSkillStats(baseSkill.damageMultiplier, baseSkill.cooldown, baseSkill.radius, skillLv);
+    const skill = {
+      ...baseSkill,
+      damageMultiplier: scaled.damageMultiplier,
+      cooldown: scaled.cooldown,
+      radius: scaled.radius,
+    };
 
-    if (this.skillCds[idx] > 0) return;
+    if (this.skillCds[idx] > 0) {
+      this.hud.pulseSkillError(String(slot));
+      return;
+    }
     if (this.player.mp < skill.mpCost) {
-      this.hud.showToast(`Không đủ Linh Lực cho ${skill.name} (cần ${skill.mpCost} MP)!`);
+      this.hud.pulseSkillError(String(slot));
       return;
     }
 
@@ -1287,6 +2067,14 @@ export class GameApp {
     this.skillCds[idx] = skill.cooldown;
     this.drawWeaponToHand(3.0);
     this.hengdao?.triggerSlashTrail(0.78);
+
+    // Lv.3 & Lv.5 Skill Breakthrough bonus pulse!
+    if (scaled.extraHits > 0) {
+      this.vfx.spawnThunderAuraBurst(this.playerPos, skill.colorHex);
+      if (scaled.extraHits >= 2) {
+        this.vfx.spawnLightningBolt(this.playerPos.clone(), skill.colorHex, 0.9, false);
+      }
+    }
 
     const nearest = this.findCombatTarget(Math.max(skill.range, 8));
     if (nearest) {
@@ -1418,16 +2206,79 @@ export class GameApp {
         break;
       }
       case 'heal_buff': {
-        const healAmt = Math.round(this.player.maxHp * 0.38);
-        this.player.hp = Math.min(this.player.maxHp, this.player.hp + healAmt);
+        const ratio = skill.element === 'Thuy' ? 0.42 : 0.36;
+        healActiveSquad(this.partyRoster, this.activeSquad, this.player, ratio);
+        const healAmt = Math.round(this.player.maxHp * ratio);
         this.player.hasteTimer = 6.0;
         gainBladeSpirit(this.player, 20);
         this.playerAnimator?.playOnce('castRaise', 0.42, 1.35);
         this.audio.playHeal();
-        this.audio.playElectricCrack(0.05);
-        this.vfx.spawnShockwave(this.playerPos, 3.2, skill.colorHex, 0.55);
-        this.vfx.spawnThunderAuraBurst(this.playerPos, 0x34d399);
-        this.hud.spawnFloatingNumber(this.playerPos.clone().add(new THREE.Vector3(0, 2.3, 0)), `+${healAmt} HP · LÔI TỐC`, '#34d399', 17);
+        this.vfx.spawnShockwave(this.playerPos, 4.2, skill.colorHex, 0.58);
+        this.vfx.spawnThunderAuraBurst(this.playerPos, skill.colorHex);
+        this.hud.spawnFloatingNumber(
+          this.playerPos.clone().add(new THREE.Vector3(0, 2.35, 0)),
+          `${skill.icon} HỒI TOÀN ĐỘI +${healAmt} HP!`,
+          '#34d399',
+          17
+        );
+        break;
+      }
+      case 'water_surge': {
+        this.playerAnimator?.playOnce('attack3', 0.42, 1.5);
+        this.lungeVel.copy(dir).multiplyScalar(4.8);
+        this.audio.playCast();
+        this.vfx.spawnShockwave(this.playerPos, 4.8, skill.colorHex, 0.52);
+        this.vfx.spawnSlashArc(this.playerPos, this.playerYaw, skill.colorHex, 4.4);
+        gainBladeSpirit(this.player, 18);
+        this.vfx.spawnBladeWave({
+          origin: this.playerPos.clone().add(new THREE.Vector3(0, 1.2, 0)).addScaledVector(dir, 0.9),
+          direction: dir,
+          speed: 16.5,
+          damage: Math.round(atk * skill.damageMultiplier),
+          element: 'Thuy',
+          color: skill.colorHex,
+          scale: 1.7,
+        });
+        this.applyConeMeleeDamage(5.8, Math.PI * 0.9, skill.damageMultiplier * 0.65, 'Thuy');
+        break;
+      }
+      case 'earth_slam': {
+        this.playerAnimator?.playOnce('attack3', 0.5, 1.45);
+        this.audio.playBreakthrough();
+        this.cameraRig.addShake(0.36);
+        this.vfx.spawnShockwave(this.playerPos, skill.radius, skill.colorHex, 0.62);
+        this.vfx.spawnBurst(this.playerPos.clone().add(new THREE.Vector3(0, 0.6, 0)), skill.colorHex, 24);
+        gainBladeSpirit(this.player, 24);
+        for (const e of this.enemies.enemies) {
+          if (e.state !== 'dead' && e.position.distanceTo(this.playerPos) <= skill.radius + 0.8) {
+            if (!e.archetype.isBoss) e.stunTimer = Math.max(e.stunTimer, 1.2);
+            e.defShredTimer = Math.max(e.defShredTimer, 6.0);
+            this.dealDamageToEnemy(e, skill.damageMultiplier, 'Tho');
+          }
+        }
+        break;
+      }
+      case 'blood_vortex': {
+        this.playerAnimator?.playOnce('spin', 0.55, 1.65);
+        this.audio.playSlash();
+        this.audio.playHit(true);
+        this.cameraRig.addShake(0.28);
+        this.vfx.spawnShockwave(this.playerPos, skill.radius, skill.colorHex, 0.55);
+        this.vfx.spawnSlashArc(this.playerPos, this.playerYaw, skill.colorHex, skill.radius * 0.85);
+        this.vfx.spawnBurst(this.playerPos.clone().add(new THREE.Vector3(0, 1.1, 0)), skill.colorHex, 22);
+        gainBladeSpirit(this.player, 24);
+        let hits = 0;
+        for (const e of this.enemies.enemies) {
+          if (e.state !== 'dead' && e.position.distanceTo(this.playerPos) <= skill.radius + 0.8) {
+            hits++;
+            this.dealDamageToEnemy(e, skill.damageMultiplier, skill.element, 0.3);
+          }
+        }
+        if (hits > 0) {
+          const leech = Math.round(this.player.maxHp * Math.min(0.32, hits * 0.08));
+          this.player.hp = Math.min(this.player.maxHp, this.player.hp + leech);
+          this.hud.spawnFloatingNumber(this.playerPos.clone().add(new THREE.Vector3(0, 2.3, 0)), `🩸 HÚT MÁU +${leech}`, '#fb7185', 16);
+        }
         break;
       }
       case 'fan_projectiles': {
@@ -1455,52 +2306,716 @@ export class GameApp {
   }
 
   /**
-   * [4] ⚡ LÔI TỔ GIÁNG LÂM — Thunder Ancestor Ultimate Storm (available to all 3 heroines!):
-   * Opens a colossal 9m Bagua Thunder Domain and rains 7 waves of multi-branching sky lightning
-   * + Chain Lightning over 2.4s with rolling thunderclap audio & dynamic PointLight sky flashes!
+   * [4] UNIQUE SIGNATURE ULTIMATE FOR EVERY ONE OF THE 8 FEMALE HEROINES!
    */
-  private castThunderAncestorUlt(): void {
+  private castHeroUltimate(): void {
     if (this.player.hp <= 0 || !this.world) return;
-    if (this.ultCd > 0) return;
-    const mpCost = 40;
-    if (this.player.mp < mpCost) {
-      this.hud.showToast(`Không đủ Linh Lực cho ⚡ Lôi Tổ Giáng Lâm (cần ${mpCost} MP)!`);
+    if (this.ultCd > 0) {
+      this.hud.pulseSkillError('4');
+      return;
+    }
+    const cls = HERO_CLASSES[this.player.classId];
+    const baseUlt = cls.ultimate;
+    const ultLv = getHeroSkillLevel(this.skillForge, this.player.classId, 'ult');
+    const ultScaled = getScaledSkillStats(baseUlt.damageMultiplier, baseUlt.cooldown, baseUlt.radius, ultLv);
+    const ult = {
+      ...baseUlt,
+      damageMultiplier: ultScaled.damageMultiplier,
+      cooldown: ultScaled.cooldown,
+      radius: ultScaled.radius,
+    };
+    if (this.player.mp < ult.mpCost) {
+      this.hud.pulseSkillError('4');
       return;
     }
 
-    this.player.mp -= mpCost;
-    this.ultCd = 14.0;
-    this.drawWeaponToHand(3.4);
+    this.player.mp -= ult.mpCost;
+    this.ultCd = ult.cooldown;
+    this.drawWeaponToHand(3.6);
     this.hengdao?.triggerSlashTrail(1.0);
     this.playerAnimator?.playOnce('castRaise', 0.55, 1.35);
-    gainBladeSpirit(this.player, 30);
+    gainBladeSpirit(this.player, 32);
 
-    const nearest = this.findCombatTarget(14);
+    const nearest = this.findCombatTarget(15);
     const fwd = this.cameraRig.getForwardFlat();
-    const stormCenter = nearest
-      ? nearest.position.clone()
-      : this.playerPos.clone().addScaledVector(fwd, 5.0);
+    const center = nearest ? nearest.position.clone() : this.playerPos.clone().addScaledVector(fwd, 5.2);
     if (nearest) {
       this.playerYaw = Math.atan2(nearest.position.x - this.playerPos.x, nearest.position.z - this.playerPos.z);
     }
 
-    this.audio.playThunderAncestorUlt();
-    this.cameraRig.addShake(0.45);
-    this.vfx.spawnThunderDomain(stormCenter, 9.2, 2.75, 0xa855f7);
-    this.vfx.spawnThunderAuraBurst(this.playerPos, 0xa855f7);
+    this.hitStopTimer = 0.055;
+    sharedStyleUniforms.uImpactPulse.value = 0.95;
+    this.cameraRig.addShake(0.46);
+    this.vfx.spawnUniqueUltimateVfx(ult.kind, center, ult.radius, ult.colorHex);
     this.hud.spawnFloatingNumber(
-      this.playerPos.clone().add(new THREE.Vector3(0, 2.55, 0)),
-      '⚡ LÔI TỔ GIÁNG LÂM!',
-      '#e879f9',
+      this.playerPos.clone().add(new THREE.Vector3(0, 2.6, 0)),
+      `${ult.icon} ${ult.name.toUpperCase()}!`,
+      ult.colorCss,
       22
     );
 
-    this.activeThunderStorms.push({
-      center: stormCenter,
-      radius: 9.2,
-      strikesLeft: 7,
-      timer: 0,
-    });
+    switch (ult.kind) {
+      case 'thunder_ancestor': {
+        this.audio.playThunderAncestorUlt();
+        this.vfx.spawnThunderAuraBurst(this.playerPos, ult.colorHex);
+        this.activeThunderStorms.push({ center, radius: ult.radius, strikesLeft: 7, timer: 0 });
+        break;
+      }
+      case 'frost_domain': {
+        this.audio.playBreakthrough();
+        this.audio.playElementalReaction('melt');
+        for (const e of this.enemies.enemies) {
+          if (e.state !== 'dead' && e.position.distanceTo(center) <= ult.radius + 1.0) {
+            if (!e.archetype.isBoss) e.stunTimer = Math.max(e.stunTimer, 2.8);
+            this.dealDamageToEnemy(e, ult.damageMultiplier, 'Kim', 0.35);
+          }
+        }
+        break;
+      }
+      case 'phoenix_flame': {
+        this.audio.playLightning(true);
+        this.audio.playElementalReaction('overload');
+        for (const e of this.enemies.enemies) {
+          if (e.state !== 'dead' && e.position.distanceTo(center) <= ult.radius + 1.0) {
+            e.burningTimer = Math.max(e.burningTimer, 5.5);
+            e.burningTickTimer = 0.45;
+            this.dealDamageToEnemy(e, ult.damageMultiplier, 'Hoa', 0.3);
+          }
+        }
+        break;
+      }
+      case 'lotus_bloom': {
+        this.audio.playBreakthrough();
+        this.audio.playHeal();
+        healActiveSquad(this.partyRoster, this.activeSquad, this.player, 0.45);
+        this.applyRadiusDamage(center, ult.radius, ult.damageMultiplier, 'Moc');
+        this.hud.showToast('🌿 Thanh Đế Vạn Hoa Kiếm Trận đã hồi 45% HP cho toàn bộ Đội Hình 4 Nữ Tu!');
+        break;
+      }
+      case 'water_dragon': {
+        this.audio.playGateOpen();
+        this.audio.playHeal();
+        healActiveSquad(this.partyRoster, this.activeSquad, this.player, 0.3);
+        for (const e of this.enemies.enemies) {
+          if (e.state !== 'dead' && e.position.distanceTo(center) <= ult.radius + 1.0) {
+            if (!e.archetype.isBoss) e.stunTimer = Math.max(e.stunTimer, 1.4);
+            this.dealDamageToEnemy(e, ult.damageMultiplier, 'Thuy', 0.25);
+          }
+        }
+        break;
+      }
+      case 'blood_moon': {
+        this.audio.playSlash();
+        this.audio.playChargeRelease(3);
+        let hits = 0;
+        for (const e of this.enemies.enemies) {
+          if (e.state !== 'dead' && e.position.distanceTo(center) <= ult.radius + 1.0) {
+            hits++;
+            this.dealDamageToEnemy(e, ult.damageMultiplier, 'Hoa', 1.0);
+          }
+        }
+        if (hits > 0) {
+          const heal = Math.round(this.player.maxHp * Math.min(0.48, hits * 0.12));
+          this.player.hp = Math.min(this.player.maxHp, this.player.hp + heal);
+        }
+        break;
+      }
+      case 'golden_meteor': {
+        this.audio.playBreakthrough();
+        this.audio.playChargeRelease(3);
+        for (const e of this.enemies.enemies) {
+          if (e.state !== 'dead' && e.position.distanceTo(center) <= ult.radius + 1.2) {
+            if (!e.archetype.isBoss) e.stunTimer = Math.max(e.stunTimer, 2.5);
+            e.defShredTimer = Math.max(e.defShredTimer, 9.0);
+            this.dealDamageToEnemy(e, ult.damageMultiplier, 'Tho', 0.45);
+          }
+        }
+        break;
+      }
+      case 'starlight_rain': {
+        this.audio.playThunderAncestorUlt();
+        this.vfx.spawnSwordRain(center, ult.radius * 0.85, ult.colorHex);
+        this.applyRadiusDamage(center, ult.radius, ult.damageMultiplier, 'Kim');
+        break;
+      }
+      case 'cat_flash_dance': {
+        this.audio.playSlash();
+        this.audio.playHeal();
+        const heal = Math.round(this.player.maxHp * 0.28);
+        this.player.hp = Math.min(this.player.maxHp, this.player.hp + heal);
+        for (const e of this.enemies.enemies) {
+          if (e.state !== 'dead' && e.position.distanceTo(center) <= ult.radius + 1.0) {
+            if (!e.archetype.isBoss) e.stunTimer = Math.max(e.stunTimer, 1.8);
+            this.dealDamageToEnemy(e, ult.damageMultiplier, 'Kim', 1.0);
+          }
+        }
+        break;
+      }
+      case 'kimono_iaido': {
+        this.audio.playSlash();
+        this.audio.playLightning(true);
+        this.vfx.spawnThunderAuraBurst(this.playerPos, ult.colorHex);
+        for (const e of this.enemies.enemies) {
+          if (e.state !== 'dead' && e.position.distanceTo(center) <= ult.radius + 1.1) {
+            if (!e.archetype.isBoss) e.stunTimer = Math.max(e.stunTimer, 2.4);
+            this.dealDamageToEnemy(e, ult.damageMultiplier, 'Loi', 0.65);
+          }
+        }
+        break;
+      }
+      case 'dragon_emperor_seal': {
+        this.audio.playBreakthrough();
+        this.audio.playElementalReaction('overload');
+        this.player.shieldTimer = Math.max(this.player.shieldTimer, 7.5);
+        for (const e of this.enemies.enemies) {
+          if (e.state !== 'dead' && e.position.distanceTo(center) <= ult.radius + 1.2) {
+            e.burningTimer = Math.max(e.burningTimer, 5.5);
+            e.burningTickTimer = 0.45;
+            if (!e.archetype.isBoss) e.stunTimer = Math.max(e.stunTimer, 2.0);
+            this.dealDamageToEnemy(e, ult.damageMultiplier, 'Hoa', 0.4);
+          }
+        }
+        break;
+      }
+      case 'abyss_armor_breaker': {
+        this.audio.playChargeRelease(3);
+        let hits = 0;
+        for (const e of this.enemies.enemies) {
+          if (e.state !== 'dead' && e.position.distanceTo(center) <= ult.radius + 1.1) {
+            hits++;
+            e.defShredTimer = Math.max(e.defShredTimer, 9.0);
+            this.dealDamageToEnemy(e, ult.damageMultiplier, 'Ma', 1.0);
+          }
+        }
+        if (hits > 0) {
+          const heal = Math.round(this.player.maxHp * Math.min(0.45, hits * 0.12));
+          this.player.hp = Math.min(this.player.maxHp, this.player.hp + heal);
+        }
+        break;
+      }
+      case 'tropical_wave': {
+        this.audio.playGateOpen();
+        this.audio.playHeal();
+        healActiveSquad(this.partyRoster, this.activeSquad, this.player, 0.3);
+        for (const e of this.enemies.enemies) {
+          if (e.state !== 'dead' && e.position.distanceTo(center) <= ult.radius + 1.0) {
+            if (!e.archetype.isBoss) e.stunTimer = Math.max(e.stunTimer, 1.5);
+            this.dealDamageToEnemy(e, ult.damageMultiplier, 'Thuy', 0.35);
+          }
+        }
+        break;
+      }
+      case 'ocean_breeze_vortex': {
+        this.audio.playBreakthrough();
+        this.audio.playHeal();
+        this.player.hasteTimer = Math.max(this.player.hasteTimer, 7.0);
+        healActiveSquad(this.partyRoster, this.activeSquad, this.player, 0.35);
+        this.applyRadiusDamage(center, ult.radius, ult.damageMultiplier, 'Moc');
+        break;
+      }
+      case 'nine_tail_fox_fire': {
+        this.audio.playLightning(true);
+        this.audio.playElementalReaction('overload');
+        let hits = 0;
+        for (const e of this.enemies.enemies) {
+          if (e.state !== 'dead' && e.position.distanceTo(center) <= ult.radius + 1.0) {
+            hits++;
+            e.burningTimer = Math.max(e.burningTimer, 6.0);
+            e.burningTickTimer = 0.45;
+            this.dealDamageToEnemy(e, ult.damageMultiplier, 'Hoa', 1.0);
+          }
+        }
+        if (hits > 0) {
+          this.player.hp = Math.min(this.player.maxHp, this.player.hp + Math.round(this.player.maxHp * 0.3));
+        }
+        break;
+      }
+      case 'dream_butterfly_storm': {
+        this.audio.playThunderAncestorUlt();
+        for (const e of this.enemies.enemies) {
+          if (e.state !== 'dead' && e.position.distanceTo(center) <= ult.radius + 1.0) {
+            if (!e.archetype.isBoss) e.stunTimer = Math.max(e.stunTimer, 2.2);
+            this.dealDamageToEnemy(e, ult.damageMultiplier, 'Loi', 1.0);
+          }
+        }
+        break;
+      }
+      case 'sunflower_radiance': {
+        this.audio.playBreakthrough();
+        this.audio.playHeal();
+        healActiveSquad(this.partyRoster, this.activeSquad, this.player, 0.25);
+        for (const e of this.enemies.enemies) {
+          if (e.state !== 'dead' && e.position.distanceTo(center) <= ult.radius + 1.1) {
+            if (!e.archetype.isBoss) e.stunTimer = Math.max(e.stunTimer, 2.4);
+            e.defShredTimer = Math.max(e.defShredTimer, 9.0);
+            this.dealDamageToEnemy(e, ult.damageMultiplier, 'Tho', 0.45);
+          }
+        }
+        break;
+      }
+      case 'shadow_velvet_storm': {
+        this.audio.playThunderAncestorUlt();
+        this.vfx.spawnThunderDomain(center, ult.radius * 0.9, 1.8, ult.colorHex);
+        for (const e of this.enemies.enemies) {
+          if (e.state !== 'dead' && e.position.distanceTo(center) <= ult.radius + 1.0) {
+            if (!e.archetype.isBoss) e.stunTimer = Math.max(e.stunTimer, 2.2);
+            this.dealDamageToEnemy(e, ult.damageMultiplier, 'Loi', 0.65);
+          }
+        }
+        break;
+      }
+      case 'bikini_tidal_bloom': {
+        this.audio.playGateOpen();
+        this.audio.playHeal();
+        healActiveSquad(this.partyRoster, this.activeSquad, this.player, 0.32);
+        for (const e of this.enemies.enemies) {
+          if (e.state !== 'dead' && e.position.distanceTo(center) <= ult.radius + 1.0) {
+            if (!e.archetype.isBoss) e.stunTimer = Math.max(e.stunTimer, 1.8);
+            this.dealDamageToEnemy(e, ult.damageMultiplier, 'Thuy', 0.4);
+          }
+        }
+        break;
+      }
+      case 'midnight_cat_inferno': {
+        this.audio.playLightning(true);
+        this.audio.playElementalReaction('overload');
+        let hits = 0;
+        for (const e of this.enemies.enemies) {
+          if (e.state !== 'dead' && e.position.distanceTo(center) <= ult.radius + 1.0) {
+            hits++;
+            e.burningTimer = Math.max(e.burningTimer, 6.0);
+            e.burningTickTimer = 0.45;
+            this.dealDamageToEnemy(e, ult.damageMultiplier, 'Hoa', 0.8);
+          }
+        }
+        if (hits > 0) {
+          this.player.hp = Math.min(this.player.maxHp, this.player.hp + Math.round(this.player.maxHp * 0.28));
+        }
+        break;
+      }
+      case 'sakura_charm_tempest': {
+        this.audio.playBreakthrough();
+        this.audio.playHeal();
+        healActiveSquad(this.partyRoster, this.activeSquad, this.player, 0.35);
+        this.applyRadiusDamage(center, ult.radius, ult.damageMultiplier, 'Moc');
+        break;
+      }
+      case 'amethyst_blade_sanctum': {
+        this.audio.playThunderAncestorUlt();
+        this.vfx.spawnSwordRain(center, ult.radius * 0.9, ult.colorHex);
+        this.player.shieldTimer = Math.max(this.player.shieldTimer, 6.0);
+        for (const e of this.enemies.enemies) {
+          if (e.state !== 'dead' && e.position.distanceTo(center) <= ult.radius + 1.0) {
+            if (!e.archetype.isBoss) e.stunTimer = Math.max(e.stunTimer, 2.4);
+            this.dealDamageToEnemy(e, ult.damageMultiplier, 'Kim', 0.5);
+          }
+        }
+        break;
+      }
+      case 'phoenix_empress_ascension': {
+        this.audio.playBreakthrough();
+        this.audio.playElementalReaction('overload');
+        healActiveSquad(this.partyRoster, this.activeSquad, this.player, 0.35);
+        this.player.shieldTimer = Math.max(this.player.shieldTimer, 6.5);
+        for (const e of this.enemies.enemies) {
+          if (e.state !== 'dead' && e.position.distanceTo(center) <= ult.radius + 1.2) {
+            e.burningTimer = Math.max(e.burningTimer, 6.5);
+            e.burningTickTimer = 0.45;
+            if (!e.archetype.isBoss) e.stunTimer = Math.max(e.stunTimer, 2.2);
+            this.dealDamageToEnemy(e, ult.damageMultiplier, 'Hoa', 0.65);
+          }
+        }
+        break;
+      }
+      case 'abyssal_empress_domain': {
+        this.audio.playThunderAncestorUlt();
+        this.audio.playElementalReaction('melt');
+        for (const e of this.enemies.enemies) {
+          if (e.state !== 'dead' && e.position.distanceTo(center) <= ult.radius + 1.2) {
+            if (!e.archetype.isBoss) e.stunTimer = Math.max(e.stunTimer, 3.0);
+            e.defShredTimer = Math.max(e.defShredTimer, 10.0);
+            this.dealDamageToEnemy(e, ult.damageMultiplier, 'Kim', 0.75);
+          }
+        }
+        break;
+      }
+    }
+
+    this.vfx.spawnElementalOrbs(center, 4, ult.colorHex, 8, 5);
+    if (this.partyRoster[this.player.classId]) {
+      this.partyRoster[this.player.classId].burstEnergy = 0;
+    }
+  }
+
+  private spawnExtraVfxStyle(
+    style: ImmortalScrollDef['vfxStyle'],
+    center: THREE.Vector3,
+    radius: number,
+    colorHex: number
+  ): void {
+    switch (style) {
+      case 'sword_rain':
+        this.vfx.spawnSwordRain(center, radius, colorHex);
+        break;
+      case 'thunder_storm':
+        this.vfx.spawnThunderDomain(center, radius * 0.95, 1.5, colorHex);
+        this.vfx.spawnLightningBolt(center, colorHex, 1.35, true);
+        break;
+      case 'phoenix_fire':
+        this.vfx.spawnUniqueUltimateVfx('phoenix_flame', center, radius * 0.92, colorHex);
+        break;
+      case 'frost_nova':
+        this.vfx.spawnUniqueUltimateVfx('frost_domain', center, radius * 0.92, colorHex);
+        break;
+      case 'water_surge':
+        this.vfx.spawnUniqueUltimateVfx('tropical_wave', center, radius * 0.92, colorHex);
+        break;
+      case 'nature_heal':
+        this.vfx.spawnUniqueUltimateVfx('lotus_bloom', center, radius * 0.9, colorHex);
+        break;
+      case 'earth_shield':
+        this.vfx.spawnUniqueUltimateVfx('golden_meteor', center, radius * 0.9, colorHex);
+        break;
+      case 'blood_slash':
+        this.vfx.spawnUniqueUltimateVfx('blood_moon', center, radius * 0.92, colorHex);
+        break;
+    }
+  }
+
+  /** [X] Casts either the equipped Immortal Scroll (Bí Kíp) or a Player-Forged Fused Skill (Hợp Kích)! */
+  private castExtraSkill(): void {
+    if (this.player.hp <= 0 || !this.world) return;
+    if (this.extraSkillCd > 0) {
+      this.hud.pulseSkillError('x');
+      return;
+    }
+    const info = getActiveExtraSkillInfo(this.skillForge);
+    if (this.player.mp < info.mpCost) {
+      this.hud.pulseSkillError('x');
+      return;
+    }
+
+    this.player.mp -= info.mpCost;
+    this.extraSkillCd = info.cooldown;
+    this.drawWeaponToHand(3.2);
+    this.hengdao?.triggerSlashTrail(0.95);
+    this.playerAnimator?.playOnce('castRaise', 0.48, 1.45);
+    gainBladeSpirit(this.player, 26);
+
+    const nearest = this.findCombatTarget(13);
+    const fwd = this.cameraRig.getForwardFlat();
+    const center = nearest ? nearest.position.clone() : this.playerPos.clone().addScaledVector(fwd, 5.0);
+    if (nearest) {
+      this.playerYaw = Math.atan2(nearest.position.x - this.playerPos.x, nearest.position.z - this.playerPos.z);
+    }
+
+    this.cameraRig.addShake(0.36);
+    this.audio.playBreakthrough();
+    this.hud.spawnFloatingNumber(
+      this.playerPos.clone().add(new THREE.Vector3(0, 2.55, 0)),
+      `${info.icon} ${info.name.toUpperCase()}!`,
+      info.colorCss,
+      20
+    );
+
+    if (info.isFused && info.fused) {
+      const f = info.fused;
+      this.audio.playThunderAncestorUlt();
+      this.spawnExtraVfxStyle(f.vfxPrimary, center, f.radius, f.colorHex);
+      this.spawnExtraVfxStyle(f.vfxSecondary, center, f.radius * 0.82, f.secondaryColorHex);
+      this.vfx.spawnShockwave(center, f.radius, f.colorHex, 0.65);
+
+      if (f.healRatio) {
+        healActiveSquad(this.partyRoster, this.activeSquad, this.player, f.healRatio);
+      }
+      if (f.shieldSec) {
+        this.player.shieldTimer = Math.max(this.player.shieldTimer, f.shieldSec);
+      }
+
+      let hitCount = 0;
+      for (const e of this.enemies.enemies) {
+        if (e.state !== 'dead' && e.position.distanceTo(center) <= f.radius + 1.0) {
+          hitCount++;
+          if (!e.archetype.isBoss && f.freezeSec) e.stunTimer = Math.max(e.stunTimer, f.freezeSec);
+          if (!e.archetype.isBoss && f.stunSec) e.stunTimer = Math.max(e.stunTimer, f.stunSec);
+          this.dealDamageToEnemy(e, f.damageMultiplier * 0.55, f.primaryElement, 0.35);
+          if (e.hp > 0) {
+            this.dealDamageToEnemy(e, f.damageMultiplier * 0.58, f.secondaryElement, 0.45);
+          }
+        }
+      }
+      if (f.lifestealRatio && hitCount > 0) {
+        const heal = Math.round(this.player.maxHp * Math.min(0.4, f.lifestealRatio * Math.min(3, hitCount)));
+        this.player.hp = Math.min(this.player.maxHp, this.player.hp + heal);
+      }
+    } else if (info.scroll) {
+      const s = info.scroll;
+      this.audio.playLightning(true);
+      this.spawnExtraVfxStyle(s.vfxStyle, center, s.radius, s.colorHex);
+      this.vfx.spawnShockwave(center, s.radius, s.colorHex, 0.58);
+      if (s.healRatio) healActiveSquad(this.partyRoster, this.activeSquad, this.player, s.healRatio);
+      if (s.shieldSec) this.player.shieldTimer = Math.max(this.player.shieldTimer, s.shieldSec);
+      let hitCount = 0;
+      for (const e of this.enemies.enemies) {
+        if (e.state !== 'dead' && e.position.distanceTo(center) <= s.radius + 0.9) {
+          hitCount++;
+          if (!e.archetype.isBoss && s.freezeSec) e.stunTimer = Math.max(e.stunTimer, s.freezeSec);
+          if (!e.archetype.isBoss && s.stunSec) e.stunTimer = Math.max(e.stunTimer, s.stunSec);
+          this.dealDamageToEnemy(e, s.damageMultiplier, s.element, 0.35);
+        }
+      }
+      if (s.lifestealRatio && hitCount > 0) {
+        const heal = Math.round(this.player.maxHp * Math.min(0.35, s.lifestealRatio));
+        this.player.hp = Math.min(this.player.maxHp, this.player.hp + heal);
+      }
+    }
+    this.vfx.spawnElementalOrbs(center, 3, 0xfbbf24, 8, 5);
+  }
+
+  /**
+   * Genshin-style Instant 3-Heroine Quick-Swap (F1 / F2 / F3 / Z / Click Party Card):
+   * Preserves position, momentum, and independent HP/MP/Cooldowns so you can chain Elemental Reactions!
+   */
+  private async quickSwapParty(targetClass: HeroClassId): Promise<void> {
+    if (this.mode !== 'playing' || this.isZoneLoading || this.isSwappingParty) return;
+    if (this.player.classId === targetClass) return;
+    if (this.partySwapCd > 0) return;
+
+    const activeCds = { skillCds: this.skillCds, ultCd: this.ultCd, chargeCd: this.chargeCd };
+    const res = swapActivePartyMember(this.partyRoster, this.player, activeCds, targetClass);
+    if (!res.swapped) {
+      if (res.reason === 'fainted') {
+        this.hud.showToast(`${HERO_CLASSES[targetClass].heroName} đã gục — hãy hồi sinh hoặc dùng đan dược!`);
+      }
+      return;
+    }
+
+    this.isSwappingParty = true;
+    try {
+      this.cancelChargeSkill(true);
+      this.skillCds = activeCds.skillCds;
+      this.ultCd = activeCds.ultCd;
+      this.chargeCd = activeCds.chargeCd;
+      this.partySwapCd = 0.85;
+      this.invulnTimer = Math.max(this.invulnTimer, 0.35);
+
+      const hero = HERO_CLASSES[targetClass];
+      const badge = ELEMENT_BADGES[hero.element];
+      this.audio.playPartySwap();
+      this.vfx.spawnShockwave(this.playerPos, 3.2, badge.colorHex, 0.42);
+      this.vfx.spawnBurst(this.playerPos.clone().add(new THREE.Vector3(0, 1.15, 0)), badge.colorHex, 14);
+      await this.spawnPlayerAvatar(targetClass);
+      this.hud.rebuildHotbar(targetClass, this.skillForge);
+      this.hud.spawnFloatingNumber(
+        this.playerPos.clone().add(new THREE.Vector3(0, 2.3, 0)),
+        `${badge.icon} ${hero.heroName.toUpperCase()} XUẤT TRẬN!`,
+        badge.colorCss,
+        17
+      );
+      this.persistProgress();
+    } finally {
+      this.isSwappingParty = false;
+    }
+  }
+
+  private cycleQuickSwapParty(): void {
+    const idx = this.activeSquad.indexOf(this.player.classId);
+    for (let step = 1; step <= this.activeSquad.length; step++) {
+      const next = this.activeSquad[(idx + step) % this.activeSquad.length];
+      if (this.partyRoster[next]?.hp > 0) {
+        void this.quickSwapParty(next);
+        return;
+      }
+    }
+  }
+
+  /**
+   * [5] or Hold-LMB (>0.28s): 3-Tier Charged Skill ("Thái Cổ Lôi Hoàng Trảm · Tụ Lực")
+   * Move slowly & aim freely while charging -> release at Tier I / II / III (Perfect Window = x5.6 CRIT!)
+   */
+  private startChargeSkill(): void {
+    if (this.mode !== 'playing' || this.player.hp <= 0 || !this.world || this.chargeActive) return;
+    if (this.qinggong.mode !== 'ground') {
+      this.hud.pulseSkillError('5');
+      return;
+    }
+    if (this.chargeCd > 0) {
+      this.hud.pulseSkillError('5');
+      return;
+    }
+    if (this.player.mp < 18) {
+      this.hud.pulseSkillError('5');
+      return;
+    }
+
+    this.chargeActive = true;
+    this.chargeElapsed = 0;
+    this.chargeLastTier = 0;
+    this.chargeVfxTick = 0;
+    this.drawWeaponToHand(4.0);
+    this.hengdao?.triggerSlashTrail(0.9);
+    this.playerAnimator?.playOnce('castRaise', 2.6, 0.38, 0.12);
+    this.audio.playChargeTier(1);
+    this.vfx.spawnChargeInwardBurst(this.playerPos, 0x38bdf8, 1);
+  }
+
+  private cancelChargeSkill(silent = false): void {
+    if (!this.chargeActive) return;
+    this.chargeActive = false;
+    this.chargeElapsed = 0;
+    this.chargeLastTier = 0;
+    this.lmbHolding = false;
+    if (this.chargeAuraRing) this.chargeAuraRing.visible = false;
+    this.playerAnimator?.cancelOneShot();
+    if (!silent) {
+      this.audio.playDash();
+    }
+  }
+
+  private updateChargeSkill(dt: number): void {
+    if (!this.chargeActive) return;
+    if (this.player.hp <= 0 || this.qinggong.mode !== 'ground') {
+      this.cancelChargeSkill(true);
+      return;
+    }
+
+    this.chargeElapsed += dt;
+    const { tier, progress, inPerfectWindow } = evaluateChargeTier(this.chargeElapsed);
+
+    // Smoothly orient heroine toward camera forward or locked target while aiming the charged cleave!
+    if (this.lockedEnemy && this.lockedEnemy.state !== 'dead') {
+      const targetYaw = Math.atan2(
+        this.lockedEnemy.position.x - this.playerPos.x,
+        this.lockedEnemy.position.z - this.playerPos.z
+      );
+      let diff = targetYaw - this.playerYaw;
+      while (diff > Math.PI) diff -= Math.PI * 2;
+      while (diff < -Math.PI) diff += Math.PI * 2;
+      this.playerYaw += diff * Math.min(1, dt * 10);
+    } else {
+      const fwd = this.cameraRig.getForwardFlat();
+      const camYaw = Math.atan2(fwd.x, fwd.z);
+      let diff = camYaw - this.playerYaw;
+      while (diff > Math.PI) diff -= Math.PI * 2;
+      while (diff < -Math.PI) diff += Math.PI * 2;
+      this.playerYaw += diff * Math.min(1, dt * 8);
+    }
+
+    const tierCol = tier >= 3 ? 0xfacc15 : tier === 2 ? 0xc084fc : 0x38bdf8;
+    if (this.chargeAuraRing) {
+      this.chargeAuraRing.visible = true;
+      this.chargeAuraRing.rotation.z += dt * (2.5 + tier * 2.2);
+      const pulse = 1.0 + progress * 0.95 + Math.sin(this.elapsed * 18) * 0.08;
+      this.chargeAuraRing.scale.setScalar(pulse);
+      (this.chargeAuraRing.material as THREE.MeshBasicMaterial).color.setHex(tierCol);
+    }
+
+    if (tier > this.chargeLastTier) {
+      this.chargeLastTier = tier;
+      this.audio.playChargeTier(tier);
+      this.vfx.spawnChargeInwardBurst(this.playerPos, tierCol, tier);
+      this.vfx.spawnThunderAuraBurst(this.playerPos, tierCol);
+      this.cameraRig.addShake(tier === 3 ? 0.22 : 0.11);
+      if (tier === 2 || tier === 3) {
+        this.hud.spawnFloatingNumber(
+          this.playerPos.clone().add(new THREE.Vector3(0, 2.35, 0)),
+          tier === 3 ? '🔱 TẦNG III MAX · THẢ NGAY!' : '⚡ TỤ LỰC TẦNG II!',
+          tier === 3 ? '#fde047' : '#c084fc',
+          tier === 3 ? 20 : 16
+        );
+      }
+    }
+
+    this.chargeVfxTick -= dt;
+    if (this.chargeVfxTick <= 0) {
+      this.chargeVfxTick = inPerfectWindow ? 0.14 : 0.24;
+      this.vfx.spawnChargeInwardBurst(this.playerPos, tierCol, Math.max(1, tier));
+    }
+
+    // Auto-release smoothly after peak hold so player never gets stuck holding
+    if (this.chargeElapsed >= CHARGE_MAX_SECONDS + 0.55) {
+      this.releaseChargeSkill();
+    }
+  }
+
+  private releaseChargeSkill(): void {
+    if (!this.chargeActive || !this.world) return;
+    const elapsed = this.chargeElapsed;
+    this.chargeActive = false;
+    this.chargeElapsed = 0;
+    this.chargeLastTier = 0;
+    this.lmbHolding = false;
+    if (this.chargeAuraRing) this.chargeAuraRing.visible = false;
+
+    const res = computeChargedSkillRelease(elapsed);
+    const actualMp = Math.min(this.player.mp, res.mpCost);
+    this.player.mp = Math.max(0, this.player.mp - actualMp);
+    this.chargeCd = res.cooldown;
+
+    const nearest = this.findCombatTarget(res.range);
+    if (nearest && this.lockedEnemy === nearest) {
+      this.playerYaw = Math.atan2(nearest.position.x - this.playerPos.x, nearest.position.z - this.playerPos.z);
+    }
+    const dir = new THREE.Vector3(Math.sin(this.playerYaw), 0, Math.cos(this.playerYaw));
+
+    this.drawWeaponToHand(3.4);
+    this.hengdao?.triggerSlashTrail(1.0);
+    this.playerAnimator?.cancelOneShot();
+    this.playerAnimator?.playOnce('attack3', 0.48, 1.55, 0.04);
+    this.lungeVel.copy(dir).multiplyScalar(res.tier === 3 ? 8.5 : 5.5);
+    gainBladeSpirit(this.player, 18 + res.tier * 10);
+
+    this.audio.playChargeRelease(res.tier);
+    this.vfx.spawnChargedThunderBeam(this.playerPos, this.playerYaw, res.range, res.width, res.colorHex, res.tier);
+    this.cameraRig.addShake(res.tier === 3 ? 0.52 : res.tier === 2 ? 0.34 : 0.2);
+
+    if (res.tier >= 2) {
+      this.hitStopTimer = res.tier === 3 ? 0.068 : 0.04;
+      sharedStyleUniforms.uImpactPulse.value = res.tier === 3 ? 1.0 : 0.6;
+    }
+
+    this.hud.spawnFloatingNumber(
+      this.playerPos.clone().add(new THREE.Vector3(0, 2.55, 0)),
+      res.label,
+      res.colorCss,
+      res.tier === 3 ? 22 : 18
+    );
+
+    // Piercing rectangular cleave lane hitting every monster along the Thunder Emperor Beam!
+    const right = new THREE.Vector3(dir.z, 0, -dir.x);
+    let hitCount = 0;
+    for (const enemy of this.enemies.enemies) {
+      if (enemy.state === 'dead') continue;
+      const rel = new THREE.Vector3().subVectors(enemy.position, this.playerPos);
+      const along = rel.x * dir.x + rel.z * dir.z;
+      const across = Math.abs(rel.x * right.x + rel.z * right.z);
+      const pad = enemy.archetype.isBoss ? 1.45 : 0.85;
+      if (along >= -1.2 && along <= res.range + pad && across <= res.width * 0.55 + pad) {
+        hitCount++;
+        if (res.stunDuration > 0 && !enemy.archetype.isBoss) {
+          enemy.stunTimer = Math.max(enemy.stunTimer, res.stunDuration);
+        }
+        this.dealDamageToEnemy(
+          enemy,
+          res.damageMultiplier,
+          'Loi',
+          res.guaranteedCrit ? 1.0 : 0.18,
+          false,
+          true
+        );
+      }
+    }
+    this.smashDestructiblesNear(this.playerPos.clone().addScaledVector(dir, res.range * 0.4), res.range * 0.55);
+
+    if (hitCount > 0) {
+      this.vfx.spawnElementalOrbs(
+        this.playerPos.clone().addScaledVector(dir, Math.min(8, res.range * 0.35)),
+        Math.min(5, 2 + res.tier),
+        res.colorHex,
+        9,
+        5
+      );
+    }
   }
 
   private updateThunderStorms(dt: number): void {
@@ -1584,7 +3099,7 @@ export class GameApp {
       if (ds.position.distanceTo(center) <= radius) {
         ds.broken = true;
         ds.root.visible = false;
-        this.audio.playHit(false);
+        this.audio.playBreakProp();
         this.vfx.spawnBurst(ds.position.clone().add(new THREE.Vector3(0, 0.8, 0)), 0xd97706, 12);
         gainBladeSpirit(this.player, 10);
         this.vfx.spawnLootDrop('stone', ds.stoneReward, ds.position.clone());
@@ -1595,18 +3110,33 @@ export class GameApp {
     }
   }
 
-  private dealDamageToEnemy(enemy: EnemyEntity, skillMult: number, element: ElementType, bonusCrit = 0): void {
+  private dealDamageToEnemy(
+    enemy: EnemyEntity,
+    skillMult: number,
+    element: ElementType,
+    bonusCrit = 0,
+    isReactionSplash = false,
+    applyAura = true
+  ): void {
     const cls = HERO_CLASSES[this.player.classId];
     const bladeCfg = BLADE_FORMS[this.player.bladeForm];
     const atkBuff = this.mapBuffAtk ? 1.25 : 1.0;
     const critBuff = this.mapBuffCrit ? 0.25 : 0;
+    const effectiveDefense = enemy.defShredTimer > 0 ? Math.round(enemy.defense * 0.6) : enemy.defense;
+
+    // Evaluate Genshin Elemental Aura & Reactions!
+    const rx =
+      applyAura && !isReactionSplash
+        ? resolveElementalReaction(enemy.auraElement, element)
+        : null;
+
     const res = calculateDamage({
       rawAttack: Math.round(computePlayerAttack(this.player) * atkBuff),
-      skillMultiplier: skillMult,
-      targetDefense: enemy.defense,
+      skillMultiplier: skillMult * (rx?.directDamageMult ?? 1.0),
+      targetDefense: effectiveDefense,
       attackerElement: element,
       defenderElement: enemy.archetype.element,
-      critChance: Math.min(0.95, cls.critChance + bonusCrit + critBuff),
+      critChance: Math.min(1.0, cls.critChance + bonusCrit + critBuff),
     });
 
     const knock = new THREE.Vector3().subVectors(enemy.position, this.playerPos).setY(0).normalize();
@@ -1629,7 +3159,60 @@ export class GameApp {
       res.isCrit ? '#fbbf24' : '#f8fafc',
       res.isCrit ? 22 : 17
     );
-    if (res.elementLabel) {
+
+    if (rx) {
+      enemy.auraElement = rx.nextAura;
+      enemy.auraTimer = rx.nextAuraDuration;
+      if (rx.triggered && rx.reactionId && rx.label && rx.colorHex && rx.colorCss) {
+        this.audio.playElementalReaction(rx.reactionId);
+        this.vfx.spawnElementalReactionVfx(enemy.position, rx.reactionId, rx.colorHex);
+        this.cameraRig.addShake(rx.reactionId === 'overload' ? 0.36 : 0.22);
+        this.hitStopTimer = Math.max(this.hitStopTimer, 0.042);
+        sharedStyleUniforms.uImpactPulse.value = Math.max(sharedStyleUniforms.uImpactPulse.value, 0.72);
+        this.hud.spawnFloatingNumber(
+          enemy.position.clone().add(new THREE.Vector3(0, yTop + 0.58, 0)),
+          rx.label,
+          rx.colorCss,
+          19
+        );
+        if (rx.applyBurningSec > 0) {
+          enemy.burningTimer = Math.max(enemy.burningTimer, rx.applyBurningSec);
+          enemy.burningTickTimer = 0.55;
+        }
+        if (rx.applyDefShredSec > 0) {
+          enemy.defShredTimer = Math.max(enemy.defShredTimer, rx.applyDefShredSec);
+        }
+        if (rx.applyStunSec > 0 && !enemy.archetype.isBoss) {
+          enemy.stunTimer = Math.max(enemy.stunTimer, rx.applyStunSec);
+        }
+        if (rx.applyFreezeSec > 0 && !enemy.archetype.isBoss) {
+          enemy.stunTimer = Math.max(enemy.stunTimer, rx.applyFreezeSec);
+        }
+        if (rx.reactionId === 'electro_charged') {
+          const arcPts = [enemy.position.clone().add(new THREE.Vector3(0, 1.2, 0))];
+          for (const other of this.enemies.enemies) {
+            if (other.state !== 'dead' && other.id !== enemy.id && other.position.distanceTo(enemy.position) <= 6.2 && arcPts.length < 4) {
+              arcPts.push(other.position.clone().add(new THREE.Vector3(0, 1.2, 0)));
+            }
+          }
+          if (arcPts.length >= 2) this.vfx.spawnChainLightning(arcPts, 0x818cf8);
+        }
+        if (rx.bonusEnergyOrbs > 0) {
+          this.vfx.spawnElementalOrbs(enemy.position, rx.bonusEnergyOrbs, rx.colorHex, 8, 5);
+        }
+        if (rx.aoeDamageMult > 0 && rx.aoeRadius > 0) {
+          for (const other of this.enemies.enemies) {
+            if (other.state === 'dead' || other.id === enemy.id) continue;
+            if (other.position.distanceTo(enemy.position) <= rx.aoeRadius) {
+              this.dealDamageToEnemy(other, rx.aoeDamageMult, element, 0.1, true, false);
+            }
+          }
+        }
+      } else if (skillMult >= 1.5) {
+        // Skill hits also release 1-2 Genshin Elemental Orbs!
+        this.vfx.spawnElementalOrbs(enemy.position, 1, ELEMENT_BADGES[element].colorHex, 6, 3);
+      }
+    } else if (res.elementLabel) {
       this.hud.spawnFloatingNumber(
         enemy.position.clone().add(new THREE.Vector3(0, yTop + 0.45, 0)),
         res.elementLabel,
@@ -1668,10 +3251,16 @@ export class GameApp {
 
     const xp = grantXp(this.player, enemy.xpReward);
     if (xp.leveledUp) {
+      syncPartyStatsToProgression(this.partyRoster, this.player, true);
+      this.skillForge.skillPoints += 2;
       this.audio.playBreakthrough();
       this.vfx.spawnShockwave(this.playerPos, 4.2, 0xfbbf24, 0.65);
-      this.hud.showToast(`THĂNG CẤP! Đạt Cấp ${this.player.level} — Toàn bộ Sinh Lực & Linh Lực đã hồi đầy!`);
+      this.hud.showToast(`THĂNG CẤP ${this.player.level}! +2 Điểm Tu Luyện Kỹ Năng [K]!`);
     }
+    if (enemy.archetype.isBoss || enemy.archetype.isMiniBoss) {
+      this.skillForge.skillPoints += enemy.archetype.isBoss ? 2 : 1;
+    }
+    this.vfx.spawnElementalOrbs(enemy.position, enemy.archetype.isBoss ? 5 : 2, 0xc084fc, 10, 6);
 
     this.vfx.spawnLootDrop('stone', enemy.stoneReward, enemy.position.clone().add(new THREE.Vector3(0.4, 0, 0.3)));
     if (Math.random() < 0.42 || enemy.archetype.isBoss || enemy.eliteAffix) {
@@ -1706,7 +3295,7 @@ export class GameApp {
       }
     }
 
-    saveToLocalStorage(this.player, this.quest);
+    this.persistProgress();
   }
 
   private damagePlayer(rawDamage: number, attackerElement: ElementType): void {
@@ -1749,7 +3338,7 @@ export class GameApp {
     for (const zp of this.world.zonePortals) {
       if (Math.hypot(this.playerPos.x - zp.position.x, this.playerPos.z - zp.position.z) < 6.2) {
         return {
-          label: `[E] Bước qua ${zp.label} (Tải Đại Vùng 1,600×1,600m)`,
+          label: `[E] Bước qua ${zp.label}`,
           action: () => void this.travelThroughZonePortal(zp),
         };
       }
@@ -1784,7 +3373,18 @@ export class GameApp {
       }
     }
 
-    if (this.playerPos.distanceTo(this.world.elder.position) < 3.4) {
+    const allElders = this.world.elders && this.world.elders.length > 0 ? this.world.elders : null;
+    if (allElders) {
+      for (const el of allElders) {
+        if (this.playerPos.distanceTo(el.position) < 3.5) {
+          const gIcon = el.gender === 'female' ? '♀' : '♂';
+          return {
+            label: `[E] Nói chuyện ${gIcon} ${el.name}`,
+            action: () => this.openElderDialog(el),
+          };
+        }
+      }
+    } else if (this.playerPos.distanceTo(this.world.elder.position) < 3.4) {
       return {
         label: '[E] Nói chuyện Trưởng Lão (Nhiệm vụ · Đột Phá · Đan Dược)',
         action: () => this.openElderDialog(),
@@ -1890,7 +3490,7 @@ export class GameApp {
       this.vfx.spawnLootDrop('key', 1, chest.position.clone().add(new THREE.Vector3(0, 0, 1.2)));
     }
     this.hud.showToast(`Mở ${chest.label}: +${chest.stoneReward} Linh Thạch, +${chest.pillReward} Đan Dược!`);
-    saveToLocalStorage(this.player, this.quest);
+    this.persistProgress();
   }
 
   private useHealingShrine(shrine: WorldBuildResult['shrines'][number]): void {
@@ -1939,7 +3539,7 @@ export class GameApp {
 
     const res = onGateUnlocked(this.quest);
     if (res.toast) this.hud.showToast(res.toast);
-    saveToLocalStorage(this.player, this.quest);
+    this.persistProgress();
   }
 
   /** Naraka / AAA combat targeting: Lock-On target first, then enemy closest to camera crosshair! */
@@ -2153,17 +3753,28 @@ export class GameApp {
           if (res.toast) this.hud.showToast(res.toast);
           this.hud.spawnFloatingNumber(this.playerPos.clone().add(new THREE.Vector3(0, 2.5, 0)), '🗝️ CHÌA KHÓA BÍ CẢNH!', '#fbbf24', 18);
         }
-        this.audio.playChestOpen();
+        if (drop.kind === 'key') {
+          this.audio.playBreakthrough();
+        } else {
+          this.audio.playCoinPickup();
+        }
         this.vfx.removeLoot(i);
-        saveToLocalStorage(this.player, this.quest);
+        this.persistProgress();
       }
     }
   }
 
   private updateWorldAnimations(dt: number): void {
     if (!this.world) return;
-    this.world.elder.animator.update(dt);
-    this.world.elder.auraRing.rotation.z += dt * 0.9;
+    if (this.world.elders && this.world.elders.length > 0) {
+      for (const el of this.world.elders) {
+        el.animator.update(dt);
+        el.auraRing.rotation.z += dt * 0.9;
+      }
+    } else {
+      this.world.elder.animator.update(dt);
+      this.world.elder.auraRing.rotation.z += dt * 0.9;
+    }
 
     for (const c of this.world.chests) {
       if (c.opened && c.openProgress < 1) {
@@ -2241,6 +3852,7 @@ export class GameApp {
     this.elapsed += dt;
 
     if (this.mode === 'title') {
+      sharedStyleUniforms.uTime.value = this.elapsed;
       this.updateWorldAnimations(dt);
       this.playerAnimator?.update(dt);
       const previewStage = Math.floor((this.elapsed / 3.2) % 3) as 0 | 1 | 2;
@@ -2250,24 +3862,73 @@ export class GameApp {
         const titleY = this.world ? this.world.getGroundHeight(0, 5.0) : 0;
         this.playerRoot.position.set(0, titleY, 5.0);
         this.playerRoot.rotation.y = Math.sin(this.elapsed * 0.55) * 0.65;
+        this.playerFillLight.position.set(0.3, titleY + 1.85, 6.4);
         this.camera.position.set(0.35, titleY + 1.42, 7.55);
         this.camera.lookAt(0, titleY + 1.05, 5.0);
       } else {
         this.camera.position.set(0.35, 1.42, 7.55);
         this.camera.lookAt(0, 1.05, 5.0);
       }
+      this.audio.updateBgm(dt, false, true);
       this.renderScene();
       return;
     }
 
     if (this.mode === 'playing' && this.world) {
-      this.basicCd = Math.max(0, this.basicCd - dt);
-      this.dashCd = Math.max(0, this.dashCd - dt);
-      this.invulnTimer = Math.max(0, this.invulnTimer - dt);
-      this.player.shieldTimer = Math.max(0, this.player.shieldTimer - dt);
-      this.player.hasteTimer = Math.max(0, this.player.hasteTimer - dt);
-      for (let i = 0; i < 3; i++) this.skillCds[i] = Math.max(0, this.skillCds[i] - dt);
-      this.ultCd = Math.max(0, this.ultCd - dt);
+      this.playTimeSeconds += dt;
+      this.autoSaveTimer += dt;
+      if (this.autoSaveTimer >= 30) {
+        this.autoSaveTimer = 0;
+        this.persistProgress();
+      }
+      // Genshin micro Hit-Stop (scales simulation dt briefly on Tier-3 Charge & Elemental Reactions!)
+      let simDt = dt;
+      if (this.hitStopTimer > 0) {
+        this.hitStopTimer = Math.max(0, this.hitStopTimer - dt);
+        simDt = dt * 0.08;
+      }
+      if (sharedStyleUniforms.uImpactPulse.value > 0.001) {
+        sharedStyleUniforms.uImpactPulse.value = Math.max(0, sharedStyleUniforms.uImpactPulse.value - dt * 3.8);
+      }
+
+      // Hold-LMB (>0.28s) seamlessly enters 3-Tier Charged Skill on ground (guarded 1-shot per hold -> ZERO spam!)
+      if (
+        this.lmbHolding &&
+        !this.lmbChargeAttempted &&
+        !this.chargeActive &&
+        this.qinggong.mode === 'ground' &&
+        !this.hud.isModalOpen() &&
+        performance.now() - this.lmbDownTime >= 280
+      ) {
+        this.lmbChargeAttempted = true;
+        this.startChargeSkill();
+      }
+
+      this.basicCd = Math.max(0, this.basicCd - simDt);
+      this.dashCd = Math.max(0, this.dashCd - simDt);
+      this.partySwapCd = Math.max(0, this.partySwapCd - dt);
+      this.chargeCd = Math.max(0, this.chargeCd - simDt);
+      this.invulnTimer = Math.max(0, this.invulnTimer - simDt);
+      this.player.shieldTimer = Math.max(0, this.player.shieldTimer - simDt);
+      this.player.hasteTimer = Math.max(0, this.player.hasteTimer - simDt);
+      for (let i = 0; i < 3; i++) this.skillCds[i] = Math.max(0, this.skillCds[i] - simDt);
+      this.ultCd = Math.max(0, this.ultCd - simDt);
+      this.extraSkillCd = Math.max(0, this.extraSkillCd - simDt);
+
+      // Tick off-field party cooldowns & sync active heroine snapshot
+      tickPartyOffField(this.partyRoster, this.player.classId, simDt);
+      const activeMember = this.partyRoster[this.player.classId];
+      if (activeMember) {
+        activeMember.hp = this.player.hp;
+        activeMember.maxHp = this.player.maxHp;
+        activeMember.mp = this.player.mp;
+        activeMember.maxMp = this.player.maxMp;
+        activeMember.skillCds = [...this.skillCds] as [number, number, number];
+        activeMember.ultCd = this.ultCd;
+        activeMember.chargeCd = this.chargeCd;
+      }
+
+      this.updateChargeSkill(simDt);
 
       if (this.comboResetTimer > 0) {
         this.comboResetTimer -= dt;
@@ -2352,7 +4013,11 @@ export class GameApp {
           this.dashTimer -= dt;
           this.playerVel.copy(this.dashDir).multiplyScalar(17.8);
         } else {
-          const swingFactor = this.playerAnimator?.isLocked() && this.qinggong.mode === 'ground' ? 0.65 : 1.0;
+          const swingFactor = this.chargeActive
+            ? 0.36
+            : this.playerAnimator?.isLocked() && this.qinggong.mode === 'ground'
+              ? 0.65
+              : 1.0;
           const desiredVx = move.x * activeMaxSpd * swingFactor;
           const desiredVz = move.z * activeMaxSpd * swingFactor;
 
@@ -2448,6 +4113,23 @@ export class GameApp {
         const speedRatio = horizSpd / Math.max(0.1, cls.moveSpeed);
         if (this.qinggong.mode === 'ground') {
           this.playerAnimator?.updateLocomotion(speedRatio);
+          // Rhythmic surface-aware footstep SFX (grass / snow / stone plaza or dungeon)
+          if (horizSpd > 1.8 && this.dashTimer <= 0) {
+            this.footstepTimer -= dt;
+            if (this.footstepTimer <= 0) {
+              this.footstepTimer = isSprinting ? 0.27 : 0.39;
+              const surface = !this.world.isOpenWorld
+                ? 'stone'
+                : this.currentZoneId === 'snow_peaks'
+                  ? 'snow'
+                  : Math.hypot(this.playerPos.x, this.playerPos.z) < 25
+                    ? 'stone'
+                    : 'grass';
+              this.audio.playFootstep(surface, isSprinting);
+            }
+          } else {
+            this.footstepTimer = 0.08;
+          }
         } else {
           this.playerAnimator?.updateAerialState(
             this.qinggong.mode,
@@ -2456,14 +4138,18 @@ export class GameApp {
           );
         }
 
-        // Dynamic FOV boost when dashing, sprinting, soaring fast, or in Chung Giải Cự Đao!
-        this.cameraRig.setBoostFov(
-          this.dashTimer > 0 ||
-            (isSprinting && speedRatio > 0.7) ||
-            this.qinggong.soarBoostActive ||
-            (this.qinggong.mode === 'soar' && horizSpd > 12) ||
-            this.player.bladeForm === 2
-        );
+        // Dynamic FOV: tight dramatic zoom-in during Charged Skill, or boost when dashing/soaring!
+        if (this.chargeActive) {
+          this.cameraRig.setChargeZoom(this.chargeElapsed / CHARGE_MAX_SECONDS);
+        } else {
+          this.cameraRig.setBoostFov(
+            this.dashTimer > 0 ||
+              (isSprinting && speedRatio > 0.7) ||
+              this.qinggong.soarBoostActive ||
+              (this.qinggong.mode === 'soar' && horizSpd > 12) ||
+              this.player.bladeForm === 2
+          );
+        }
 
         // Graceful banking & subtle aerodynamic glide pitch ONLY when soaring (0° upright on ground!)
         const bankScale = this.qinggong.mode === 'soar' ? 0.22 : 0.09;
@@ -2490,6 +4176,13 @@ export class GameApp {
         this.playerRoot.position.copy(this.playerPos);
         this.playerRoot.rotation.y = this.playerYaw;
       }
+      // Keep warm anime face fill light gently positioned in front/above the heroine
+      this.playerFillLight.position.set(
+        this.playerPos.x + Math.sin(this.playerYaw) * 1.45,
+        this.playerPos.y + 1.95,
+        this.playerPos.z + Math.cos(this.playerYaw) * 1.45
+      );
+      this.playerFillLight.intensity = this.timeOfDay === 'night' ? 1.45 : this.timeOfDay === 'sunset' ? 1.2 : 0.95;
       if (this.playerShieldMesh) {
         this.playerShieldMesh.visible = this.player.shieldTimer > 0;
         this.playerShieldMesh.rotation.y += dt * 1.6;
@@ -2571,20 +4264,66 @@ export class GameApp {
         }
       }
 
-      this.updateThunderStorms(dt);
-      this.updateProjectiles(dt);
-      this.updateHazardsAndPools(dt);
-      this.updateLootPickups(dt);
-      this.vfx.update(dt);
-      this.updateWorldAnimations(dt);
+      this.updateThunderStorms(simDt);
+      this.updateProjectiles(simDt);
+      this.updateHazardsAndPools(simDt);
+      this.updateLootPickups(simDt);
+
+      // Tick Genshin Elemental Auras, Superconduct DEF Shred & Burning DoT on alive enemies!
+      for (const e of this.enemies.enemies) {
+        if (e.state === 'dead') continue;
+        if (e.auraTimer > 0) {
+          e.auraTimer = Math.max(0, e.auraTimer - simDt);
+          if (e.auraTimer <= 0) e.auraElement = null;
+        }
+        if (e.defShredTimer > 0) {
+          e.defShredTimer = Math.max(0, e.defShredTimer - simDt);
+        }
+        if (e.burningTimer > 0) {
+          e.burningTimer = Math.max(0, e.burningTimer - simDt);
+          e.burningTickTimer -= simDt;
+          if (e.burningTickTimer <= 0) {
+            e.burningTickTimer = 0.65;
+            const burnDmg = Math.max(6, Math.round(computePlayerAttack(this.player) * 0.42));
+            const { killed } = this.enemies.damageEnemy(e, burnDmg);
+            this.vfx.spawnBurst(e.position.clone().add(new THREE.Vector3(0, 1.1, 0)), 0xf97316, 4);
+            this.hud.spawnFloatingNumber(
+              e.position.clone().add(new THREE.Vector3((Math.random() - 0.5) * 0.5, e.archetype.targetHeight + 0.25, 0)),
+              `🔥 ${burnDmg}`,
+              '#fb923c',
+              15
+            );
+            if (killed) this.onEnemyKilled(e);
+          }
+        }
+      }
+
+      this.vfx.update(simDt, this.playerPos, (energyGain, mpGain) => {
+        grantPartyElementalEnergy(this.partyRoster, this.player.classId, energyGain, mpGain);
+        this.player.mp = Math.min(this.player.maxMp, this.player.mp + mpGain);
+        this.audio.playOrbCollect();
+      });
+      this.updateWorldAnimations(simDt);
+      if (this.playerOutfitAccessory && typeof this.playerOutfitAccessory.userData.updateAccessory === 'function') {
+        (this.playerOutfitAccessory.userData.updateAccessory as (t: number) => void)(this.elapsed);
+      }
       this.cameraRig.update(this.playerPos, dt, this.playerVel, this.world.colliders);
 
       const interact = this.hud.isModalOpen() ? null : this.findNearestInteractable();
+      const chargeEval = evaluateChargeTier(this.chargeElapsed);
       this.hud.updateHud(
         this.player,
         this.quest,
         bp,
-        { s1: this.skillCds[0], s2: this.skillCds[1], s3: this.skillCds[2], ult: this.ultCd, dash: this.dashCd },
+        {
+          s1: this.skillCds[0],
+          s2: this.skillCds[1],
+          s3: this.skillCds[2],
+          ult: this.ultCd,
+          charge: this.chargeCd,
+          extra: this.extraSkillCd,
+          dash: this.dashCd,
+        },
         interact?.label ?? null,
         boss,
         playerInBossZone,
@@ -2595,7 +4334,15 @@ export class GameApp {
           maxStamina: this.qinggong.maxStamina,
           mode: this.qinggong.mode,
           altitude: Math.max(0, this.playerPos.y - this.world.getGroundHeight(this.playerPos.x, this.playerPos.z)),
-        }
+        },
+        {
+          active: this.chargeActive,
+          progress: chargeEval.progress,
+          tier: chargeEval.tier,
+          inPerfectWindow: chargeEval.inPerfectWindow,
+        },
+        this.partyRoster,
+        this.activeSquad
       );
       this.hud.updateWorldOverlays(dt, this.camera, this.enemies.enemies, this.lockedEnemy);
       this.hud.renderMinimap(
@@ -2613,7 +4360,18 @@ export class GameApp {
         this.world.zonePortals
       );
 
+      this.audio.updateBgm(dt, playerInBossZone, this.world.isOpenWorld);
       this.renderScene();
+
+      // Update lightweight FPS & Draw-Call telemetry every 0.4s (zero per-frame DOM cost)
+      this.fpsAccumTime += dt;
+      this.fpsAccumFrames += 1;
+      if (this.fpsAccumTime >= 0.4) {
+        const fps = Math.round(this.fpsAccumFrames / this.fpsAccumTime);
+        this.hud.updatePerfBadge(fps, this.renderer.info.render.calls);
+        this.fpsAccumTime = 0;
+        this.fpsAccumFrames = 0;
+      }
     }
   }
 }

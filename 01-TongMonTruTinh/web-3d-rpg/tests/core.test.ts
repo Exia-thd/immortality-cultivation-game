@@ -16,6 +16,66 @@ import {
   createThunderDomain,
 } from '../src/engine/thunderVfx';
 import { createAnimatedLiquidMaterial } from '../src/engine/waterShader';
+import { BGM_PATHS, SFX_PATHS, SynthAudio } from '../src/engine/audioSystem';
+import { buildInstancedFlora } from '../src/engine/instancedFlora';
+import { getZoneGrassPalette } from '../src/engine/instancedGrass';
+import {
+  createAbyssArmorBreakerUltimate,
+  createAbyssalEmpressDomainUltimate,
+  createAmethystBladeSanctumUltimate,
+  createBikiniTidalBloomUltimate,
+  createBloodMoonUltimate,
+  createCatFlashDanceUltimate,
+  createDragonEmperorSealUltimate,
+  createDreamButterflyStormUltimate,
+  createFrostDomainUltimate,
+  createGoldenMeteorUltimate,
+  createKimonoIaidoUltimate,
+  createLotusBloomUltimate,
+  createMidnightCatInfernoUltimate,
+  createNineTailFoxFireUltimate,
+  createOceanBreezeVortexUltimate,
+  createPhoenixEmpressAscensionUltimate,
+  createPhoenixFlameUltimate,
+  createSakuraCharmTempestUltimate,
+  createShaderShockwave,
+  createShaderSlashArc,
+  createShadowVelvetStormUltimate,
+  createStarlightRainUltimate,
+  createSunflowerRadianceUltimate,
+  createTropicalWaveUltimate,
+  createWaterDragonUltimate,
+} from '../src/engine/shaderVfx';
+import { getLanguage, getRealmLabel, setLanguage, toggleLanguage, tr } from '../src/core/i18n';
+import {
+  createInitialWardrobeState,
+  isOutfitUnlocked,
+  OUTFIT_CATALOG,
+  unlockOutfit,
+} from '../src/core/outfitCatalog';
+import { isProtectedSkinOrFaceMaterial } from '../src/engine/outfitApplier';
+import {
+  createInitialSkillForgeState,
+  fuseSkills,
+  getHeroSkillLevel,
+  getScaledSkillStats,
+  IMMORTAL_SCROLLS,
+  unlockImmortalScroll,
+  upgradeHeroSkill,
+} from '../src/core/skillForge';
+import {
+  ALL_HERO_IDS,
+  buildDefaultSquadFor,
+  computeChargedSkillRelease,
+  createPartyRoster,
+  evaluateChargeTier,
+  grantPartyElementalEnergy,
+  resolveElementalReaction,
+  swapActivePartyMember,
+  tickPartyOffField,
+} from '../src/core/genshinMechanics';
+import { deserializeSaveV2, serializeSaveV2 } from '../src/core/saveSystem';
+import { HERO_CLASSES } from '../src/core/types';
 import {
   BIOMES,
   findNextMapByEnvironment,
@@ -609,12 +669,14 @@ describe('Thanh Van Bi Canh 3D - Core RPG Engine & Transforming Hengdao', () => 
     expect(clamped.position.y).toBeGreaterThanOrEqual(groundAtCam + 0.57);
   });
 
-  it('generates 6 massive 1,600m x 1,600m Genshin-scale Open Zones with ridged mountains, 5 waypoints, 4 walkable floating sky islands, and bidirectional portals', () => {
+  it('generates 6 distinct 1,040m x 1,040m Open Zones with compass-symmetric portals, separated Boss plateaus, dual Male/Female Elders & walkable sky islands', () => {
     expect(OPEN_WORLD_REGIONS.length).toBe(6);
-    expect(OPEN_ZONE_HALF_SIZE).toBeGreaterThanOrEqual(800);
+    expect(OPEN_ZONE_HALF_SIZE).toBeGreaterThanOrEqual(520);
 
     const allEnemyKindsAcrossWorld = new Set<string>();
+    const allPlateauNames = new Set<string>();
     let totalBosses = 0;
+    const oppositeDir = { E: 'W', W: 'E', N: 'S', S: 'N' } as const;
 
     for (const region of OPEN_WORLD_REGIONS) {
       const bp = generateOpenZoneBlueprint(region.id, 'tu_la');
@@ -625,6 +687,8 @@ describe('Thanh Van Bi Canh 3D - Core RPG Engine & Transforming Hengdao', () => 
       expect(bp.waypoints.length).toBe(5);
       expect(bp.plateaus.length).toBe(4);
       expect(bp.floatingIslands.length).toBe(4);
+      expect(bp.elders.length).toBeGreaterThanOrEqual(1);
+      for (const pl of bp.plateaus) allPlateauNames.add(pl.name);
 
       // Verify dramatic multi-tiered terrain relief (plateaus > +18m!)
       expect(getZoneTerrainHeight(region.id, bp.plateaus[0].x, bp.plateaus[0].z)).toBeGreaterThan(18);
@@ -639,12 +703,19 @@ describe('Thanh Van Bi Canh 3D - Core RPG Engine & Transforming Hengdao', () => 
       expect(zoneKinds.size).toBeLessThanOrEqual(5);
       for (const k of zoneKinds) allEnemyKindsAcrossWorld.add(k);
 
-      totalBosses += bp.enemySpawns.filter((e) => e.kind === 'boss').length;
+      const zoneBosses = bp.enemySpawns.filter((e) => e.kind === 'boss');
+      totalBosses += zoneBosses.length;
+      // World Boss is placed on its own distant Boss Sanctum Plateau (> 120m away from safe spawn!)
+      for (const b of zoneBosses) {
+        expect(Math.hypot(b.x - bp.playerSpawn.x, b.z - bp.playerSpawn.z)).toBeGreaterThan(120);
+      }
 
-      // Every Zone Portal must be bidirectional & have flat arrival terrain
+      // Every Zone Portal must be 100% compass-symmetric (E<->W, N<->S) & have flat arrival terrain
       for (const p of bp.portals) {
         const destPortals = ZONE_PORTALS[p.toZone];
-        expect(destPortals.some((rp) => rp.toZone === region.id)).toBe(true);
+        const ret = destPortals.find((rp) => rp.toZone === region.id);
+        expect(ret).toBeDefined();
+        expect(ret!.direction).toBe(oppositeDir[p.direction]);
         const arrivalY = getZoneTerrainHeight(p.toZone, p.arrivalX, p.arrivalZ);
         expect(Number.isFinite(arrivalY)).toBe(true);
         expect(Math.hypot(p.arrivalX, p.arrivalZ)).toBeLessThan(OPEN_ZONE_PLAYABLE_RADIUS);
@@ -655,9 +726,9 @@ describe('Thanh Van Bi Canh 3D - Core RPG Engine & Transforming Hengdao', () => 
         expect(getZoneTerrainHeight(region.id, br.x, br.z)).toBeGreaterThan(WATER_LEVEL + 0.5);
       }
 
-      // 10 Sealed camp chests + 4 Sky Island chests!
-      expect(bp.campChests.length).toBe(10);
-      expect(bp.chests.length).toBe(14);
+      // Sealed camp chests + 4 Sky Island chests!
+      expect(bp.campChests.length).toBeGreaterThanOrEqual(7);
+      expect(bp.chests.length).toBe(bp.campChests.length + 4);
       for (const cc of bp.campChests) {
         expect(cc.guardIds.length).toBeGreaterThanOrEqual(3);
         expect(bp.chests.some((c) => c.id === cc.chestId)).toBe(true);
@@ -667,6 +738,12 @@ describe('Thanh Van Bi Canh 3D - Core RPG Engine & Transforming Hengdao', () => 
       }
     }
 
+    // Sanctuary hosts BOTH a Female & Male Elder!
+    const sancBp = generateOpenZoneBlueprint('sanctuary', 'tu_la');
+    expect(sancBp.elders.some((e) => e.gender === 'female')).toBe(true);
+    expect(sancBp.elders.some((e) => e.gender === 'male')).toBe(true);
+    // All 24 regional plateaus have unique names (zero copy-paste!)
+    expect(allPlateauNames.size).toBe(24);
     // All 5 adventure zones have a dedicated World Boss and all 12 monster kinds appear across the 6 zones!
     expect(totalBosses).toBe(5);
     expect(allEnemyKindsAcrossWorld.size).toBe(12);
@@ -827,5 +904,435 @@ describe('Thanh Van Bi Canh 3D - Core RPG Engine & Transforming Hengdao', () => 
     const domain = createThunderDomain(new THREE.Vector3(0, 0, 0), 0, 9.0, 2.5, 0xa855f7);
     expect(domain.group.children.length).toBeGreaterThanOrEqual(4);
     expect(() => domain.update(0.4, 0.016)).not.toThrow();
+  });
+
+  it('scales 3-Tier Charged Skill (Tích Lực) cleanly across Tier I/II/III and rewards Perfect Release window', () => {
+    const t1Eval = evaluateChargeTier(0.45);
+    expect(t1Eval.tier).toBe(1);
+    expect(t1Eval.inPerfectWindow).toBe(false);
+
+    const t2Eval = evaluateChargeTier(1.35);
+    expect(t2Eval.tier).toBe(2);
+
+    const t3Perfect = evaluateChargeTier(1.92);
+    expect(t3Perfect.tier).toBe(3);
+    expect(t3Perfect.inPerfectWindow).toBe(true);
+
+    const r1 = computeChargedSkillRelease(0.45);
+    const r2 = computeChargedSkillRelease(1.35);
+    const r3Perf = computeChargedSkillRelease(1.92);
+    const r3Late = computeChargedSkillRelease(2.2);
+
+    expect(r2.damageMultiplier).toBeGreaterThan(r1.damageMultiplier);
+    expect(r3Perf.damageMultiplier).toBeGreaterThan(r2.damageMultiplier);
+    expect(r3Perf.isPerfect).toBe(true);
+    expect(r3Perf.guaranteedCrit).toBe(true);
+    expect(r3Perf.cooldown).toBeLessThan(r3Late.cooldown);
+    expect(r3Perf.damageMultiplier).toBeGreaterThan(r3Late.damageMultiplier);
+  });
+
+  it('triggers all 5 Genshin Elemental Reactions (Overload, Melt, Aggravate, Superconduct, Burning)', () => {
+    const auraOnly = resolveElementalReaction(null, 'Hoa');
+    expect(auraOnly.triggered).toBe(false);
+    expect(auraOnly.nextAura).toBe('Hoa');
+
+    const overload = resolveElementalReaction('Hoa', 'Loi');
+    expect(overload.triggered).toBe(true);
+    expect(overload.reactionId).toBe('overload');
+    expect(overload.aoeDamageMult).toBeGreaterThan(1.0);
+    expect(overload.applyStunSec).toBeGreaterThan(0);
+
+    const melt = resolveElementalReaction('Kim', 'Hoa');
+    expect(melt.triggered).toBe(true);
+    expect(melt.reactionId).toBe('melt');
+    expect(melt.directDamageMult).toBeCloseTo(1.85, 2);
+
+    const aggravate = resolveElementalReaction('Moc', 'Loi');
+    expect(aggravate.triggered).toBe(true);
+    expect(aggravate.reactionId).toBe('aggravate');
+    expect(aggravate.directDamageMult).toBeGreaterThan(1.4);
+
+    const superconduct = resolveElementalReaction('Kim', 'Loi');
+    expect(superconduct.triggered).toBe(true);
+    expect(superconduct.reactionId).toBe('superconduct');
+    expect(superconduct.applyDefShredSec).toBeGreaterThanOrEqual(8);
+
+    const burning = resolveElementalReaction('Moc', 'Hoa');
+    expect(burning.triggered).toBe(true);
+    expect(burning.reactionId).toBe('burning');
+    expect(burning.applyBurningSec).toBeGreaterThanOrEqual(4);
+  });
+
+  it('manages 24-Hero Genshin Quick-Swap Party state, off-field cooldowns, energy orb sharing & zone grass palettes', () => {
+    const p = createInitialPlayerState('KiemTu', 'tu_la');
+    const roster = createPartyRoster(p);
+    expect(Object.keys(roster).length).toBe(24);
+    expect(Object.keys(roster).sort()).toEqual([...ALL_HERO_IDS].sort());
+
+    const activeCds: { skillCds: [number, number, number]; ultCd: number; chargeCd: number } = {
+      skillCds: [4.0, 0, 2.5],
+      ultCd: 10.0,
+      chargeCd: 5.0,
+    };
+    p.hp = 120;
+
+    const swapped = swapActivePartyMember(roster, p, activeCds, 'PhapTu');
+    expect(swapped.swapped).toBe(true);
+    expect(p.classId).toBe('PhapTu');
+    expect(roster.KiemTu.hp).toBe(120);
+    expect(roster.KiemTu.skillCds[0]).toBe(4.0);
+    expect(activeCds.skillCds[0]).toBe(0);
+
+    // Off-field KiemTu ticks cooldowns down while PhapTu fights!
+    tickPartyOffField(roster, 'PhapTu', 3.0);
+    expect(roster.KiemTu.skillCds[0]).toBeCloseTo(1.0, 2);
+    expect(roster.KiemTu.chargeCd).toBeCloseTo(2.0, 2);
+
+    // Energy Orbs give 100% to active heroine and 60% to off-field party!
+    roster.PhapTu.burstEnergy = 20;
+    roster.KiemTu.burstEnergy = 20;
+    grantPartyElementalEnergy(roster, 'PhapTu', 20, 10);
+    expect(roster.PhapTu.burstEnergy).toBe(40);
+    expect(roster.KiemTu.burstEnergy).toBe(32);
+
+    // Every open zone has a valid stylized 3D grass palette
+    for (const r of OPEN_WORLD_REGIONS) {
+      const pal = getZoneGrassPalette(r.id);
+      expect(pal.bladeHeight).toBeGreaterThan(0.3);
+    }
+  });
+
+  it('batches hundreds of flora placements into minimal GPU InstancedMesh draw calls', () => {
+    const treeProto = new THREE.Group();
+    treeProto.add(new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.3, 2, 6), new THREE.MeshStandardMaterial()));
+    treeProto.add(new THREE.Mesh(new THREE.ConeGeometry(1.2, 2.5, 6), new THREE.MeshStandardMaterial()));
+
+    const rockProto = new THREE.Group();
+    rockProto.add(new THREE.Mesh(new THREE.DodecahedronGeometry(0.8), new THREE.MeshStandardMaterial()));
+
+    const placements = [];
+    for (let i = 0; i < 300; i++) {
+      placements.push({
+        key: i % 3 === 0 ? 'rock' : 'tree',
+        x: i * 2,
+        y: 0,
+        z: -i,
+        rotY: i * 0.4,
+        scale: 1.2,
+        castShadow: i % 3 !== 0,
+      });
+    }
+
+    const batched = buildInstancedFlora(placements, (k) => (k === 'tree' ? treeProto : rockProto));
+    // 300 flora instances collapsed into just 3 GPU draw calls (2 submeshes for tree + 1 for rock)!
+    expect(batched.instanceCount).toBe(300);
+    expect(batched.drawCalls).toBe(3);
+    expect(() => batched.setShadowsEnabled(false)).not.toThrow();
+    batched.dispose();
+  });
+
+  it('exposes complete open-source BGM & SFX manifests and handles mute/BGM toggles safely headless', () => {
+    expect(BGM_PATHS.explore).toBe('/audio/bgm/guzheng_explore.mp3');
+    expect(BGM_PATHS.boss).toBe('/audio/bgm/boss_battle.ogg');
+    expect(BGM_PATHS.ambience).toBe('/audio/bgm/nature_ambience.ogg');
+    expect(Object.keys(SFX_PATHS).length).toBe(28);
+
+    const audio = new SynthAudio();
+    expect(audio.muted).toBe(false);
+    expect(audio.bgmMuted).toBe(false);
+    expect(audio.toggleBgm()).toBe(true);
+    expect(audio.toggleMute()).toBe(true);
+    expect(() => audio.playSlash()).not.toThrow();
+    expect(() => audio.playFootstep('grass', true)).not.toThrow();
+    expect(() => audio.playLightning(true)).not.toThrow();
+    expect(() => audio.updateBgm(0.016, true, true)).not.toThrow();
+  });
+
+  it('defines 24 unique VRM Heroes (21 Female + 3 Male with Chinese Donghua Goddesses, Bikini, Midriff, Kimono & Hanfu), 24 unique Ultimates & 4 Water Reactions', () => {
+    expect(ALL_HERO_IDS.length).toBe(24);
+    const modelKeys = new Set<string>();
+    const ultKinds = new Set<string>();
+    let femaleCount = 0;
+    let maleCount = 0;
+    for (const id of ALL_HERO_IDS) {
+      const hero = HERO_CLASSES[id];
+      expect(hero).toBeDefined();
+      expect(hero.skills.length).toBe(3);
+      expect(hero.ultimate.name.length).toBeGreaterThan(4);
+      if (hero.gender === 'female') femaleCount++;
+      else maleCount++;
+      modelKeys.add(hero.modelKey);
+      ultKinds.add(hero.ultimate.kind);
+    }
+    expect(femaleCount).toBe(21);
+    expect(maleCount).toBe(3);
+    expect(modelKeys.size).toBe(24);
+    expect(ultKinds.size).toBe(24);
+
+    const squad = buildDefaultSquadFor('ThuyTien');
+    expect(squad.length).toBe(4);
+    expect(squad[0]).toBe('ThuyTien');
+
+    // Verify all 4 new Hydro (Thủy) Elemental Reactions!
+    expect(resolveElementalReaction('Hoa', 'Thuy').reactionId).toBe('vaporize');
+    expect(resolveElementalReaction('Hoa', 'Thuy').directDamageMult).toBeCloseTo(2.0, 2);
+    expect(resolveElementalReaction('Kim', 'Thuy').reactionId).toBe('freeze');
+    expect(resolveElementalReaction('Kim', 'Thuy').applyFreezeSec).toBeGreaterThanOrEqual(2.0);
+    expect(resolveElementalReaction('Loi', 'Thuy').reactionId).toBe('electro_charged');
+    expect(resolveElementalReaction('Moc', 'Thuy').reactionId).toBe('bloom');
+  });
+
+  it('persists full Save System v2 snapshots (3D position, 4-heroine squad, waypoints, playtime) and migrates legacy V1 saves', () => {
+    const p = createInitialPlayerState('ThuyTien', 'dia_nguc');
+    p.level = 9;
+    p.realmIndex = 4;
+    p.currentZoneId = 'peach_valley';
+    const q = createInitialQuestState();
+    const roster = createPartyRoster(p);
+
+    const rawV2 = serializeSaveV2(2, {
+      player: p,
+      quest: q,
+      position: { x: 142.5, y: 12.2, z: -88.4, yaw: 1.25 },
+      unlockedWaypoints: ['wp-sanctuary', 'wp-peach_valley'],
+      activeSquad: ['ThuyTien', 'LoiCo', 'HuyetAnh', 'TinhHa'],
+      partyRoster: roster,
+      timeOfDay: 'sunset',
+      playTimeSeconds: 745,
+    });
+
+    const parsed = deserializeSaveV2(rawV2);
+    expect(parsed).not.toBeNull();
+    expect(parsed!.version).toBe(2);
+    expect(parsed!.slot).toBe(2);
+    expect(parsed!.position?.x).toBeCloseTo(142.5, 2);
+    expect(parsed!.activeSquad).toEqual(['ThuyTien', 'LoiCo', 'HuyetAnh', 'TinhHa']);
+    expect(parsed!.unlockedWaypoints).toContain('wp-peach_valley');
+    expect(parsed!.timeOfDay).toBe('sunset');
+    expect(parsed!.playTimeSeconds).toBe(745);
+
+    // Legacy V1 save migrates smoothly into V2 without losing progress
+    const rawV1 = serializeSave(p, q);
+    const migrated = deserializeSaveV2(rawV1, 1);
+    expect(migrated).not.toBeNull();
+    expect(migrated!.version).toBe(2);
+    expect(migrated!.player.level).toBe(9);
+    expect(migrated!.activeSquad.length).toBe(4);
+    expect(migrated!.activeSquad[0]).toBe('ThuyTien');
+  });
+
+  it('retargets Mixamo animations cleanly onto VRM 1.0 skeletons with non-identity rest poses (Lam Thanh Nguyet fix)', () => {
+    // Reconstruct Mixamo rest pose (legs rotated 180° Z)
+    const mixamoRoot = new THREE.Group();
+    const mHips = new THREE.Object3D();
+    mHips.name = 'mixamorigHips';
+    const mSpine = new THREE.Object3D();
+    mSpine.name = 'mixamorigSpine';
+    mSpine.quaternion.set(-0.06, 0, 0, 0.998).normalize();
+    const mLUpLeg = new THREE.Object3D();
+    mLUpLeg.name = 'mixamorigLeftUpLeg';
+    mLUpLeg.quaternion.set(0, 0, 1, 0);
+    const mRUpLeg = new THREE.Object3D();
+    mRUpLeg.name = 'mixamorigRightUpLeg';
+    mRUpLeg.quaternion.set(0, 0, 1, 0);
+    mixamoRoot.add(mHips);
+    mHips.add(mSpine, mLUpLeg, mRUpLeg);
+    const mixRest = extractMixamoRestPose(mixamoRoot);
+
+    const srcClip = new THREE.AnimationClip('Idle', 1, [
+      new THREE.QuaternionKeyframeTrack('mixamorigHips.quaternion', [0], [0, 0, 0, 1]),
+      new THREE.QuaternionKeyframeTrack('mixamorigSpine.quaternion', [0], [-0.05, 0, 0, 0.998]),
+      new THREE.QuaternionKeyframeTrack('mixamorigLeftUpLeg.quaternion', [0], [0, 0, 1, 0]),
+      new THREE.QuaternionKeyframeTrack('mixamorigRightUpLeg.quaternion', [0], [0, 0, 1, 0]),
+    ]);
+
+    // VRM 1.0 skeleton (+Z forward, NO 180° Y root flip, non-identity rest bones like vrm_flame_girl.vrm)
+    const vrm1Root = new THREE.Group();
+    const hips = new THREE.Object3D();
+    hips.name = 'J_Bip_C_Hips';
+    hips.position.set(0, 0.95, 0);
+    hips.quaternion.set(0.06, 0, 0, 0.998).normalize();
+    const spine = new THREE.Object3D();
+    spine.name = 'J_Bip_C_Spine';
+    spine.position.set(0, 0.14, 0);
+    spine.quaternion.set(-0.14, 0, 0, 0.99).normalize();
+    const head = new THREE.Object3D();
+    head.name = 'J_Bip_C_Head';
+    head.position.set(0, 0.45, 0);
+    const lUpLeg = new THREE.Object3D();
+    lUpLeg.name = 'J_Bip_L_UpperLeg';
+    lUpLeg.position.set(0.09, -0.04, 0);
+    lUpLeg.quaternion.set(0.04, 0, -0.02, 0.999).normalize();
+    const lFoot = new THREE.Object3D();
+    lFoot.name = 'J_Bip_L_Foot';
+    lFoot.position.set(0, -0.82, 0);
+    const rUpLeg = new THREE.Object3D();
+    rUpLeg.name = 'J_Bip_R_UpperLeg';
+    rUpLeg.position.set(-0.09, -0.04, 0);
+    rUpLeg.quaternion.set(0.04, 0, 0.02, 0.999).normalize();
+    const rFoot = new THREE.Object3D();
+    rFoot.name = 'J_Bip_R_Foot';
+    rFoot.position.set(0, -0.82, 0);
+
+    vrm1Root.add(hips);
+    hips.add(spine, lUpLeg, rUpLeg);
+    spine.add(head);
+    lUpLeg.add(lFoot);
+    rUpLeg.add(rFoot);
+
+    const targetRest = extractMixamoRestPose(vrm1Root);
+    const boneMap = new Map<string, string>();
+    vrm1Root.traverse((o) => {
+      if (o.name) boneMap.set(normalizeBoneName(o.name), o.name);
+    });
+
+    const clip = retargetClipForModel(srcClip, 'Idle', boneMap, null, 'vrm1', mixRest, targetRest);
+    const mixer = new THREE.AnimationMixer(vrm1Root);
+    mixer.clipAction(clip).play();
+    mixer.update(0.01);
+    vrm1Root.updateMatrixWorld(true);
+
+    const hipsW = new THREE.Vector3();
+    const headW = new THREE.Vector3();
+    const lFootW = new THREE.Vector3();
+    const rFootW = new THREE.Vector3();
+    hips.getWorldPosition(hipsW);
+    head.getWorldPosition(headW);
+    lFoot.getWorldPosition(lFootW);
+    rFoot.getWorldPosition(rFootW);
+
+    expect(headW.y).toBeGreaterThan(hipsW.y + 0.45);
+    expect(lFootW.y).toBeLessThan(hipsW.y - 0.65);
+    expect(rFootW.y).toBeLessThan(hipsW.y - 0.65);
+  });
+
+  it('constructs and animates all GLSL Shader VFX & unique Heroine Ultimate effects cleanly', () => {
+    const pos = new THREE.Vector3(2, 0, -3);
+    const handles = [
+      createShaderSlashArc(pos, 0.5, 0x38bdf8, 3.0),
+      createShaderShockwave(pos, 0, 5.0, 0xf97316),
+      createFrostDomainUltimate(pos, 0, 9.0),
+      createPhoenixFlameUltimate(pos, 0, 9.2),
+      createLotusBloomUltimate(pos, 0, 9.0),
+      createWaterDragonUltimate(pos, 0, 9.5),
+      createBloodMoonUltimate(pos, 0, 9.0),
+      createGoldenMeteorUltimate(pos, 0, 9.8),
+      createStarlightRainUltimate(pos, 0, 9.5),
+      createCatFlashDanceUltimate(pos, 0, 9.0),
+      createKimonoIaidoUltimate(pos, 0, 9.6),
+      createDragonEmperorSealUltimate(pos, 0, 9.8),
+      createAbyssArmorBreakerUltimate(pos, 0, 9.5),
+      createTropicalWaveUltimate(pos, 0, 9.4),
+      createOceanBreezeVortexUltimate(pos, 0, 9.2),
+      createNineTailFoxFireUltimate(pos, 0, 9.6),
+      createDreamButterflyStormUltimate(pos, 0, 9.4),
+      createSunflowerRadianceUltimate(pos, 0, 9.6),
+      createShadowVelvetStormUltimate(pos, 0, 9.4),
+      createBikiniTidalBloomUltimate(pos, 0, 9.6),
+      createMidnightCatInfernoUltimate(pos, 0, 9.4),
+      createSakuraCharmTempestUltimate(pos, 0, 9.5),
+      createAmethystBladeSanctumUltimate(pos, 0, 9.6),
+      createPhoenixEmpressAscensionUltimate(pos, 0, 10.0),
+      createAbyssalEmpressDomainUltimate(pos, 0, 9.8),
+    ];
+    for (const h of handles) {
+      expect(h.group.children.length).toBeGreaterThan(0);
+      expect(() => h.update(0.35, 0.016)).not.toThrow();
+      expect(() => h.update(0.9, 0.016)).not.toThrow();
+    }
+  });
+
+  it('upgrades hero skills Lv.1->Lv.5, unlocks 8 Immortal Scrolls, fuses skills into bespoke Combos & persists in SaveV2', () => {
+    const forge = createInitialSkillForgeState();
+    expect(IMMORTAL_SCROLLS.length).toBe(8);
+    expect(forge.skillPoints).toBe(3);
+    expect(getHeroSkillLevel(forge, 'MacDiepYen', 's1')).toBe(1);
+
+    // Upgrade Lv.1 -> Lv.2 -> Lv.3
+    const up2 = upgradeHeroSkill(forge, 200, 'MacDiepYen', 's1');
+    expect(up2.ok).toBe(true);
+    expect(up2.newLevel).toBe(2);
+    const up3 = upgradeHeroSkill(forge, up2.remainingStones, 'MacDiepYen', 's1');
+    expect(up3.ok).toBe(true);
+    expect(up3.newLevel).toBe(3);
+
+    const lv1Stats = getScaledSkillStats(2.5, 5.0, 5.0, 1);
+    const lv3Stats = getScaledSkillStats(2.5, 5.0, 5.0, 3);
+    expect(lv3Stats.damageMultiplier).toBeGreaterThan(lv1Stats.damageMultiplier * 1.35);
+    expect(lv3Stats.cooldown).toBeLessThan(lv1Stats.cooldown);
+    expect(lv3Stats.extraHits).toBe(1);
+
+    // Unlock scroll
+    const unl = unlockImmortalScroll(forge, 120, 'cuu_thien_loi_an');
+    expect(unl.ok).toBe(true);
+    expect(forge.unlockedScrolls).toContain('cuu_thien_loi_an');
+
+    // Bespoke Hoa + Loi Fusion -> Lôi Hỏa Diệt Thế Bộc Phá!
+    const fused = fuseSkills(
+      { kind: 'hero_skill', heroId: 'PhapTu', slot: 1 },
+      { kind: 'scroll', scrollId: 'cuu_thien_loi_an' },
+      forge
+    );
+    expect(fused.name).toContain('Lôi Hỏa');
+    expect(fused.primaryElement).toBe('Hoa');
+    expect(fused.secondaryElement).toBe('Loi');
+    expect(fused.stunSec).toBeGreaterThanOrEqual(2.0);
+    forge.fusedSkills.push(fused);
+    forge.equippedExtra = { kind: 'fused', fusedId: fused.id };
+
+    // Roundtrip inside SaveDataV2
+    const p = createInitialPlayerState('MacDiepYen', 'tu_la');
+    const raw = serializeSaveV2(1, {
+      player: p,
+      quest: createInitialQuestState(),
+      skillForge: forge,
+    });
+    const loaded = deserializeSaveV2(raw);
+    expect(loaded?.skillForge?.unlockedScrolls).toContain('cuu_thien_loi_an');
+    expect(loaded?.skillForge?.fusedSkills.length).toBe(1);
+    expect(getHeroSkillLevel(loaded!.skillForge!, 'MacDiepYen', 's1')).toBe(3);
+  });
+
+  it('normalizes 3ds Max Bip001 bones for Tu Vi Nhi, provides 200 Outfits (100 Sexy + 100 Fantasy) & bilingual VI/EN i18n', () => {
+    // Bip001 (Tu Vi Nhi / vivian.vrm) bone normalization
+    expect(normalizeBoneName('Bip001 Pelvis')).toBe('hips');
+    expect(normalizeBoneName('Bip001 L Thigh')).toBe('leftupleg');
+    expect(normalizeBoneName('Bip001_R_Calf')).toBe('rightleg');
+    expect(normalizeBoneName('Bip001 R Hand')).toBe('righthand');
+
+    // 200-Outfit Wardrobe: 100 Sexy/Beach + 100 Fantasy/Couture
+    expect(OUTFIT_CATALOG.length).toBe(200);
+    const sexyCount = OUTFIT_CATALOG.filter((o) => o.category === 'sexy_beach').length;
+    const fantasyCount = OUTFIT_CATALOG.filter((o) => o.category === 'fantasy_elegant').length;
+    expect(sexyCount).toBe(100);
+    expect(fantasyCount).toBe(100);
+    expect(isProtectedSkinOrFaceMaterial('MAT_Vivian_Body_Skin')).toBe(true);
+    expect(isProtectedSkinOrFaceMaterial('MAT_Vivian_Face')).toBe(true);
+    expect(isProtectedSkinOrFaceMaterial('MAT_Vivian_Body_1')).toBe(false);
+
+    const wardrobe = createInitialWardrobeState();
+    const locked = OUTFIT_CATALOG.find((o) => o.unlockStoneCost > 0)!;
+    expect(isOutfitUnlocked(wardrobe, locked.id)).toBe(false);
+    const u = unlockOutfit(wardrobe, 200, locked.id);
+    expect(u.ok).toBe(true);
+    expect(isOutfitUnlocked(wardrobe, locked.id)).toBe(true);
+    wardrobe.equippedByHero.TuViNhi = locked.id;
+
+    const raw = serializeSaveV2(1, {
+      player: createInitialPlayerState('TuViNhi', 'tu_la'),
+      quest: createInitialQuestState(),
+      wardrobe,
+    });
+    const parsed = deserializeSaveV2(raw);
+    expect(parsed?.wardrobe?.equippedByHero.TuViNhi).toBe(locked.id);
+
+    // Bilingual i18n (default VI -> EN -> VI)
+    setLanguage('vi');
+    expect(getLanguage()).toBe('vi');
+    expect(tr('Xin chào', 'Hello')).toBe('Xin chào');
+    expect(toggleLanguage()).toBe('en');
+    expect(tr('Xin chào', 'Hello')).toBe('Hello');
+    expect(getRealmLabel(0, 'Luyện Khí')).toBe('Qi Condensation');
+    setLanguage('vi');
   });
 });

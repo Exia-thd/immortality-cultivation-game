@@ -4,6 +4,7 @@ import { BoxCollider2D } from '../core/types';
 import { OcclusionManager } from './occlusionManager';
 
 export type CameraSensitivityPreset = 'low' | 'medium' | 'high';
+export type CameraControlMode = 'auto_lock' | 'rmb_orbit';
 
 export const CAMERA_SENSITIVITY_MULT: Record<CameraSensitivityPreset, number> = {
   low: 0.65,
@@ -112,6 +113,7 @@ export class ThirdPersonCameraRig {
   targetDistance = 5.6;
   distance = 5.6;
   sensitivity: CameraSensitivityPreset = 'medium';
+  controlMode: CameraControlMode = 'auto_lock';
   invertY = false;
 
   private effectiveDistance = 5.6;
@@ -128,6 +130,12 @@ export class ThirdPersonCameraRig {
   private lockChangeCb: ((locked: boolean) => void) | null = null;
   private allowLock = false;
   private dragging = false;
+  private lmbFallbackDragging = false;
+  private pendingRelock = false;
+  private userManuallyUnlocked = false;
+  private lastUnlockTime = 0;
+  private rmbDownTime = 0;
+  private rmbDragDist = 0;
   private lastX = 0;
   private lastY = 0;
 
@@ -142,20 +150,67 @@ export class ThirdPersonCameraRig {
 
     document.addEventListener('pointerlockchange', () => {
       const locked = this.isLocked();
-      if (locked) this.dragging = false;
+      if (locked) {
+        this.dragging = false;
+        this.lmbFallbackDragging = false;
+        this.pendingRelock = false;
+        this.userManuallyUnlocked = false;
+        this.canvas.classList.remove('canvas-dragging');
+      } else {
+        this.lastUnlockTime = performance.now();
+        if (this.allowLock && this.controlMode === 'auto_lock' && !this.userManuallyUnlocked) {
+          // Lost lock due to Alt+Tab, second monitor, or OS interruption -> auto-relock on next key/click!
+          this.pendingRelock = true;
+        }
+      }
       this.lockChangeCb?.(locked);
     });
 
+    document.addEventListener('pointerlockerror', () => {
+      if (this.allowLock && this.controlMode === 'auto_lock') {
+        this.pendingRelock = true;
+      }
+    });
+
+    window.addEventListener('blur', () => {
+      this.dragging = false;
+      this.lmbFallbackDragging = false;
+      this.canvas.classList.remove('canvas-dragging');
+      if (this.allowLock && this.controlMode === 'auto_lock') {
+        this.userManuallyUnlocked = false;
+        this.pendingRelock = true;
+      }
+    });
+
     this.canvas.addEventListener('mousedown', (e) => {
-      if (e.button === 2 && !this.isLocked()) {
+      if (e.button === 2 && (!this.isLocked() || this.controlMode === 'rmb_orbit')) {
         this.dragging = true;
+        this.rmbDownTime = performance.now();
+        this.rmbDragDist = 0;
+        this.lastX = e.clientX;
+        this.lastY = e.clientY;
+        this.canvas.classList.add('canvas-dragging');
+      } else if (
+        e.button === 0 &&
+        this.allowLock &&
+        this.controlMode === 'auto_lock' &&
+        !this.isLocked() &&
+        performance.now() - this.lastUnlockTime < 1400
+      ) {
+        // Inside Chromium's 1.25s post-Esc cooldown: allow smooth drag fallback immediately!
+        this.lmbFallbackDragging = true;
         this.lastX = e.clientX;
         this.lastY = e.clientY;
       }
     });
 
     window.addEventListener('mouseup', (e) => {
-      if (e.button === 2) this.dragging = false;
+      if (e.button === 2) {
+        this.dragging = false;
+        this.canvas.classList.remove('canvas-dragging');
+      } else if (e.button === 0) {
+        this.lmbFallbackDragging = false;
+      }
     });
 
     window.addEventListener('mousemove', (e) => {
@@ -167,11 +222,14 @@ export class ThirdPersonCameraRig {
         if (dx === 0 && dy === 0) return;
         this.yaw -= dx * 0.0024 * mult;
         this.pitch = THREE.MathUtils.clamp(this.pitch + dy * 0.0019 * mult * ySign, -0.35, 1.18);
-      } else if (this.dragging) {
+      } else if (this.dragging || this.lmbFallbackDragging) {
         const dx = e.clientX - this.lastX;
         const dy = e.clientY - this.lastY;
         this.lastX = e.clientX;
         this.lastY = e.clientY;
+        if (this.dragging) {
+          this.rmbDragDist += Math.hypot(dx, dy);
+        }
         this.yaw -= dx * 0.0044 * mult;
         this.pitch = THREE.MathUtils.clamp(this.pitch + dy * 0.0036 * mult * ySign, -0.35, 1.18);
       }
@@ -189,9 +247,57 @@ export class ThirdPersonCameraRig {
 
   setAllowPointerLock(allow: boolean): void {
     this.allowLock = allow;
-    if (!allow && this.isLocked()) {
-      this.exitLock();
+    if (!allow) {
+      this.pendingRelock = false;
+      if (this.isLocked()) {
+        this.exitLock(true);
+      }
+    } else if (this.controlMode === 'auto_lock') {
+      this.pendingRelock = true;
     }
+  }
+
+  setControlMode(mode: CameraControlMode): void {
+    this.controlMode = mode;
+    if (mode === 'rmb_orbit') {
+      this.pendingRelock = false;
+      this.userManuallyUnlocked = true;
+      this.exitLock(true);
+    } else if (this.allowLock) {
+      this.userManuallyUnlocked = false;
+      this.pendingRelock = true;
+    }
+  }
+
+  toggleControlMode(): CameraControlMode {
+    const next: CameraControlMode = this.controlMode === 'auto_lock' ? 'rmb_orbit' : 'auto_lock';
+    this.setControlMode(next);
+    return next;
+  }
+
+  isPendingRelock(): boolean {
+    return this.pendingRelock;
+  }
+
+  markPendingRelock(): void {
+    if (this.allowLock && this.controlMode === 'auto_lock') {
+      this.userManuallyUnlocked = false;
+      this.pendingRelock = true;
+    }
+  }
+
+  /** Called on gameplay keydown (WASD/Space/Skills) or modal close — re-acquires Pointer Lock seamlessly! */
+  tryAutoRelock(): boolean {
+    if (!this.allowLock || this.controlMode !== 'auto_lock' || this.isLocked() || !this.pendingRelock) {
+      return false;
+    }
+    this.requestLock();
+    return true;
+  }
+
+  /** True if the user dragged RMB enough to count as camera orbit rather than a quick Dodge tap */
+  wasRmbDragged(): boolean {
+    return this.rmbDragDist > 7 || performance.now() - this.rmbDownTime > 210;
   }
 
   onPointerLockChange(cb: (locked: boolean) => void): void {
@@ -203,21 +309,27 @@ export class ThirdPersonCameraRig {
   }
 
   requestLock(): void {
-    if (!this.allowLock || this.isLocked()) return;
+    if (!this.allowLock || this.controlMode !== 'auto_lock' || this.isLocked()) return;
+    this.userManuallyUnlocked = false;
     try {
       const maybePromise = this.canvas.requestPointerLock() as unknown as Promise<void> | undefined;
       if (maybePromise && typeof maybePromise.catch === 'function') {
         maybePromise.catch(() => {
-          // Ignore Chrome's post-Esc cooldown rejection cleanly
+          // Keep pendingRelock armed so next keypress/click succeeds cleanly after Chromium's 1.25s cooldown
+          this.pendingRelock = true;
         });
       }
     } catch {
-      // Ignore if browser rejects outside gesture
+      this.pendingRelock = true;
     }
   }
 
-  exitLock(): void {
+  exitLock(manual = false): void {
     this.dragging = false;
+    this.lmbFallbackDragging = false;
+    this.canvas.classList.remove('canvas-dragging');
+    this.userManuallyUnlocked = manual;
+    if (manual) this.pendingRelock = false;
     if (document.pointerLockElement) {
       try {
         document.exitPointerLock();
@@ -265,6 +377,11 @@ export class ThirdPersonCameraRig {
 
   setBoostFov(active: boolean): void {
     this.targetFov = active ? 66 : 58;
+  }
+
+  /** Dramatic Genshin-style camera FOV tightening while holding Charged Skill (58° -> 49°) */
+  setChargeZoom(ratio: number): void {
+    this.targetFov = 58 - THREE.MathUtils.clamp(ratio, 0, 1) * 9;
   }
 
   snapTo(target: THREE.Vector3): void {
