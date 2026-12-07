@@ -629,11 +629,83 @@ export function extractMixamoRestPose(fbxRoot: THREE.Object3D): MixamoRestPoseDa
   return { boneRestWorld, parentRestWorld };
 }
 
+export interface RetargetOptions {
+  /** World-space bind-pose deviation A_bone from canonical T-pose (+X L-arm, -X R-arm, -Y legs). */
+  bindPoseOffsets?: Map<string, THREE.Quaternion>;
+  /** 0..1 animation delta blend for arm bones (1.0 = full Mixamo, 0.2 = subtle sway for hands-on-hat/chin/jersey sculpts). */
+  armDeltaBlend?: number;
+  /** 0..1 animation delta blend for leg & hip bones (1.0 = full Mixamo, 0.22 = prowling crouch). */
+  legDeltaBlend?: number;
+}
+
+const CANONICAL_LIMB_CHILD: Record<string, { child: string; dir: [number, number, number] }> = {
+  leftarm: { child: 'leftforearm', dir: [1, 0, 0] },
+  leftforearm: { child: 'lefthand', dir: [1, 0, 0] },
+  rightarm: { child: 'rightforearm', dir: [-1, 0, 0] },
+  rightforearm: { child: 'righthand', dir: [-1, 0, 0] },
+  leftupleg: { child: 'leftleg', dir: [0, -1, 0] },
+  leftleg: { child: 'leftfoot', dir: [0, -1, 0] },
+  rightupleg: { child: 'rightleg', dir: [0, -1, 0] },
+  rightleg: { child: 'rightfoot', dir: [0, -1, 0] },
+};
+
+const LIMB_OFFSET_PARENT: Record<string, string> = {
+  leftforearm: 'leftarm',
+  lefthand: 'leftforearm',
+  rightforearm: 'rightarm',
+  righthand: 'rightforearm',
+  leftleg: 'leftupleg',
+  leftfoot: 'leftleg',
+  lefttoebase: 'leftfoot',
+  rightleg: 'rightupleg',
+  rightfoot: 'rightleg',
+  righttoebase: 'rightfoot',
+};
+
+/**
+ * Computes per-limb world bind-pose deviation quaternions A_bone from canonical Y-up (+Z forward) T-pose
+ * so A-pose skeletons (arms hanging -45°..-80° down) retarget to T-pose Mixamo animations with ZERO
+ * arm-through-ribs folding or T-Rex elbow distortion!
+ */
+export function extractBindPoseOffsets(modelRoot: THREE.Object3D, includeArms = true): Map<string, THREE.Quaternion> {
+  modelRoot.updateMatrixWorld(true);
+  const byNorm = new Map<string, THREE.Object3D>();
+  modelRoot.traverse((obj) => {
+    if (!obj.name) return;
+    const norm = normalizeBoneName(obj.name);
+    if (!byNorm.has(norm)) byNorm.set(norm, obj);
+  });
+
+  const offsets = new Map<string, THREE.Quaternion>();
+  const pA = new THREE.Vector3();
+  const pB = new THREE.Vector3();
+  const actualDir = new THREE.Vector3();
+  const canonDir = new THREE.Vector3();
+
+  for (const [boneKey, spec] of Object.entries(CANONICAL_LIMB_CHILD)) {
+    const isArm = boneKey.includes('arm');
+    if (isArm && !includeArms) continue;
+    const boneObj = byNorm.get(boneKey);
+    const childObj = byNorm.get(spec.child);
+    if (!boneObj || !childObj) continue;
+    boneObj.getWorldPosition(pA);
+    childObj.getWorldPosition(pB);
+    actualDir.subVectors(pB, pA);
+    if (actualDir.lengthSq() < 1e-6) continue;
+    actualDir.normalize();
+    canonDir.set(spec.dir[0], spec.dir[1], spec.dir[2]);
+    // Shortest world rotation taking canonical T-pose direction -> actual bind-pose direction
+    const aQ = new THREE.Quaternion().setFromUnitVectors(canonDir, actualDir);
+    offsets.set(boneKey, aQ);
+  }
+  return offsets;
+}
+
 /**
  * Retargets a Mixamo Y-up (+Z forward) FBX animation clip onto Mixamo GLB, VRM 0.x (-Z forward),
- * OR VRM 1.0 (+Z forward with arbitrary bind-pose rest rotations):
+ * OR VRM 1.0 / Blender A-pose (+Z forward with arbitrary bind-pose rest rotations):
  * - VRM 0.x: W_parent * q_anim * inv(W_bone), conjugated by R_y(π) -> (-x, +y, -z, +w)
- * - VRM 1.0: inv(T_parent) * (W_parent * q_anim * inv(W_bone)) * T_bone (exact @pixiv/three-vrm formula!)
+ * - VRM 1.0 + A-pose telescoping: inv(T_parent) * (A_parent * D_mix * inv(A_bone)) * T_bone
  */
 export function retargetClipForModel(
   sourceClip: THREE.AnimationClip,
@@ -643,7 +715,7 @@ export function retargetClipForModel(
   vrmMode: boolean | VrmSpecVersion = false,
   mixamoRestPose?: MixamoRestPoseData,
   targetRestPose?: MixamoRestPoseData,
-  limbDeltaBlend = 1.0
+  options?: RetargetOptions
 ): THREE.AnimationClip {
   const spec: VrmSpecVersion = vrmMode === true ? 'vrm0' : vrmMode === false ? 'none' : vrmMode;
   const newTracks: THREE.KeyframeTrack[] = [];
@@ -651,6 +723,9 @@ export function retargetClipForModel(
   const outQ = new THREE.Quaternion();
   const finalQ = new THREE.Quaternion();
   const identityQ = new THREE.Quaternion();
+  const bindOffsets = options?.bindPoseOffsets;
+  const armDeltaBlend = options?.armDeltaBlend ?? 1.0;
+  const legDeltaBlend = options?.legDeltaBlend ?? 1.0;
 
   for (const track of sourceClip.tracks) {
     const dotIdx = track.name.lastIndexOf('.');
@@ -674,23 +749,42 @@ export function retargetClipForModel(
       const targetParentWInv = (targetRestPose?.parentRestWorld.get(norm) ?? identityQ).clone().invert();
       const targetBoneW = targetRestPose?.boneRestWorld.get(norm) ?? identityQ;
 
-      const isLimb =
-        norm.startsWith('left') || norm.startsWith('right') || norm === 'hips';
-      const deltaBlend = isLimb ? limbDeltaBlend : Math.min(1.0, limbDeltaBlend + 0.35);
+      const aBone = bindOffsets?.get(norm);
+      const aBoneInv = aBone ? aBone.clone().invert() : null;
+      const parentOffsetKey = LIMB_OFFSET_PARENT[norm];
+      const aParent = parentOffsetKey ? bindOffsets?.get(parentOffsetKey) ?? null : null;
+
+      const isArmBone =
+        norm.includes('shoulder') || norm.includes('arm') || norm.includes('hand');
+      const isLegBone =
+        norm.includes('leg') || norm.includes('foot') || norm.includes('toe') || norm === 'hips';
+      const deltaBlend = isArmBone
+        ? armDeltaBlend
+        : isLegBone
+          ? legDeltaBlend
+          : Math.min(1.0, Math.max(armDeltaBlend, legDeltaBlend) + 0.35);
+
       const vals = cloned.values;
       for (let i = 0; i < vals.length; i += 4) {
         tmpQ.set(vals[i], vals[i + 1], vals[i + 2], vals[i + 3]);
         // 1. Strip Mixamo bind orientation into world T-pose delta: W_parent * q_anim * inv(W_bone)
         outQ.copy(parentW).multiply(tmpQ).multiply(boneWInv);
         if (deltaBlend < 0.999) {
-          // Soften extreme T-pose deltas for crouched/stylized sculpts (e.g. Shirayume Ninefold Wraith)
+          // Soften extreme T-pose deltas for crouched/hands-on-prop sculpts
           outQ.slerp(identityQ, 1.0 - deltaBlend);
+        }
+        // 1b. Telescoping A-pose bind correction: A_parent * D_mix * inv(A_bone)
+        if (aParent) {
+          outQ.premultiply(aParent);
+        }
+        if (aBoneInv) {
+          outQ.multiply(aBoneInv);
         }
         if (spec === 'vrm0') {
           // 2a. Conjugate R_y(π) * outQ * R_y(-π) = (-x, +y, -z, +w) for VRM 0.x (-Z forward)
           outQ.set(-outQ.x, outQ.y, -outQ.z, outQ.w);
         }
-        // 2b. Express in target skeleton's local bind pose frame (preserves VRM 1.0 non-identity rest poses!)
+        // 2b. Express in target skeleton's local bind pose frame (preserves VRM 1.0 / Blender bone rolls!)
         if (targetRestPose) {
           finalQ.copy(targetParentWInv).multiply(outQ).multiply(targetBoneW);
           vals[i] = finalQ.x;
@@ -1469,20 +1563,50 @@ export class AssetLibrary {
     const backBone = spine2Bone ?? spine1Bone ?? spineBone;
 
     let animations = cachedAnims;
-    // Shirayume is a prowling nine-tailed fox wraith sculpted crouching -> damp T-pose limb deltas so her prowling stance & 9 tails move naturally!
-    const limbBlend = key === 'SfShirayume' ? 0.22 : 1.0;
+    // Build per-model retargeting profile for Blender-rigged Sketchfab heroines:
+    // - Free-arm T/A-pose heroines (Jett, Asian Hoodie, Vampire, Punk, School Fighter): full telescoping A-pose alignment!
+    // - Stylized hands-on-hat/jersey/chin/lap heroines: full crisp leg/spine/hip combat motion + subtle arm sway (zero mesh tearing!)
+    // - Shirayume (crouching 9-tailed fox wraith): subtle prowling motion preserving her fierce 9-tail silhouette!
+    let retargetOpts: RetargetOptions | undefined;
+    if (!animations && key.startsWith('Sf')) {
+      const freeArmKeys = new Set<CharacterModelKey>([
+        'SfJett',
+        'SfAsianHoodie',
+        'SfVampireGirl',
+        'SfPunkGirl',
+        'SfSchoolFighter',
+        'SfLeggingsGirl',
+        'SfSexyGirl',
+        'SfJustAGirl',
+      ]);
+      if (key === 'SfShirayume') {
+        retargetOpts = { armDeltaBlend: 0.18, legDeltaBlend: 0.22 };
+      } else if (freeArmKeys.has(key)) {
+        retargetOpts = {
+          bindPoseOffsets: extractBindPoseOffsets(cloned, true),
+          armDeltaBlend: 1.0,
+          legDeltaBlend: 1.0,
+        };
+      } else {
+        retargetOpts = {
+          bindPoseOffsets: extractBindPoseOffsets(cloned, false),
+          armDeltaBlend: 0.22,
+          legDeltaBlend: 1.0,
+        };
+      }
+    }
     if (!animations) {
       if (previewIdleOnly) {
         // Title Screen preview ONLY needs Breathing_Idle -> 22x faster than retargeting all combat animations!
         const idleData = this.sharedAnims.get('Breathing_Idle');
         animations = idleData
-          ? [retargetClipForModel(idleData.clip, 'Breathing_Idle', boneMap, hipsRestOffset, vrmSpec, idleData.restPose, targetRestPose, limbBlend)]
+          ? [retargetClipForModel(idleData.clip, 'Breathing_Idle', boneMap, hipsRestOffset, vrmSpec, idleData.restPose, targetRestPose, retargetOpts)]
           : [];
       } else {
         animations = [];
         for (const [animName, animData] of this.sharedAnims.entries()) {
           animations.push(
-            retargetClipForModel(animData.clip, animName, boneMap, hipsRestOffset, vrmSpec, animData.restPose, targetRestPose, limbBlend)
+            retargetClipForModel(animData.clip, animName, boneMap, hipsRestOffset, vrmSpec, animData.restPose, targetRestPose, retargetOpts)
           );
         }
         if (animations.length > 0) {

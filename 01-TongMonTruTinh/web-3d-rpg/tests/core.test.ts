@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
 import { CharacterAnimator } from '../src/engine/animator';
 import {
+  extractBindPoseOffsets,
   extractMixamoRestPose,
   getZoneSceneryKeys,
   getZoneTerrainPbrKey,
@@ -1428,5 +1429,68 @@ describe('Thanh Van Bi Canh 3D - Core RPG Engine & Transforming Hengdao', () => 
         expect(normNodes.has(bone)).toBe(true);
       }
     }
+  });
+
+  it('retargets Mixamo T-pose arm animations onto -75° A-pose skeletons without backwards arm folding', () => {
+    // Build a Mixamo T-pose source skeleton: Spine2 -> LeftArm (+X) -> LeftForeArm (+X) -> LeftHand (+X)
+    const mixRoot = new THREE.Group();
+    const mixSpine = new THREE.Bone(); mixSpine.name = 'mixamorig:Spine2';
+    const mixArm = new THREE.Bone(); mixArm.name = 'mixamorig:LeftArm'; mixArm.position.set(0.15, 0, 0);
+    const mixFore = new THREE.Bone(); mixFore.name = 'mixamorig:LeftForeArm'; mixFore.position.set(0.28, 0, 0);
+    const mixHand = new THREE.Bone(); mixHand.name = 'mixamorig:LeftHand'; mixHand.position.set(0.26, 0, 0);
+    mixRoot.add(mixSpine); mixSpine.add(mixArm); mixArm.add(mixFore); mixFore.add(mixHand);
+    const mixRest = extractMixamoRestPose(mixRoot);
+
+    // Build an A-pose target skeleton whose LeftArm hangs -75° down around Z (like Vampire Girl / Punk Girl!)
+    const tgtRoot = new THREE.Group();
+    const tgtSpine = new THREE.Bone(); tgtSpine.name = 'Spine2';
+    const tgtArm = new THREE.Bone(); tgtArm.name = 'LeftArm'; tgtArm.position.set(0.15, 0, 0);
+    const down75 = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), -Math.PI * (75 / 180));
+    tgtArm.quaternion.copy(down75);
+    const tgtFore = new THREE.Bone(); tgtFore.name = 'LeftForeArm'; tgtFore.position.set(0.28, 0, 0);
+    const tgtHand = new THREE.Bone(); tgtHand.name = 'LeftHand'; tgtHand.position.set(0.26, 0, 0);
+    tgtRoot.add(tgtSpine); tgtSpine.add(tgtArm); tgtArm.add(tgtFore); tgtFore.add(tgtHand);
+    const tgtRest = extractMixamoRestPose(tgtRoot);
+    const bindOffsets = extractBindPoseOffsets(tgtRoot, true);
+
+    // Mixamo Breathing_Idle drops LeftArm -70° from horizontal T-pose (with straight forearm)
+    const idleArmQ = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), -Math.PI * (70 / 180));
+    const idleForeQ = new THREE.Quaternion(); // straight elbow
+    const srcClip = new THREE.AnimationClip('Breathing_Idle', 1.0, [
+      new THREE.QuaternionKeyframeTrack('mixamorig:LeftArm.quaternion', [0], [idleArmQ.x, idleArmQ.y, idleArmQ.z, idleArmQ.w]),
+      new THREE.QuaternionKeyframeTrack('mixamorig:LeftForeArm.quaternion', [0], [idleForeQ.x, idleForeQ.y, idleForeQ.z, idleForeQ.w]),
+    ]);
+    const boneMap = new Map<string, string>([
+      ['spine2', 'Spine2'],
+      ['leftarm', 'LeftArm'],
+      ['leftforearm', 'LeftForeArm'],
+      ['lefthand', 'LeftHand'],
+    ]);
+    const retargeted = retargetClipForModel(srcClip, 'Breathing_Idle', boneMap, null, 'vrm1', mixRest, tgtRest, {
+      bindPoseOffsets: bindOffsets,
+      armDeltaBlend: 1.0,
+      legDeltaBlend: 1.0,
+    });
+
+    // Apply retargeted quaternions onto the A-pose target skeleton and check animated arm direction!
+    const armTrack = retargeted.tracks.find((t) => t.name === 'LeftArm.quaternion')!;
+    const foreTrack = retargeted.tracks.find((t) => t.name === 'LeftForeArm.quaternion')!;
+    tgtArm.quaternion.set(armTrack.values[0], armTrack.values[1], armTrack.values[2], armTrack.values[3]);
+    tgtFore.quaternion.set(foreTrack.values[0], foreTrack.values[1], foreTrack.values[2], foreTrack.values[3]);
+    tgtRoot.updateMatrixWorld(true);
+
+    const pArm = new THREE.Vector3();
+    const pFore = new THREE.Vector3();
+    const pHand = new THREE.Vector3();
+    tgtArm.getWorldPosition(pArm);
+    tgtFore.getWorldPosition(pFore);
+    tgtHand.getWorldPosition(pHand);
+
+    const upperDir = pFore.clone().sub(pArm).normalize();
+    const foreDir = pHand.clone().sub(pFore).normalize();
+    const expectedDir = new THREE.Vector3(1, 0, 0).applyQuaternion(idleArmQ).normalize();
+    // Both upper arm & forearm point at exact -70° idle angle (NOT -145° backwards through ribs!)
+    expect(upperDir.angleTo(expectedDir)).toBeLessThan(0.01);
+    expect(foreDir.angleTo(expectedDir)).toBeLessThan(0.01);
   });
 });
