@@ -1355,8 +1355,17 @@ export class GameApp {
 
       const backMount = new THREE.Group();
       backMount.name = 'HengdaoBackSocket';
-      if (cloned.isVrm0) {
-        // VRM 0.x local space: +Z = behind back, +X = right shoulder, +Y = up; +140° Z puts hilt up-right & blade down-left!
+      // Measure backBone's local +Z axis in pure character space (immune to world/title-screen yaw!):
+      cloned.root.updateMatrixWorld(true);
+      const rootWorldQ = new THREE.Quaternion();
+      cloned.root.getWorldQuaternion(rootWorldQ);
+      const backWorldQ = new THREE.Quaternion();
+      cloned.backBone.getWorldQuaternion(backWorldQ);
+      const backRelQ = rootWorldQ.invert().multiply(backWorldQ);
+      const localZInChar = new THREE.Vector3(0, 0, 1).applyQuaternion(backRelQ);
+      const usePositiveBackZ = localZInChar.z < 0;
+      if (usePositiveBackZ) {
+        // Local +Z = behind back, +X = right shoulder, +Y = up; +140° Z puts hilt up-right & blade down-left!
         backMount.position.set(0.08 * backInvScale, 0.08 * backInvScale, 0.18 * backInvScale);
         backMount.rotation.set(0.06, 0.12, Math.PI * 0.78);
       } else {

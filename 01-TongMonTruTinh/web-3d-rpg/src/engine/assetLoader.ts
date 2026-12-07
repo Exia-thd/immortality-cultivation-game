@@ -1574,7 +1574,6 @@ export class AssetLibrary {
         'SfAsianHoodie',
         'SfVampireGirl',
         'SfPunkGirl',
-        'SfSchoolFighter',
         'SfLeggingsGirl',
         'SfSexyGirl',
         'SfJustAGirl',
