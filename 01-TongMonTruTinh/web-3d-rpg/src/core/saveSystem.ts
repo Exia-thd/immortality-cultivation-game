@@ -20,6 +20,22 @@ export const SAVE_STORAGE_KEY = 'thanh-van-bi-canh-3d-save-v1';
 const SAVE_SLOT_PREFIX = 'thanh-van-bi-canh-3d-slot-v2-';
 const LAST_SLOT_KEY = 'thanh-van-bi-canh-3d-last-slot-v2';
 
+const LEGACY_HERO_ID_MIGRATION: Record<string, HeroClassId> = {
+  ChienCoAnhDao: 'ChienCoAnhDaoV2',
+  BongChuyenHaNhat: 'BongChuyenHaNhatV2',
+  CuuViBachHo: 'KiemTu',
+};
+
+/** Maps retired Sketchfab hero IDs onto their preserved VRM Nguyên Khối equivalents (or KiemTu fallback). */
+export function migrateLegacyHeroClassId(rawId: unknown): HeroClassId {
+  if (typeof rawId === 'string') {
+    const mapped = LEGACY_HERO_ID_MIGRATION[rawId];
+    if (mapped) return mapped;
+    if (isValidHeroClassId(rawId)) return rawId;
+  }
+  return 'KiemTu';
+}
+
 export interface SaveProgressInput {
   player: PlayerState;
   quest: QuestState;
@@ -125,7 +141,7 @@ export function deserializeSaveV2(raw: string | null, fallbackSlot: SaveSlotId =
       return null;
     }
 
-    const safeClass: HeroClassId = isValidHeroClassId(parsed.player.classId) ? parsed.player.classId : 'KiemTu';
+    const safeClass: HeroClassId = migrateLegacyHeroClassId(parsed.player.classId);
     const player: PlayerState = {
       ...parsed.player,
       classId: safeClass,
@@ -133,13 +149,30 @@ export function deserializeSaveV2(raw: string | null, fallbackSlot: SaveSlotId =
     };
 
     if (parsed.version === 2) {
-      const squadRaw = Array.isArray(parsed.activeSquad)
-        ? parsed.activeSquad.filter((id) => isValidHeroClassId(id)).slice(0, 4)
-        : [];
+      const squadRaw: HeroClassId[] = [];
+      if (Array.isArray(parsed.activeSquad)) {
+        for (const rawId of parsed.activeSquad) {
+          const migrated = migrateLegacyHeroClassId(rawId);
+          if (!squadRaw.includes(migrated)) squadRaw.push(migrated);
+          if (squadRaw.length >= 4) break;
+        }
+      }
       const activeSquad = squadRaw.length > 0 ? squadRaw : buildDefaultSquadFor(safeClass);
       if (!activeSquad.includes(safeClass)) {
         activeSquad.unshift(safeClass);
         if (activeSquad.length > 4) activeSquad.pop();
+      }
+
+      let migratedRoster: Partial<Record<HeroClassId, PartyMemberState>> | undefined;
+      if (parsed.partyRoster && typeof parsed.partyRoster === 'object') {
+        migratedRoster = {};
+        for (const [k, v] of Object.entries(parsed.partyRoster)) {
+          if (!v) continue;
+          const mappedKey = migrateLegacyHeroClassId(k);
+          if (!migratedRoster[mappedKey]) {
+            migratedRoster[mappedKey] = v;
+          }
+        }
       }
 
       return {
@@ -165,7 +198,7 @@ export function deserializeSaveV2(raw: string | null, fallbackSlot: SaveSlotId =
           ? parsed.unlockedWaypoints.filter((w): w is string => typeof w === 'string')
           : ['wp-sanctuary'],
         activeSquad,
-        partyRoster: parsed.partyRoster,
+        partyRoster: migratedRoster,
         skillForge: parsed.skillForge ? cloneSkillForgeState(parsed.skillForge) : undefined,
         wardrobe: parsed.wardrobe ? cloneWardrobeState(parsed.wardrobe) : undefined,
       };

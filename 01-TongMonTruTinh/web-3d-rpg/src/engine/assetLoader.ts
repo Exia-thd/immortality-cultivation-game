@@ -33,18 +33,22 @@ export type CharacterModelKey =
   | 'VrmChina'
   | 'VrmXianYi'
   | 'VrmBattle'
+  | 'VrmReviewAnhDao'
+  | 'VrmReviewHaVu'
+  | 'VrmReviewTuyetMai'
   | 'SfJett'
   | 'SfSchoolFighter'
-  | 'SfJapaneseFighter'
-  | 'SfVolleyballGirl'
   | 'SfPunkGirl'
   | 'SfSexyGirl'
   | 'SfLeggingsGirl'
   | 'SfJustAGirl'
-  | 'SfShirayume'
   | 'SfMielsie'
   | 'SfVampireGirl'
   | 'SfAsianHoodie'
+  | 'SfLingXiaoyu'
+  | 'SfAncientChina'
+  | 'SfMaiQipao'
+  | 'SfWoman01'
   | 'VRoid'
   | 'Brunette'
   | 'Akai'
@@ -164,18 +168,22 @@ const CHARACTER_PATHS: Record<CharacterModelKey, string> = {
   VrmChina: '/models/vrm/savi_china.vrm',
   VrmXianYi: '/models/vrm/savi_xianyi.vrm',
   VrmBattle: '/models/vrm/savi_battle.vrm',
+  VrmReviewAnhDao: '/models/vrm/vrm_review_anhdao.vrm',
+  VrmReviewHaVu: '/models/vrm/vrm_review_havu.vrm',
+  VrmReviewTuyetMai: '/models/vrm/vrm_review_tuyetmai.vrm',
   SfJett: '/models/sketchfab/sf_jett_valorant.glb',
   SfSchoolFighter: '/models/sketchfab/sf_school_fighter.glb',
-  SfJapaneseFighter: '/models/sketchfab/sf_japanese_fighter.glb',
-  SfVolleyballGirl: '/models/sketchfab/sf_volleyball_girl.glb',
   SfPunkGirl: '/models/sketchfab/sf_punk_girl.glb',
   SfSexyGirl: '/models/sketchfab/sf_sexy_girl.glb',
   SfLeggingsGirl: '/models/sketchfab/sf_leggings_girl.glb',
   SfJustAGirl: '/models/sketchfab/sf_just_a_girl.glb',
-  SfShirayume: '/models/sketchfab/sf_shirayume_wraith.glb',
   SfMielsie: '/models/sketchfab/sf_mielsie_snowberry.glb',
   SfVampireGirl: '/models/sketchfab/sf_vampire_girl.glb',
   SfAsianHoodie: '/models/sketchfab/sf_asian_hoodie.glb',
+  SfLingXiaoyu: '/models/sketchfab/sf_ling_xiaoyu.glb',
+  SfAncientChina: '/models/sketchfab/sf_ancient_china.glb',
+  SfMaiQipao: '/models/sketchfab/sf_mai_qipao.glb',
+  SfWoman01: '/models/sketchfab/sf_woman_01.glb',
   VRoid: '/models/realistic/vroid.glb',
   Brunette: '/models/realistic/brunette.glb',
   Akai: '/models/realistic/Akai_E_Espiritu.glb',
@@ -632,8 +640,14 @@ export function extractMixamoRestPose(fbxRoot: THREE.Object3D): MixamoRestPoseDa
 export interface RetargetOptions {
   /** World-space bind-pose deviation A_bone from canonical T-pose (+X L-arm, -X R-arm, -Y legs). */
   bindPoseOffsets?: Map<string, THREE.Quaternion>;
-  /** 0..1 animation delta blend for arm bones (1.0 = full Mixamo, 0.2 = subtle sway for hands-on-hat/chin/jersey sculpts). */
+  /** 0..1 animation delta blend for arm bones (fallback when leftArmDeltaBlend / rightArmDeltaBlend are omitted). */
   armDeltaBlend?: number;
+  /** Optional independent 0..1 animation delta blend for LEFT arm chain (e.g. free left arm on SfMielsie). */
+  leftArmDeltaBlend?: number;
+  /** Optional independent 0..1 animation delta blend for RIGHT arm chain (e.g. hat-holding right arm on SfMielsie). */
+  rightArmDeltaBlend?: number;
+  /** Optional 0..1 animation delta blend for head/neck bones (keeps beret-touching hands synchronized). */
+  headDeltaBlend?: number;
   /** 0..1 animation delta blend for leg & hip bones (1.0 = full Mixamo, 0.22 = prowling crouch). */
   legDeltaBlend?: number;
 }
@@ -667,7 +681,10 @@ const LIMB_OFFSET_PARENT: Record<string, string> = {
  * so A-pose skeletons (arms hanging -45°..-80° down) retarget to T-pose Mixamo animations with ZERO
  * arm-through-ribs folding or T-Rex elbow distortion!
  */
-export function extractBindPoseOffsets(modelRoot: THREE.Object3D, includeArms = true): Map<string, THREE.Quaternion> {
+export function extractBindPoseOffsets(
+  modelRoot: THREE.Object3D,
+  includeArms: boolean | 'leftOnly' | 'rightOnly' = true
+): Map<string, THREE.Quaternion> {
   modelRoot.updateMatrixWorld(true);
   const byNorm = new Map<string, THREE.Object3D>();
   modelRoot.traverse((obj) => {
@@ -684,7 +701,11 @@ export function extractBindPoseOffsets(modelRoot: THREE.Object3D, includeArms = 
 
   for (const [boneKey, spec] of Object.entries(CANONICAL_LIMB_CHILD)) {
     const isArm = boneKey.includes('arm');
-    if (isArm && !includeArms) continue;
+    if (isArm) {
+      if (includeArms === false) continue;
+      if (includeArms === 'leftOnly' && !boneKey.startsWith('left')) continue;
+      if (includeArms === 'rightOnly' && !boneKey.startsWith('right')) continue;
+    }
     const boneObj = byNorm.get(boneKey);
     const childObj = byNorm.get(spec.child);
     if (!boneObj || !childObj) continue;
@@ -725,7 +746,21 @@ export function retargetClipForModel(
   const identityQ = new THREE.Quaternion();
   const bindOffsets = options?.bindPoseOffsets;
   const armDeltaBlend = options?.armDeltaBlend ?? 1.0;
+  const leftArmDeltaBlend = options?.leftArmDeltaBlend ?? armDeltaBlend;
+  const rightArmDeltaBlend = options?.rightArmDeltaBlend ?? armDeltaBlend;
+  const headDeltaBlend = options?.headDeltaBlend;
   const legDeltaBlend = options?.legDeltaBlend ?? 1.0;
+
+  const getEffectiveBindOffset = (boneKey: string): THREE.Quaternion | null => {
+    if (!bindOffsets) return null;
+    let cur: string | undefined = boneKey;
+    while (cur) {
+      const hit = bindOffsets.get(cur);
+      if (hit) return hit;
+      cur = LIMB_OFFSET_PARENT[cur];
+    }
+    return null;
+  };
 
   for (const track of sourceClip.tracks) {
     const dotIdx = track.name.lastIndexOf('.');
@@ -749,20 +784,31 @@ export function retargetClipForModel(
       const targetParentWInv = (targetRestPose?.parentRestWorld.get(norm) ?? identityQ).clone().invert();
       const targetBoneW = targetRestPose?.boneRestWorld.get(norm) ?? identityQ;
 
-      const aBone = bindOffsets?.get(norm);
-      const aBoneInv = aBone ? aBone.clone().invert() : null;
       const parentOffsetKey = LIMB_OFFSET_PARENT[norm];
-      const aParent = parentOffsetKey ? bindOffsets?.get(parentOffsetKey) ?? null : null;
+      const aParent = parentOffsetKey ? getEffectiveBindOffset(parentOffsetKey) : null;
+      // Terminal bones (hands, feet, toes) inherit their parent limb's bind offset so conjugation
+      // A_parent * D_mix * inv(A_parent) preserves neutral wrist/ankle alignment instead of snapping by -70°!
+      const aBone = getEffectiveBindOffset(norm);
+      const aBoneInv = aBone ? aBone.clone().invert() : null;
 
-      const isArmBone =
+      const isArmOrHand =
         norm.includes('shoulder') || norm.includes('arm') || norm.includes('hand');
+      const isLeftArmBone = isArmOrHand && norm.startsWith('left');
+      const isRightArmBone = isArmOrHand && norm.startsWith('right');
+      const isHeadBone = norm === 'head' || norm === 'neck';
       const isLegBone =
         norm.includes('leg') || norm.includes('foot') || norm.includes('toe') || norm === 'hips';
-      const deltaBlend = isArmBone
-        ? armDeltaBlend
-        : isLegBone
-          ? legDeltaBlend
-          : Math.min(1.0, Math.max(armDeltaBlend, legDeltaBlend) + 0.35);
+      const deltaBlend = isLeftArmBone
+        ? leftArmDeltaBlend
+        : isRightArmBone
+          ? rightArmDeltaBlend
+          : isArmOrHand
+            ? armDeltaBlend
+            : isHeadBone && headDeltaBlend !== undefined
+              ? headDeltaBlend
+              : isLegBone
+                ? legDeltaBlend
+                : Math.min(1.0, Math.max(leftArmDeltaBlend, rightArmDeltaBlend, legDeltaBlend) + 0.35);
 
       const vals = cloned.values;
       for (let i = 0; i < vals.length; i += 4) {
@@ -920,13 +966,40 @@ function stripGlbMorphTargets(buffer: ArrayBuffer): ArrayBuffer {
 
 /**
  * O(1)-per-mesh character height measurement using precomputed glTF geometry.boundingBox
- * instead of Box3.setFromObject() (which runs CPU software skinning over 40K-140K vertices!).
+ * cross-checked against SkinnedMesh skeleton bone world-space bounds (also O(bones), <0.05ms!).
+ *
+ * Why the skeleton cross-check is essential:
+ * - Mixamo FBX->GLB models (Brute.glb, Warrok_W_Kurniawan.glb, Dreyar_By_M.Aure.glb, etc.) store
+ *   their Armature parent at scale=0.01 + 90° X-rot while GPU skinning evaluates skeleton.bones
+ *   at full meter scale (~2.1m). Unskinned `geo.boundingBox * mesh.matrixWorld` yields 0.010..0.040m,
+ *   which previously blew up Brute/Warrok/Dreyar by 65x..260x (400m giant boots filling the sky!).
+ * - Quantized uint16 GLBs (vroid.glb) have raw boundingBox height=65534 while skeleton boneH=1.67m.
+ * - Normal VRM & Sketchfab models have fastH/boneH in [1.0, 1.3], so they keep exact mesh bounds!
  */
-function computeFastCharacterBounds(root: THREE.Object3D): { rawHeight: number; minY: number } {
+export function computeFastCharacterBounds(root: THREE.Object3D): { rawHeight: number; minY: number } {
   root.updateMatrixWorld(true);
   const totalBox = new THREE.Box3();
   const meshBox = new THREE.Box3();
+  const bonePos = new THREE.Vector3();
+  let boneMinY = Infinity;
+  let boneMaxY = -Infinity;
+  const visitedBones = new Set<THREE.Object3D>();
+
   root.traverse((obj) => {
+    if ((obj as THREE.SkinnedMesh).isSkinnedMesh) {
+      const sk = (obj as THREE.SkinnedMesh).skeleton;
+      if (sk?.bones) {
+        for (const b of sk.bones) {
+          if (visitedBones.has(b)) continue;
+          visitedBones.add(b);
+          b.getWorldPosition(bonePos);
+          if (Number.isFinite(bonePos.y)) {
+            if (bonePos.y < boneMinY) boneMinY = bonePos.y;
+            if (bonePos.y > boneMaxY) boneMaxY = bonePos.y;
+          }
+        }
+      }
+    }
     if (!(obj as THREE.Mesh).isMesh) return;
     const mesh = obj as THREE.Mesh;
     const geo = mesh.geometry;
@@ -936,8 +1009,31 @@ function computeFastCharacterBounds(root: THREE.Object3D): { rawHeight: number; 
     meshBox.copy(geo.boundingBox).applyMatrix4(mesh.matrixWorld);
     totalBox.union(meshBox);
   });
-  if (totalBox.isEmpty()) return { rawHeight: 1.74, minY: 0 };
-  return { rawHeight: totalBox.max.y - totalBox.min.y, minY: totalBox.min.y };
+
+  const hasMesh = !totalBox.isEmpty();
+  const fastH = hasMesh ? totalBox.max.y - totalBox.min.y : 0;
+  const fastMinY = hasMesh ? totalBox.min.y : 0;
+  const hasBones = Number.isFinite(boneMinY) && Number.isFinite(boneMaxY) && boneMaxY > boneMinY;
+  const boneH = hasBones ? boneMaxY - boneMinY : 0;
+
+  // When skeleton bounds exist and unskinned mesh bounds are clearly out-of-scale (0.01x Mixamo
+  // Armature scale, quantized uint16 65534, or >2.2x mismatch), trust world-space skeleton height!
+  if (boneH > 0.2) {
+    const meshOutOfScale =
+      !hasMesh ||
+      !Number.isFinite(fastH) ||
+      fastH < 0.35 ||
+      fastH > 20 ||
+      Math.max(fastH / boneH, boneH / Math.max(fastH, 1e-6)) > 2.2;
+    if (meshOutOfScale) {
+      return { rawHeight: boneH * 1.05, minY: boneMinY };
+    }
+  }
+
+  if (!hasMesh || !Number.isFinite(fastH) || fastH <= 0.05) {
+    return { rawHeight: 1.74, minY: 0 };
+  }
+  return { rawHeight: fastH, minY: fastMinY };
 }
 
 interface CachedCharacterAsset {
@@ -1498,14 +1594,16 @@ export class AssetLibrary {
       cloned.rotation.y = Math.PI;
     }
 
-    // Measure actual bounding height ONCE per model key using O(1) glTF boundingBox (zero CPU skinning!)
+    // Measure actual bounding height ONCE per model key using O(1) glTF boundingBox + skeleton cross-check
+    const effectiveTargetHeight = targetHeight;
     let metrics = this.charMetricsCache.get(key);
     if (!metrics) {
       metrics = computeFastCharacterBounds(cloned);
       this.charMetricsCache.set(key, metrics);
     }
-    if (metrics.rawHeight > 0.01 && Number.isFinite(metrics.rawHeight)) {
-      const scaleFactor = targetHeight / metrics.rawHeight;
+    if (metrics.rawHeight > 0.1 && Number.isFinite(metrics.rawHeight)) {
+      // Safety guard prevents any corrupt/uncalibrated asset from ever exploding to 100x+ screen-filling scale
+      const scaleFactor = Math.max(0.02, Math.min(25, effectiveTargetHeight / metrics.rawHeight));
       cloned.scale.multiplyScalar(scaleFactor);
       cloned.position.y -= metrics.minY * scaleFactor;
     }
@@ -1516,6 +1614,7 @@ export class AssetLibrary {
     const nodeByExactName = new Map<string, THREE.Object3D>();
     const nodeBySanitized = new Map<string, THREE.Object3D>();
     let rightHandBone: THREE.Object3D | null = null;
+    let leftHandBone: THREE.Object3D | null = null;
     let spine2Bone: THREE.Object3D | null = null;
     let spine1Bone: THREE.Object3D | null = null;
     let spineBone: THREE.Object3D | null = null;
@@ -1534,6 +1633,7 @@ export class AssetLibrary {
       if (!obj) continue;
       boneMap.set(mixKey, obj.name);
       if (mixKey === 'righthand') rightHandBone = obj;
+      else if (mixKey === 'lefthand') leftHandBone = obj;
       else if (mixKey === 'spine2') spine2Bone = obj;
       else if (mixKey === 'spine1') spine1Bone = obj;
       else if (mixKey === 'spine') spineBone = obj;
@@ -1548,6 +1648,8 @@ export class AssetLibrary {
       }
       if (!rightHandBone && norm === 'righthand') {
         rightHandBone = obj;
+      } else if (!leftHandBone && norm === 'lefthand') {
+        leftHandBone = obj;
       } else if (!spine2Bone && norm === 'spine2') {
         spine2Bone = obj;
       } else if (!spine1Bone && norm === 'spine1') {
@@ -1560,27 +1662,31 @@ export class AssetLibrary {
       }
     });
 
+    const effectiveWeaponHandBone = rightHandBone;
+
     const backBone = spine2Bone ?? spine1Bone ?? spineBone;
 
     let animations = cachedAnims;
-    // Build per-model retargeting profile for Blender-rigged Sketchfab heroines:
-    // - Free-arm T/A-pose heroines (Jett, Asian Hoodie, Vampire, Punk, School Fighter): full telescoping A-pose alignment!
-    // - Stylized hands-on-hat/jersey/chin/lap heroines: full crisp leg/spine/hip combat motion + subtle arm sway (zero mesh tearing!)
-    // - Shirayume (crouching 9-tailed fox wraith): subtle prowling motion preserving her fierce 9-tail silhouette!
+    // Build per-model retargeting profile for Blender/Humanoid-rigged Sketchfab heroines:
+    // All 12 Sketchfab heroines (including DQS-lowered SfMielsie & the 3 new rigged heroines) are clean A-pose -> full free-arm retargeting!
     let retargetOpts: RetargetOptions | undefined;
     if (!animations && key.startsWith('Sf')) {
       const freeArmKeys = new Set<CharacterModelKey>([
         'SfJett',
+        'SfSchoolFighter',
         'SfAsianHoodie',
         'SfVampireGirl',
         'SfPunkGirl',
         'SfLeggingsGirl',
         'SfSexyGirl',
         'SfJustAGirl',
+        'SfMielsie',
+        'SfLingXiaoyu',
+        'SfAncientChina',
+        'SfMaiQipao',
+        'SfWoman01',
       ]);
-      if (key === 'SfShirayume') {
-        retargetOpts = { armDeltaBlend: 0.18, legDeltaBlend: 0.22 };
-      } else if (freeArmKeys.has(key)) {
+      if (freeArmKeys.has(key)) {
         retargetOpts = {
           bindPoseOffsets: extractBindPoseOffsets(cloned, true),
           armDeltaBlend: 1.0,
@@ -1589,7 +1695,7 @@ export class AssetLibrary {
       } else {
         retargetOpts = {
           bindPoseOffsets: extractBindPoseOffsets(cloned, false),
-          armDeltaBlend: 0.22,
+          armDeltaBlend: 0.2,
           legDeltaBlend: 1.0,
         };
       }
@@ -1614,7 +1720,7 @@ export class AssetLibrary {
       }
     }
 
-    return { root: wrapper, model: cloned, rightHandBone, backBone, isVrm0, vrmSpec, animations };
+    return { root: wrapper, model: cloned, rightHandBone: effectiveWeaponHandBone, backBone, isVrm0, vrmSpec, animations };
   }
 
   cloneProp(key: DungeonModelKey, receiveOnly = false): THREE.Object3D {

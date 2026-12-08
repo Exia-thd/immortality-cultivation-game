@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
 import { CharacterAnimator } from '../src/engine/animator';
 import {
+  computeFastCharacterBounds,
   extractBindPoseOffsets,
   extractMixamoRestPose,
   getZoneSceneryKeys,
@@ -75,7 +76,7 @@ import {
   swapActivePartyMember,
   tickPartyOffField,
 } from '../src/core/genshinMechanics';
-import { deserializeSaveV2, serializeSaveV2 } from '../src/core/saveSystem';
+import { deserializeSaveV2, migrateLegacyHeroClassId, serializeSaveV2 } from '../src/core/saveSystem';
 import { HERO_CLASSES } from '../src/core/types';
 import {
   BIOMES,
@@ -966,10 +967,10 @@ describe('Thanh Van Bi Canh 3D - Core RPG Engine & Transforming Hengdao', () => 
     expect(burning.applyBurningSec).toBeGreaterThanOrEqual(4);
   });
 
-  it('manages 36-Hero Genshin Quick-Swap Party state, off-field cooldowns, energy orb sharing & zone grass palettes', () => {
+  it('manages 40-Hero Genshin Quick-Swap Party state, off-field cooldowns, energy orb sharing & zone grass palettes', () => {
     const p = createInitialPlayerState('KiemTu', 'tu_la');
     const roster = createPartyRoster(p);
-    expect(Object.keys(roster).length).toBe(36);
+    expect(Object.keys(roster).length).toBe(40);
     expect(Object.keys(roster).sort()).toEqual([...ALL_HERO_IDS].sort());
 
     const activeCds: { skillCds: [number, number, number]; ultCd: number; chargeCd: number } = {
@@ -1051,11 +1052,12 @@ describe('Thanh Van Bi Canh 3D - Core RPG Engine & Transforming Hengdao', () => 
     expect(() => audio.updateBgm(0.016, true, true)).not.toThrow();
   });
 
-  it('defines 36 unique Playable Heroes (33 Female + 3 Male with 12 newest Sketchfab Heroines sorted first), 36 unique Ultimates & 4 Water Reactions', () => {
-    expect(ALL_HERO_IDS.length).toBe(36);
-    // All 12 newest Sketchfab heroines are placed first in the hero selection roster!
-    for (let i = 0; i < 12; i++) {
-      expect(HERO_CLASSES[ALL_HERO_IDS[i]].modelKey.startsWith('Sf')).toBe(true);
+  it('defines 40 unique Playable Heroes (37 Female + 3 Male with 13 Custom/Sketchfab + 3 VRM Originals sorted first), 36 unique Ultimates & 4 Water Reactions', () => {
+    expect(ALL_HERO_IDS.length).toBe(40);
+    // First 16 slots are the 13 Custom/Sketchfab heroines + 3 VRM Nguyên Khối Originals paired up front!
+    for (let i = 0; i < 16; i++) {
+      const mk = HERO_CLASSES[ALL_HERO_IDS[i]].modelKey;
+      expect(mk.startsWith('Sf') || mk.startsWith('VrmReview')).toBe(true);
     }
     const modelKeys = new Set<string>();
     const ultKinds = new Set<string>();
@@ -1071,9 +1073,9 @@ describe('Thanh Van Bi Canh 3D - Core RPG Engine & Transforming Hengdao', () => 
       modelKeys.add(hero.modelKey);
       ultKinds.add(hero.ultimate.kind);
     }
-    expect(femaleCount).toBe(33);
+    expect(femaleCount).toBe(37);
     expect(maleCount).toBe(3);
-    expect(modelKeys.size).toBe(36);
+    expect(modelKeys.size).toBe(40);
     expect(ultKinds.size).toBe(36);
 
     const squad = buildDefaultSquadFor('ThuyTien');
@@ -1384,7 +1386,7 @@ describe('Thanh Van Bi Canh 3D - Core RPG Engine & Transforming Hengdao', () => 
     expect(plungeOnCd.nextCooldown).toBeCloseTo(3.2, 2);
   });
 
-  it('ships all 12 rigged, lightweight Sketchfab GLB heroines with full humanoid skeletons on disk', async () => {
+  it('ships all 13 rigged, lightweight Sketchfab/Custom GLB heroines with full humanoid skeletons on disk', async () => {
     const fsMod = 'node:fs';
     const urlMod = 'node:url';
     const fs = (await import(/* @vite-ignore */ fsMod)) as {
@@ -1395,14 +1397,15 @@ describe('Thanh Van Bi Canh 3D - Core RPG Engine & Transforming Hengdao', () => 
       fileURLToPath(u: URL): string;
     };
     const expectedFiles = [
-      'sf_shirayume_wraith.glb',
+      'sf_woman_01.glb',
+      'sf_ling_xiaoyu.glb',
+      'sf_ancient_china.glb',
+      'sf_mai_qipao.glb',
       'sf_mielsie_snowberry.glb',
       'sf_vampire_girl.glb',
       'sf_asian_hoodie.glb',
       'sf_jett_valorant.glb',
       'sf_school_fighter.glb',
-      'sf_japanese_fighter.glb',
-      'sf_volleyball_girl.glb',
       'sf_punk_girl.glb',
       'sf_sexy_girl.glb',
       'sf_leggings_girl.glb',
@@ -1492,5 +1495,141 @@ describe('Thanh Van Bi Canh 3D - Core RPG Engine & Transforming Hengdao', () => 
     // Both upper arm & forearm point at exact -70° idle angle (NOT -145° backwards through ribs!)
     expect(upperDir.angleTo(expectedDir)).toBeLessThan(0.01);
     expect(foreDir.angleTo(expectedDir)).toBeLessThan(0.01);
+  });
+
+  it('preserves neutral wrist orientation on -75° A-pose Sketchfab skeletons without snapping hands', () => {
+    const mixRoot = new THREE.Group();
+    const mixSpine = new THREE.Bone(); mixSpine.name = 'mixamorig:Spine2';
+    const mixArm = new THREE.Bone(); mixArm.name = 'mixamorig:LeftArm'; mixArm.position.set(0.15, 0, 0);
+    const mixFore = new THREE.Bone(); mixFore.name = 'mixamorig:LeftForeArm'; mixFore.position.set(0.28, 0, 0);
+    const mixHand = new THREE.Bone(); mixHand.name = 'mixamorig:LeftHand'; mixHand.position.set(0.26, 0, 0);
+    mixRoot.add(mixSpine); mixSpine.add(mixArm); mixArm.add(mixFore); mixFore.add(mixHand);
+    const mixRest = extractMixamoRestPose(mixRoot);
+
+    const tgtRoot = new THREE.Group();
+    const tgtSpine = new THREE.Bone(); tgtSpine.name = 'Spine2';
+    const tgtArm = new THREE.Bone(); tgtArm.name = 'LeftArm'; tgtArm.position.set(0.15, 0, 0);
+    tgtArm.quaternion.setFromAxisAngle(new THREE.Vector3(0, 0, 1), -Math.PI * (75 / 180));
+    const tgtFore = new THREE.Bone(); tgtFore.name = 'LeftForeArm'; tgtFore.position.set(0.28, 0, 0);
+    const tgtHand = new THREE.Bone(); tgtHand.name = 'LeftHand'; tgtHand.position.set(0.26, 0, 0);
+    tgtRoot.add(tgtSpine); tgtSpine.add(tgtArm); tgtArm.add(tgtFore); tgtFore.add(tgtHand);
+    const tgtRest = extractMixamoRestPose(tgtRoot);
+    const bindOffsets = extractBindPoseOffsets(tgtRoot, true);
+
+    const idleArmQ = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), -Math.PI * (70 / 180));
+    const srcClip = new THREE.AnimationClip('Breathing_Idle', 1.0, [
+      new THREE.QuaternionKeyframeTrack('mixamorig:LeftArm.quaternion', [0], [idleArmQ.x, idleArmQ.y, idleArmQ.z, idleArmQ.w]),
+      new THREE.QuaternionKeyframeTrack('mixamorig:LeftForeArm.quaternion', [0], [0, 0, 0, 1]),
+      new THREE.QuaternionKeyframeTrack('mixamorig:LeftHand.quaternion', [0], [0, 0, 0, 1]),
+    ]);
+    const boneMap = new Map<string, string>([
+      ['spine2', 'Spine2'],
+      ['leftarm', 'LeftArm'],
+      ['leftforearm', 'LeftForeArm'],
+      ['lefthand', 'LeftHand'],
+    ]);
+    const retargeted = retargetClipForModel(srcClip, 'Breathing_Idle', boneMap, null, 'vrm1', mixRest, tgtRest, {
+      bindPoseOffsets: bindOffsets,
+      armDeltaBlend: 1.0,
+      legDeltaBlend: 1.0,
+    });
+
+    const handTrack = retargeted.tracks.find((t) => t.name === 'LeftHand.quaternion')!;
+    const handQ = new THREE.Quaternion(handTrack.values[0], handTrack.values[1], handTrack.values[2], handTrack.values[3]);
+    // Neutral Mixamo wrist MUST stay neutral (~0 rad) rather than snapping by -75°!
+    expect(handQ.angleTo(new THREE.Quaternion())).toBeLessThan(0.01);
+  });
+
+  it('uses world-space skeleton bounds when Mixamo 0.01-scaled or quantized SkinnedMesh bounds diverge (prevents 400m Brute/Warrok giant titan bug)', () => {
+    const buildSkinnedRig = (meshScale: number, meshHeight: number, boneMinY: number, boneMaxY: number) => {
+      const root = new THREE.Group();
+      const footBone = new THREE.Bone();
+      footBone.position.set(0, boneMinY, 0);
+      const headBone = new THREE.Bone();
+      headBone.position.set(0, boneMaxY - boneMinY, 0);
+      footBone.add(headBone);
+      root.add(footBone);
+
+      const armParent = new THREE.Group();
+      armParent.scale.setScalar(meshScale);
+      const geo = new THREE.BoxGeometry(0.6, meshHeight, 0.4);
+      geo.translate(0, meshHeight / 2, 0);
+      const sm = new THREE.SkinnedMesh(geo, new THREE.MeshBasicMaterial());
+      sm.bind(new THREE.Skeleton([footBone, headBone]));
+      armParent.add(sm);
+      root.add(armParent);
+      return root;
+    };
+
+    // Case 1: Mixamo 0.01-scaled Armature (Brute.glb / Warrok.glb: mesh box = 0.015m, skeleton = 2.135m!)
+    const brute = buildSkinnedRig(0.01, 1.48, 0.001, 2.136);
+    const bruteBounds = computeFastCharacterBounds(brute);
+    expect(bruteBounds.rawHeight).toBeCloseTo(2.135 * 1.05, 2);
+    expect(bruteBounds.minY).toBeCloseTo(0.001, 3);
+
+    // Case 2: Mixamo 0.01-scaled giant-unit skeleton (Dreyar_By_M.Aure.glb: mesh = 0.04m, skeleton = 17.23m)
+    const dreyar = buildSkinnedRig(0.01, 3.98, 0.03, 17.26);
+    const dreyarBounds = computeFastCharacterBounds(dreyar);
+    expect(dreyarBounds.rawHeight).toBeCloseTo(17.23 * 1.05, 1);
+
+    // Case 3: Quantized uint16 GLB (vroid.glb: mesh = 65534, skeleton = 1.672m)
+    const vroid = buildSkinnedRig(1.0, 65534, 0.054, 1.726);
+    const vroidBounds = computeFastCharacterBounds(vroid);
+    expect(vroidBounds.rawHeight).toBeCloseTo(1.672 * 1.05, 2);
+
+    // Case 4: Standard VRM / Sketchfab character (mesh = 1.74m, skeleton = 1.50m -> keeps exact mesh height!)
+    const heroine = buildSkinnedRig(1.0, 1.74, 0.02, 1.52);
+    const heroineBounds = computeFastCharacterBounds(heroine);
+    expect(heroineBounds.rawHeight).toBeCloseTo(1.74, 3);
+    expect(heroineBounds.minY).toBeCloseTo(0, 3);
+  });
+
+  it('migrates retired Sketchfab hero IDs in legacy saves cleanly onto their preserved VRM Nguyên Khối heroes', () => {
+    expect(migrateLegacyHeroClassId('ChienCoAnhDao')).toBe('ChienCoAnhDaoV2');
+    expect(migrateLegacyHeroClassId('BongChuyenHaNhat')).toBe('BongChuyenHaNhatV2');
+    expect(migrateLegacyHeroClassId('CuuViBachHo')).toBe('KiemTu');
+    expect(migrateLegacyHeroClassId('TuyetMaiMielsie')).toBe('TuyetMaiMielsie');
+
+    const basePlayer = createInitialPlayerState('KiemTu', 'tu_la');
+    const legacyJson = JSON.stringify({
+      version: 2,
+      slot: 1,
+      savedAt: '2026-12-08T00:00:00.000Z',
+      player: { ...basePlayer, classId: 'ChienCoAnhDao' },
+      quest: { currentMapId: 1, killed: 0, required: 5, completed: false, claimedMaps: [] },
+      activeSquad: ['ChienCoAnhDao', 'BongChuyenHaNhat', 'CuuViBachHo', 'TuyetMaiMielsie'],
+    });
+    const migrated = deserializeSaveV2(legacyJson, 1)!;
+    expect(migrated).not.toBeNull();
+    expect(migrated.player.classId).toBe('ChienCoAnhDaoV2');
+    expect(migrated.activeSquad).toEqual(['ChienCoAnhDaoV2', 'BongChuyenHaNhatV2', 'KiemTu', 'TuyetMaiMielsie']);
+  });
+
+  it('supports independent leftArmDeltaBlend, rightArmDeltaBlend & headDeltaBlend (keeps SfMielsie beret hand synced while left arm swings freely)', () => {
+    const rot90 = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), Math.PI / 2);
+    const clip = new THREE.AnimationClip('TestSplit', 1, [
+      new THREE.QuaternionKeyframeTrack('mixamorig:LeftArm.quaternion', [0], [rot90.x, rot90.y, rot90.z, rot90.w]),
+      new THREE.QuaternionKeyframeTrack('mixamorig:RightArm.quaternion', [0], [rot90.x, rot90.y, rot90.z, rot90.w]),
+      new THREE.QuaternionKeyframeTrack('mixamorig:Head.quaternion', [0], [rot90.x, rot90.y, rot90.z, rot90.w]),
+    ]);
+    const boneMap = new Map([
+      ['leftarm', 'LeftArm'],
+      ['rightarm', 'RightArm'],
+      ['head', 'Head'],
+    ]);
+    const out = retargetClipForModel(clip, 'TestSplit', boneMap, null, 'vrm1', undefined, undefined, {
+      leftArmDeltaBlend: 0.85,
+      rightArmDeltaBlend: 0.06,
+      headDeltaBlend: 0.14,
+      legDeltaBlend: 1.0,
+    });
+    const readQ = (name: string) => {
+      const tr = out.tracks.find((t) => t.name === name)!;
+      return new THREE.Quaternion(tr.values[0], tr.values[1], tr.values[2], tr.values[3]);
+    };
+    const id = new THREE.Quaternion();
+    expect(readQ('LeftArm.quaternion').angleTo(id)).toBeCloseTo((Math.PI / 2) * 0.85, 2);
+    expect(readQ('RightArm.quaternion').angleTo(id)).toBeCloseTo((Math.PI / 2) * 0.06, 2);
+    expect(readQ('Head.quaternion').angleTo(id)).toBeCloseTo((Math.PI / 2) * 0.14, 2);
   });
 });

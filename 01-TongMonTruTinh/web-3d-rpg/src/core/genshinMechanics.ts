@@ -10,15 +10,20 @@ import {
 } from './types';
 
 export const ALL_HERO_IDS: readonly HeroClassId[] = [
-  // ✨ 12 Model Sketchfab Mới Nhất (xếp lên đầu danh sách!)
-  'CuuViBachHo',
+  // ✨ Nhân Vật Mới Nhất (Hạ Lam Woman_01) + 3 Nữ Hiệp Sketchfab Mới + Tuyết Mai DQS & 3 Bản Nguyên Khối đặt ngay đầu!
+  'HaLamDoThi',
+  'LangHieuVu',
+  'BachYTienNu',
+  'HoaVuKyBao',
   'TuyetMaiMielsie',
+  'TuyetMaiMielsieV2',
+  'ChienCoAnhDaoV2',
+  'BongChuyenHaNhatV2',
+  // ✨ Các Model Sketchfab đã chuẩn hóa còn lại (13 Custom/Sketchfab + 3 VRM Nguyên Khối = 16)
+  'QuyenNuHocDuong',
   'HuyetTocNuVuong',
   'ThieuNuHoodie',
   'PhongNhanJett',
-  'QuyenNuHocDuong',
-  'ChienCoAnhDao',
-  'BongChuyenHaNhat',
   'ThieuNuPunk',
   'DaMiHoangHon',
   'VuNuLeggings',

@@ -181,8 +181,8 @@ export class HudManager {
       <div id="title-screen" class="title-screen interactive hidden">
         <div class="title-header" style="display:flex;justify-content:space-between;align-items:flex-start;gap:14px">
           <div>
-            <h1 id="title-h1">ĐẠI LỤC THANH VÂN 3D — 6 ĐẠI VÙNG &amp; 36 NHÂN VẬT (33 NỮ · 3 NAM)</h1>
-            <p id="title-sub">33 Nữ Hiệp (Shirayume · Mielsie · Vampire · Hoodie · Jett · Nữ Võ Sĩ · Tiên Hiệp) · Tủ Đồ 200 Outfit [O] · Ghép Skill [K]</p>
+            <h1 id="title-h1">ĐẠI LỤC THANH VÂN 3D — 6 ĐẠI VÙNG &amp; 40 NHÂN VẬT (37 NỮ · 3 NAM)</h1>
+            <p id="title-sub">37 Nữ Hiệp (Hạ Lam · Hiểu Vũ · Cổ Trang · Kỳ Bào · Tuyết Mai · Bạch Linh · Vampire · Hoodie · Jett) · Tủ Đồ 200 Outfit [O] · Ghép Skill [K]</p>
           </div>
           <div id="title-lang-switch" class="lang-pill-group">
             <button id="btn-lang-vi" class="lang-pill active">🇻🇳 Tiếng Việt</button>
@@ -530,14 +530,14 @@ export class HudManager {
     const h1 = this.root.querySelector('#title-h1');
     if (h1) {
       h1.textContent = isEn
-        ? 'AZURE CLOUD CONTINENT 3D — 6 REALMS & 36 HEROES (33F · 3M)'
-        : 'ĐẠI LỤC THANH VÂN 3D — 6 ĐẠI VÙNG & 36 NHÂN VẬT (33 NỮ · 3 NAM)';
+        ? 'AZURE CLOUD CONTINENT 3D — 6 REALMS & 40 HEROES (37F · 3M)'
+        : 'ĐẠI LỤC THANH VÂN 3D — 6 ĐẠI VÙNG & 40 NHÂN VẬT (37 NỮ · 3 NAM)';
     }
     const sub = this.root.querySelector('#title-sub');
     if (sub) {
       sub.textContent = isEn
-        ? '33 Heroines (Shirayume · Mielsie · Vampire · Hoodie · Jett · Fighters · Bikini) · 200 Outfits [O] · Skill Forge [K]'
-        : '33 Nữ Hiệp (Shirayume · Mielsie · Vampire · Hoodie · Jett · Nữ Võ Sĩ · Tiên Hiệp) · Tủ Đồ 200 Outfit [O] · Ghép Skill [K]';
+        ? '37 Heroines (Ha Lam · Ling Xiaoyu · Ancient Immortal · Mai Qipao · Mielsie · Bach Linh · Vampire · Jett) · 200 Outfits [O] · Skill Forge [K]'
+        : '37 Nữ Hiệp (Hạ Lam · Hiểu Vũ · Cổ Trang · Kỳ Bào · Tuyết Mai · Bạch Linh · Vampire · Hoodie · Jett) · Tủ Đồ 200 Outfit [O] · Ghép Skill [K]';
     }
     const diffHead = this.root.querySelector('#title-diff-heading');
     if (diffHead) diffHead.textContent = isEn ? 'Select Starting Difficulty' : 'Chọn Độ Khó Khởi Đầu';
