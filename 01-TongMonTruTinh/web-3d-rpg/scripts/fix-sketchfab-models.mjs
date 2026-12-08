@@ -25,9 +25,11 @@ import { execFileSync } from 'child_process';
 import * as THREE from 'three';
 
 const MODEL_DIR = path.resolve('C:/Project/TestGame/01-TongMonTruTinh/web-3d-rpg/public/models/sketchfab');
-const BACKUP_DIR = path.resolve(
+const ASSET_STORE_SF_DIR = path.resolve(path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1')), '../../asset_store/sketchfab_originals');
+const SCRATCH_BACKUP_DIR = path.resolve(
   'C:/Users/thdat/.gemini/antigravity-cli/brain/959d8a29-c47a-47b7-98ce-c8fc7bdf8cdb/scratch/sf_backup'
 );
+const BACKUP_DIR = fs.existsSync(ASSET_STORE_SF_DIR) ? ASSET_STORE_SF_DIR : SCRATCH_BACKUP_DIR;
 
 const COMP_BYTES = { 5120: 1, 5121: 1, 5122: 2, 5123: 2, 5125: 4, 5126: 4 };
 const TYPE_COMPS = { SCALAR: 1, VEC2: 2, VEC3: 3, VEC4: 4, MAT4: 16 };

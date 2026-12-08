@@ -3689,7 +3689,7 @@ export const HERO_CLASSES: Record<HeroClassId, HeroClassDefinition> = {
     heroName: 'Hạ Lam',
     element: 'Loi',
     modelKey: 'SfWoman01',
-    roleSummary: 'Nữ chiến binh đô thị tóc búi cao diện áo khoác lửng đỏ thẫm & quần cargo chiến thuật — lao lướt lôi điện chớp nhoáng & tung đòn dứt điểm siêu nhanh!',
+    roleSummary: 'Nữ điệp viên đô thị tóc nâu búi cao cực ngầu diện áo khoác lửng đen, áo crop-top trắng, dây chuyền bạc & quần cargo chiến thuật — lao lướt lôi điện chớp nhoáng!',
     baseHp: 212,
     baseMp: 118,
     baseAttack: 36,
