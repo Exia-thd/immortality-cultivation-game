@@ -165,7 +165,10 @@ export function createProgressiveChunkedFlora(
   const templateCache = new Map<string, SubMeshTemplate[]>();
 
   for (const p of placements) {
-    const isHorizon = p.key === 'scenery:Mountain01' || p.key === 'scenery:Mountain02';
+    const isHorizon =
+      p.key === 'scenery:Mountain01' ||
+      p.key === 'scenery:Mountain02' ||
+      p.key === 'scenery:PhMountainside';
     const cx = isHorizon ? 0 : Math.floor(p.x / chunkSize);
     const cz = isHorizon ? 0 : Math.floor(p.z / chunkSize);
     const id = isHorizon ? 'horizon' : `${cx}_${cz}`;

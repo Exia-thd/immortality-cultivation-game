@@ -779,12 +779,16 @@ describe('Thanh Van Bi Canh 3D - Core RPG Engine & Transforming Hengdao', () => 
       pbrUsed.add(pbr);
       const scenery = getZoneSceneryKeys(region.id);
       expect(scenery).toContain('Portal');
-      expect(scenery).toContain('Mountain01');
+      expect(scenery).toContain('PhMountainside');
+      expect(scenery).toContain('PhRockFace01');
+      expect(scenery).toContain('PhRockMoss01');
       expect(scenery).toContain('OutterLamp');
     }
-    expect(pbrUsed.size).toBeGreaterThanOrEqual(4);
+    expect(pbrUsed.size).toBeGreaterThanOrEqual(5);
     expect(getZoneSceneryKeys('sanctuary')).toContain('BellStructure');
     expect(getZoneSceneryKeys('sanctuary')).toContain('Dragon');
+    expect(getZoneSceneryKeys('sanctuary')).toContain('PhFirTree');
+    expect(getZoneSceneryKeys('sanctuary')).toContain('PhForestTree');
     expect(getZoneSceneryKeys('peach_valley')).toContain('Sakura');
 
     // Animated GLSL Water / Ice / Lava shaders update uTime & uSunDir cleanly

@@ -976,6 +976,8 @@ export class GameApp {
       await Promise.all([
         this.assets.ensureCharactersLoaded(elderChars),
         this.assets.loadTerrainPbrSet(pbrKey, 28),
+        this.assets.loadTerrainPbrSet('stone_tiles_02', 12),
+        this.assets.loadTerrainPbrSet('mossy_rock', 6),
         this.assets.loadTerrainPbrSet('cobblestone_pavement', 6),
         this.assets.loadHdriEnvironment(this.timeOfDay, this.renderer),
       ]);

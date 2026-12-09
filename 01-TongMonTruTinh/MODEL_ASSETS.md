@@ -137,3 +137,18 @@ Tài liệu này liệt kê đầy đủ toàn bộ model 3D, animation, texture
 | **VFX Particle Textures** (`public/textures/vfx/`) | https://github.com/Calinou/kenney-particle-pack | `scripts/download-vfx.mjs` | CC0 |
 | **SFX RPG & Impact** (`public/audio/sfx/`) | https://github.com/Boyquotes/kenney-rpg-audio-for-godot & https://github.com/Boyquotes/kenney-impact-sounds-for-godot | `scripts/download-audio.mjs` | CC0 |
 | **BGM & SFX Cổ Trang / Sấm Sét** (`guzheng_explore.mp3`, `boss_battle.ogg`, `nature_ambience.ogg`, `Sword_Clash`, `Nosferatu_thunderclap`) | Wikimedia Commons (Antti Luode, Gravity Sound, Richard Humphries — xem URL chi tiết trong `scripts/download-audio.mjs`) | `scripts/download-audio.mjs` | CC / Public Domain |
+
+
+---
+
+## 7. Bộ Model & Texture Photogrammetry Thật 100% CC0 (`Poly Haven`)
+
+Tải & tối ưu tự động (simplify + nén Meshopt) bằng [`scripts/download-realistic-nature.mjs`](./web-3d-rpg/scripts/download-realistic-nature.mjs):
+
+| Nhóm | File trong `public/` | Nguồn Poly Haven CC0 | Bản Quyền |
+|---|---|---|---|
+| **Đá Rêu & Tảng Đá Thật** | `models/realistic_nature/ph_rock_moss_01.glb`, `ph_rock_moss_02.glb`, `ph_boulder_01.glb`, `ph_rock_07.glb`, `ph_rock_09.glb` | `rock_moss_set_01`, `rock_moss_set_02`, `boulder_01`, `rock_07`, `rock_09` (https://polyhaven.com/models) | CC0 1.0 |
+| **Vách Núi & Dãy Núi Chân Trời** | `models/realistic_nature/ph_rock_face_01.glb`, `ph_rock_face_02.glb`, `ph_cliff_01.glb`, `ph_mountainside.glb` | `rock_face_01`, `rock_face_02`, `namaqualand_cliff_01`, `mountainside` | CC0 1.0 |
+| **Cây Thông, Cây Rừng & Thân Cây Rêu** | `models/realistic_nature/ph_fir_tree.glb`, `ph_forest_tree.glb`, `ph_quiver_tree.glb`, `ph_dead_trunk.glb`, `ph_stump.glb` | `fir_sapling`, `tree_small_02`, `quiver_tree_02`, `dead_tree_trunk_02`, `tree_stump_01` | CC0 1.0 |
+| **Dương Xỉ, Bụi Rậm, Rêu & Bệ Lửa Đá** | `models/realistic_nature/ph_fern.glb`, `ph_shrub_02.glb`, `ph_shrub_03.glb`, `ph_shrub_04.glb`, `ph_shrub_sorrel.glb`, `ph_moss.glb`, `ph_fire_pit.glb` | `fern_02`, `shrub_02`, `shrub_03`, `shrub_04`, `shrub_sorrel_01`, `moss_01`, `stone_fire_pit` | CC0 1.0 |
+| **6 Bộ Texture Địa Hình 2K PBR** | `textures/terrain/{forest_ground_04, brown_mud_leaves_01, rock_face_03, mossy_rock, stone_tiles_02, ganges_river_pebbles}_{diff,nor,rough}.jpg` | https://polyhaven.com/textures (Diffuse + Normal_GL + Roughness 2K) | CC0 1.0 |

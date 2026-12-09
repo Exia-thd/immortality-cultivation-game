@@ -334,7 +334,29 @@ export type SceneryModelKey =
   | 'ArtGrass01'
   | 'ArtMushroom01'
   | 'ArtRock01'
-  | 'CrystalCluster';
+  | 'CrystalCluster'
+  // Poly Haven CC0 Photogrammetry Nature Pack (True 3D Scans!)
+  | 'PhRockMoss01'
+  | 'PhRockMoss02'
+  | 'PhBoulder01'
+  | 'PhRock07'
+  | 'PhRock09'
+  | 'PhRockFace01'
+  | 'PhRockFace02'
+  | 'PhCliff01'
+  | 'PhMountainside'
+  | 'PhFirTree'
+  | 'PhForestTree'
+  | 'PhQuiverTree'
+  | 'PhDeadTrunk'
+  | 'PhStump'
+  | 'PhFern'
+  | 'PhShrub02'
+  | 'PhShrub03'
+  | 'PhShrub04'
+  | 'PhShrubSorrel'
+  | 'PhMoss'
+  | 'PhFirePit';
 
 const SCENERY_PATHS: Record<SceneryModelKey, string> = {
   ArchBanner: '/models/scenery/ArchBanner.glb',
@@ -364,6 +386,27 @@ const SCENERY_PATHS: Record<SceneryModelKey, string> = {
   ArtMushroom01: '/models/scenery/ArtMushroom01.glb',
   ArtRock01: '/models/scenery/ArtRock01.glb',
   CrystalCluster: '/models/scenery/CrystalCluster.glb',
+  PhRockMoss01: '/models/realistic_nature/ph_rock_moss_01.glb',
+  PhRockMoss02: '/models/realistic_nature/ph_rock_moss_02.glb',
+  PhBoulder01: '/models/realistic_nature/ph_boulder_01.glb',
+  PhRock07: '/models/realistic_nature/ph_rock_07.glb',
+  PhRock09: '/models/realistic_nature/ph_rock_09.glb',
+  PhRockFace01: '/models/realistic_nature/ph_rock_face_01.glb',
+  PhRockFace02: '/models/realistic_nature/ph_rock_face_02.glb',
+  PhCliff01: '/models/realistic_nature/ph_cliff_01.glb',
+  PhMountainside: '/models/realistic_nature/ph_mountainside.glb',
+  PhFirTree: '/models/realistic_nature/ph_fir_tree.glb',
+  PhForestTree: '/models/realistic_nature/ph_forest_tree.glb',
+  PhQuiverTree: '/models/realistic_nature/ph_quiver_tree.glb',
+  PhDeadTrunk: '/models/realistic_nature/ph_dead_trunk.glb',
+  PhStump: '/models/realistic_nature/ph_stump.glb',
+  PhFern: '/models/realistic_nature/ph_fern.glb',
+  PhShrub02: '/models/realistic_nature/ph_shrub_02.glb',
+  PhShrub03: '/models/realistic_nature/ph_shrub_03.glb',
+  PhShrub04: '/models/realistic_nature/ph_shrub_04.glb',
+  PhShrubSorrel: '/models/realistic_nature/ph_shrub_sorrel.glb',
+  PhMoss: '/models/realistic_nature/ph_moss.glb',
+  PhFirePit: '/models/realistic_nature/ph_fire_pit.glb',
 };
 
 export type TerrainPbrKey =
@@ -371,7 +414,13 @@ export type TerrainPbrKey =
   | 'forrest_ground_01'
   | 'snow_02'
   | 'rock_wall_02'
-  | 'cobblestone_pavement';
+  | 'cobblestone_pavement'
+  | 'forest_ground_04'
+  | 'brown_mud_leaves_01'
+  | 'rock_face_03'
+  | 'mossy_rock'
+  | 'stone_tiles_02'
+  | 'ganges_river_pebbles';
 
 export type VfxTextureKey =
   | 'spark_01'
@@ -416,15 +465,17 @@ export interface HdriEnvSet {
 export function getZoneTerrainPbrKey(zoneId: OpenWorldRegionId): TerrainPbrKey {
   switch (zoneId) {
     case 'sanctuary':
-    case 'peach_valley':
-      return 'aerial_grass_rock';
+      return 'forest_ground_04';
     case 'bamboo_forest':
-      return 'forrest_ground_01';
+      return 'forest_ground_04';
+    case 'peach_valley':
+      return 'brown_mud_leaves_01';
     case 'snow_peaks':
       return 'snow_02';
     case 'volcanic_basin':
+      return 'rock_face_03';
     case 'thunder_ruins':
-      return 'rock_wall_02';
+      return 'mossy_rock';
   }
 }
 
@@ -434,9 +485,13 @@ export function getZoneSceneryKeys(zoneId: OpenWorldRegionId): SceneryModelKey[]
     'OutterLamp',
     'Lamp01',
     'Shrine',
-    'Mountain01',
-    'Mountain02',
-    'ArtRock01',
+    'PhMountainside',
+    'PhRockFace01',
+    'PhCliff01',
+    'PhBoulder01',
+    'PhRockMoss01',
+    'PhRockMoss02',
+    'PhFirePit',
   ];
   switch (zoneId) {
     case 'sanctuary':
@@ -446,26 +501,27 @@ export function getZoneSceneryKeys(zoneId: OpenWorldRegionId): SceneryModelKey[]
         'BellStructure',
         'Dragon',
         'Sakura',
-        'ArtTree01',
-        'ArtTree02',
-        'AbmTree01',
-        'ArtBush01',
-        'ArtFlower01',
-        'ArtFlower02',
-        'ArtGrass01',
+        'PhFirTree',
+        'PhForestTree',
+        'PhFern',
+        'PhShrub02',
+        'PhShrub03',
+        'PhMoss',
+        'PhStump',
       ];
     case 'bamboo_forest':
       return [
         ...shared,
         'ArchBanner',
         'MainAltar',
-        'ArtTree02',
-        'ArtTree03',
-        'AeroTree01',
-        'ArtBush01',
-        'ArtBush02',
-        'ArtGrass01',
-        'ArtMushroom01',
+        'PhFirTree',
+        'PhForestTree',
+        'PhFern',
+        'PhShrub02',
+        'PhShrub04',
+        'PhMoss',
+        'PhDeadTrunk',
+        'PhStump',
       ];
     case 'peach_valley':
       return [
@@ -473,20 +529,52 @@ export function getZoneSceneryKeys(zoneId: OpenWorldRegionId): SceneryModelKey[]
         'ArchBanner',
         'MainAltar',
         'Sakura',
-        'BranchFlowers01',
-        'ArtTree01',
-        'ArtTree04',
-        'ArtFlower01',
-        'ArtFlower02',
-        'ArtBush02',
-        'ArtGrass01',
+        'PhForestTree',
+        'PhFirTree',
+        'PhFern',
+        'PhShrub02',
+        'PhShrub03',
+        'PhShrubSorrel',
+        'PhMoss',
       ];
     case 'snow_peaks':
-      return [...shared, 'BellStructure', 'MainAltar', 'CrystalCluster', 'ArtTree03'];
+      return [
+        ...shared,
+        'BellStructure',
+        'MainAltar',
+        'CrystalCluster',
+        'PhFirTree',
+        'PhRock07',
+        'PhRock09',
+        'PhRockFace02',
+      ];
     case 'volcanic_basin':
-      return [...shared, 'Dragon', 'MainAltar', 'CrystalCluster', 'ArtTree04'];
+      return [
+        ...shared,
+        'Dragon',
+        'MainAltar',
+        'CrystalCluster',
+        'PhQuiverTree',
+        'PhDeadTrunk',
+        'PhRock07',
+        'PhRock09',
+        'PhRockFace02',
+      ];
     case 'thunder_ruins':
-      return [...shared, 'BellStructure', 'Dragon', 'MainAltar', 'HoloTree01', 'CrystalCluster', 'ArtMushroom01'];
+      return [
+        ...shared,
+        'BellStructure',
+        'Dragon',
+        'MainAltar',
+        'CrystalCluster',
+        'PhFirTree',
+        'PhQuiverTree',
+        'PhDeadTrunk',
+        'PhStump',
+        'PhRock07',
+        'PhRockFace02',
+        'PhFern',
+      ];
   }
 }
 
@@ -1358,6 +1446,7 @@ export class AssetLibrary {
       const p = (async () => {
         try {
           const gltf = await this.gltfLoader.loadAsync(SCENERY_PATHS[k]);
+          const isPhotogrammetry = k.startsWith('Ph');
           const isFoliageScenery =
             k === 'Sakura' ||
             k === 'BranchFlowers01' ||
@@ -1367,8 +1456,21 @@ export class AssetLibrary {
             k === 'HoloTree01' ||
             k.startsWith('ArtBush') ||
             k.startsWith('ArtFlower') ||
-            k === 'ArtGrass01';
-          this.preparePropScene(gltf.scene, isFoliageScenery);
+            k === 'ArtGrass01' ||
+            k === 'PhFirTree' ||
+            k === 'PhForestTree' ||
+            k === 'PhFern' ||
+            k.startsWith('PhShrub');
+          const weatherMode: 'none' | 'arch' | 'dragon' =
+            k === 'Dragon'
+              ? 'dragon'
+              : k === 'ArchBanner' || k === 'BellStructure' || k === 'MainAltar' || k === 'OutterLamp' || k === 'Shrine'
+                ? 'arch'
+                : 'none';
+          if (isPhotogrammetry) {
+            this.compactPhotogrammetrySet(k, gltf.scene);
+          }
+          this.preparePropScene(gltf.scene, isFoliageScenery, isPhotogrammetry ? 1024 : 512, weatherMode);
           this.sceneryCache.set(k, gltf.scene);
         } catch (err) {
           console.warn(`[AssetLibrary] Failed scenery "${k}":`, err);
@@ -1408,9 +1510,9 @@ export class AssetLibrary {
         tex.wrapS = THREE.RepeatWrapping;
         tex.wrapT = THREE.RepeatWrapping;
         tex.repeat.set(repeat, repeat);
-        tex.anisotropy = 4;
+        tex.anisotropy = 8;
         tex.minFilter = THREE.LinearMipmapLinearFilter;
-        downscaleTextureIfOversized(tex, 512);
+        downscaleTextureIfOversized(tex, 1024);
         tex.needsUpdate = true;
       }
       const set: TerrainPbrSet = { map, normalMap, roughnessMap };
@@ -1572,7 +1674,82 @@ export class AssetLibrary {
     return promise;
   }
 
-  private preparePropScene(scene: THREE.Object3D, enableWindFoliage = false): void {
+  /**
+   * Poly Haven "asset sets" (e.g. fir_sapling a/b/c, rock_moss_set 01..06, fern_02 a..d, shrub_02 a..d)
+   * ship multiple variants lined up along the X axis like a showroom shelf.
+   * Compact them into a natural single hero specimen or tightly-nestled organic cluster at the origin!
+   */
+  private compactPhotogrammetrySet(key: SceneryModelKey, scene: THREE.Group): void {
+    const meshes: THREE.Mesh[] = [];
+    scene.traverse((obj) => {
+      if ((obj as THREE.Mesh).isMesh) meshes.push(obj as THREE.Mesh);
+    });
+    if (meshes.length <= 1) return;
+
+    if (key === 'PhFirTree' || key === 'PhShrub02') {
+      // Keep the single largest hero tree/shrub (fir_sapling_a / shrub_02_c) -> natural silhouette + 3x fewer tris!
+      let best = meshes[0];
+      let bestVol = -1;
+      const box = new THREE.Box3();
+      const sz = new THREE.Vector3();
+      for (const m of meshes) {
+        m.updateMatrixWorld(true);
+        box.setFromObject(m);
+        box.getSize(sz);
+        const vol = sz.x * sz.y * sz.z;
+        if (vol > bestVol) {
+          bestVol = vol;
+          best = m;
+        }
+      }
+      for (const m of meshes) {
+        if (m !== best && m.parent) m.parent.remove(m);
+      }
+      best.position.set(0, 0, 0);
+      return;
+    }
+
+    if (
+      key === 'PhRockMoss01' ||
+      key === 'PhRockMoss02' ||
+      key === 'PhFern' ||
+      key === 'PhShrub03' ||
+      key === 'PhShrubSorrel' ||
+      key === 'PhMoss'
+    ) {
+      // Keep 2-3 specimens and nestle them organically around (0,0,0) instead of a straight museum line!
+      const keepCount = key === 'PhRockMoss01' || key === 'PhRockMoss02' ? 2 : 3;
+      const kept = meshes.slice(0, Math.min(keepCount, meshes.length));
+      const keptSet = new Set(kept);
+      for (const m of meshes) {
+        if (!keptSet.has(m) && m.parent) m.parent.remove(m);
+      }
+      const offsets: Array<[number, number, number]> =
+        key === 'PhRockMoss01' || key === 'PhRockMoss02'
+          ? [
+              [0, 0, 0],
+              [0.72, -0.04, 0.36],
+            ]
+          : [
+              [0, 0, 0],
+              [0.14, 0, 0.12],
+              [-0.12, 0, 0.10],
+            ];
+      kept.forEach((m, idx) => {
+        const [ox, oy, oz] = offsets[idx] ?? [0, 0, 0];
+        m.position.set(ox, oy, oz);
+        m.rotation.y += idx * 2.09;
+      });
+    }
+  }
+
+  private preparePropScene(
+    scene: THREE.Object3D,
+    enableWindFoliage = false,
+    maxTexSize = 512,
+    weatherMode: 'none' | 'arch' | 'dragon' = 'none'
+  ): void {
+    const hsl = { h: 0, s: 0, l: 0 };
     scene.traverse((obj) => {
       if ((obj as THREE.Mesh).isMesh) {
         const mesh = obj as THREE.Mesh;
@@ -1584,14 +1761,37 @@ export class AssetLibrary {
             const std = m as THREE.MeshStandardMaterial;
             if (std.map) {
               std.map.minFilter = THREE.LinearMipmapLinearFilter;
-              downscaleTextureIfOversized(std.map, 512);
+              std.map.anisotropy = maxTexSize >= 1024 ? 4 : 2;
+              downscaleTextureIfOversized(std.map, maxTexSize);
             }
-            downscaleTextureIfOversized(std.normalMap, 512);
-            downscaleTextureIfOversized(std.roughnessMap, 512);
+            downscaleTextureIfOversized(std.normalMap, maxTexSize);
+            downscaleTextureIfOversized(std.roughnessMap, maxTexSize);
+
             if (enableWindFoliage) {
               std.roughness = Math.max(0.55, Math.min(0.92, std.roughness));
-              applyFoliageWindShader(std, 0.13);
+              // Crisp photogrammetry leaf/needle alpha cards (never mushy transparent sorting or solid shadow boxes!)
+              if (std.transparent || std.alphaTest > 0 || /leaf|leaves|twig|needle|fern|shrub|branch|blossom|petal/i.test(std.name)) {
+                std.transparent = false;
+                std.depthWrite = true;
+                std.alphaTest = Math.max(std.alphaTest, 0.42);
+                std.side = THREE.DoubleSide;
+              }
+              applyFoliageWindShader(std, maxTexSize >= 1024 ? 0.08 : 0.13);
             }
+
+            // Realistic PBR Weathering for stylized Sanctuary landmarks so they blend seamlessly with photogrammetry!
+            if (weatherMode === 'arch') {
+              std.color.getHSL(hsl);
+              std.color.setHSL(hsl.h, hsl.s * 0.72, hsl.l * 0.84);
+              std.roughness = Math.max(0.66, Math.min(0.92, std.roughness + 0.18));
+              std.metalness = Math.min(0.18, std.metalness);
+            } else if (weatherMode === 'dragon') {
+              // Aged antique imperial bronze patina (tones down textured bright green/yellow into weathered bronze!)
+              std.color.setHex(0x9e8962);
+              std.roughness = 0.44;
+              std.metalness = 0.52;
+            }
+            std.needsUpdate = true;
           }
         }
       }

@@ -41,6 +41,7 @@ function getRegionFlora(regionId: OpenWorldRegionId): {
   trees: NatureModelKey[];
   studioTrees: SceneryModelKey[];
   studioAccents: SceneryModelKey[];
+  studioRocks: SceneryModelKey[];
   rocks: NatureModelKey[];
   hasFlowers: boolean;
   sakuraChance: number;
@@ -48,18 +49,20 @@ function getRegionFlora(regionId: OpenWorldRegionId): {
   switch (regionId) {
     case 'sanctuary':
       return {
-        trees: ['Bamboo_1', 'Bamboo_2', 'Willow_1'],
-        studioTrees: ['ArtTree01', 'ArtTree02', 'AbmTree01'],
-        studioAccents: ['ArtBush01', 'ArtFlower01', 'ArtFlower02', 'ArtGrass01'],
+        trees: ['Bamboo_1', 'Bamboo_2'],
+        studioTrees: ['PhFirTree', 'PhForestTree'],
+        studioAccents: ['PhFern', 'PhShrub02', 'PhShrub03', 'PhMoss', 'PhStump'],
+        studioRocks: ['PhRockMoss01', 'PhRockMoss02', 'PhRockFace01', 'PhCliff01'],
         rocks: ['Rock_Moss_1', 'Rock_Moss_3'],
         hasFlowers: true,
-        sakuraChance: 0.25,
+        sakuraChance: 0.14,
       };
     case 'bamboo_forest':
       return {
         trees: ['Bamboo_1', 'Bamboo_2', 'Bamboo_3'],
-        studioTrees: ['ArtTree02', 'ArtTree03', 'AeroTree01'],
-        studioAccents: ['ArtBush01', 'ArtBush02', 'ArtGrass01', 'ArtMushroom01'],
+        studioTrees: ['PhFirTree', 'PhForestTree'],
+        studioAccents: ['PhFern', 'PhShrub02', 'PhShrub04', 'PhMoss', 'PhDeadTrunk', 'PhStump'],
+        studioRocks: ['PhRockMoss01', 'PhRockMoss02', 'PhRockFace01', 'PhCliff01'],
         rocks: ['Rock_Moss_1', 'Rock_Moss_3'],
         hasFlowers: true,
         sakuraChance: 0,
@@ -67,17 +70,19 @@ function getRegionFlora(regionId: OpenWorldRegionId): {
     case 'peach_valley':
       return {
         trees: ['Willow_Autumn_1'],
-        studioTrees: ['ArtTree01', 'ArtTree04', 'BranchFlowers01'],
-        studioAccents: ['ArtFlower01', 'ArtFlower02', 'ArtBush02', 'ArtGrass01'],
+        studioTrees: ['PhForestTree', 'PhFirTree'],
+        studioAccents: ['PhFern', 'PhShrub02', 'PhShrub03', 'PhShrubSorrel', 'PhMoss'],
+        studioRocks: ['PhRockMoss01', 'PhRockMoss02', 'PhRockFace01'],
         rocks: ['Rock_Moss_1', 'Rock_3'],
         hasFlowers: true,
-        sakuraChance: 0.44,
+        sakuraChance: 0.34,
       };
     case 'snow_peaks':
       return {
-        trees: ['PineTree_Snow_1', 'Willow_Snow_1'],
-        studioTrees: ['ArtTree03'],
+        trees: ['PineTree_Snow_1'],
+        studioTrees: ['PhFirTree'],
         studioAccents: ['CrystalCluster'],
+        studioRocks: ['PhRock07', 'PhRock09', 'PhRockFace02', 'PhCliff01'],
         rocks: ['Rock_Snow_1', 'Rock_3'],
         hasFlowers: false,
         sakuraChance: 0,
@@ -85,17 +90,19 @@ function getRegionFlora(regionId: OpenWorldRegionId): {
     case 'volcanic_basin':
       return {
         trees: ['CommonTree_Dead_1'],
-        studioTrees: ['ArtTree04'],
-        studioAccents: ['CrystalCluster'],
+        studioTrees: ['PhQuiverTree'],
+        studioAccents: ['PhDeadTrunk', 'CrystalCluster'],
+        studioRocks: ['PhRock07', 'PhRock09', 'PhRockFace02', 'PhCliff01'],
         rocks: ['Rock_1', 'Rock_3'],
         hasFlowers: false,
         sakuraChance: 0,
       };
     case 'thunder_ruins':
       return {
-        trees: ['CommonTree_Dead_1', 'PineTree_3'],
-        studioTrees: ['HoloTree01'],
-        studioAccents: ['CrystalCluster', 'ArtMushroom01'],
+        trees: ['CommonTree_Dead_1'],
+        studioTrees: ['PhFirTree', 'PhQuiverTree'],
+        studioAccents: ['PhFern', 'PhDeadTrunk', 'PhStump', 'CrystalCluster'],
+        studioRocks: ['PhRockMoss01', 'PhRock07', 'PhRockFace02', 'PhCliff01'],
         rocks: ['Rock_1', 'Rock_3', 'Rock_Moss_1'],
         hasFlowers: false,
         sakuraChance: 0,
@@ -218,10 +225,10 @@ export function buildOpenZone(
   const colors = new Float32Array(posAttr.count * 3);
 
   const baseCol = hasPbr
-    ? new THREE.Color(zone.groundHex).lerp(new THREE.Color(0xffffff), zoneId === 'snow_peaks' ? 0.85 : 0.62)
+    ? new THREE.Color(zone.groundHex).lerp(new THREE.Color(0xffffff), zoneId === 'snow_peaks' ? 0.88 : 0.78)
     : new THREE.Color(zone.groundHex);
   const accentCol = hasPbr
-    ? new THREE.Color(zone.accentHex).lerp(new THREE.Color(0xffffff), 0.45)
+    ? new THREE.Color(zone.accentHex).lerp(new THREE.Color(0xffffff), 0.62)
     : new THREE.Color(zone.accentHex);
   const peakSnowCol = new THREE.Color(zoneId === 'volcanic_basin' ? 0x6b2e1e : 0xeef6ff);
   const roadCol = new THREE.Color(
@@ -431,12 +438,16 @@ export function buildOpenZone(
     placeLantern(br.x - lx1 * bCos + lz1 * bSin, br.z - lx1 * bSin - lz1 * bCos, true, 'Lamp01');
   }
 
-  // 3. WALKABLE MULTI-TIER FLOATING SKY ISLANDS (PBR-textured cliff rock & mossy meadow top!)
+  // 3. WALKABLE MULTI-TIER FLOATING SKY ISLANDS (2K Photogrammetry Mossy Rock PBR + Real Cliff Skirts!)
+  const mossyRockPbr = assets.getTerrainPbrSet('mossy_rock') ?? cobblePbr;
+  const stoneTilesPbr = assets.getTerrainPbrSet('stone_tiles_02') ?? cobblePbr;
   const skyRockMat = new THREE.MeshStandardMaterial({
     color: zone.accentHex,
-    map: cobblePbr?.map ?? null,
-    normalMap: cobblePbr?.normalMap ?? null,
-    roughness: 0.92,
+    map: mossyRockPbr?.map ?? null,
+    normalMap: mossyRockPbr?.normalMap ?? null,
+    normalScale: new THREE.Vector2(1.3, 1.3),
+    roughnessMap: mossyRockPbr?.roughnessMap ?? null,
+    roughness: 0.90,
     metalness: 0.04,
   });
   const skyTopMat = new THREE.MeshStandardMaterial({
@@ -460,7 +471,7 @@ export function buildOpenZone(
     const ig = new THREE.Group();
     ig.position.set(isl.x, isl.y, isl.z);
 
-    // Tapered floating crag rock core + layered ArtRock01 cliff skirts around rim
+    // Tapered floating crag rock core + Photogrammetry cliff skirts around rim
     const cragGeo = new THREE.ConeGeometry(isl.radius * 0.92, isl.radius * 1.05, 11);
     cragGeo.rotateX(Math.PI);
     const crag = new THREE.Mesh(cragGeo, skyRockMat);
@@ -470,9 +481,9 @@ export function buildOpenZone(
 
     for (let r = 0; r < 6; r++) {
       const ra = (r / 6) * Math.PI * 2 + i * 0.4;
-      const cliffRock = assets.cloneScenery('ArtRock01', isl.radius * 0.48, false);
+      const cliffRock = assets.cloneScenery(r % 2 === 0 ? 'PhRockFace01' : 'PhCliff01', isl.radius * 0.52, false);
       if (cliffRock) {
-        cliffRock.position.set(Math.cos(ra) * isl.radius * 0.72, -isl.radius * 0.28, Math.sin(ra) * isl.radius * 0.72);
+        cliffRock.position.set(Math.cos(ra) * isl.radius * 0.72, -isl.radius * 0.32, Math.sin(ra) * isl.radius * 0.72);
         cliffRock.rotation.set(0.25, ra, 0.15);
         ig.add(cliffRock);
       }
@@ -513,13 +524,13 @@ export function buildOpenZone(
       ig.add(skyShrine);
     }
     const skyTreeKey: SceneryModelKey =
-      zoneId === 'thunder_ruins'
-        ? 'HoloTree01'
-        : zoneId === 'snow_peaks' || zoneId === 'volcanic_basin'
-          ? 'CrystalCluster'
-          : 'Sakura';
+      zoneId === 'volcanic_basin'
+        ? 'PhQuiverTree'
+        : zoneId === 'snow_peaks' || zoneId === 'thunder_ruins'
+          ? 'PhFirTree'
+          : 'PhForestTree';
     const skyTree =
-      assets.cloneScenery(skyTreeKey, skyTreeKey === 'CrystalCluster' ? 5.2 : 8.5, true) ??
+      assets.cloneScenery(skyTreeKey, 8.8, true) ??
       assets.cloneNature('PineTree_1', true);
     skyTree.position.set(isl.radius * 0.38, -0.1, isl.radius * 0.25);
     ig.add(skyTree);
@@ -536,26 +547,26 @@ export function buildOpenZone(
   if (zoneId === 'sanctuary') {
     const plazaGeo = new THREE.CircleGeometry(24, 48);
     plazaGeo.rotateX(-Math.PI / 2);
-    const plazaMap = cobblePbr?.map ? cobblePbr.map.clone() : null;
-    const plazaNorm = cobblePbr?.normalMap ? cobblePbr.normalMap.clone() : null;
-    const plazaRough = cobblePbr?.roughnessMap ? cobblePbr.roughnessMap.clone() : null;
+    const plazaMap = stoneTilesPbr?.map ? stoneTilesPbr.map.clone() : null;
+    const plazaNorm = stoneTilesPbr?.normalMap ? stoneTilesPbr.normalMap.clone() : null;
+    const plazaRough = stoneTilesPbr?.roughnessMap ? stoneTilesPbr.roughnessMap.clone() : null;
     for (const t of [plazaMap, plazaNorm, plazaRough]) {
       if (t) {
         t.wrapS = THREE.RepeatWrapping;
         t.wrapT = THREE.RepeatWrapping;
-        t.repeat.set(12, 12);
+        t.repeat.set(14, 14);
         t.needsUpdate = true;
         disposables.push(t);
       }
     }
     const plazaMat = new THREE.MeshStandardMaterial({
-      color: 0xd6cfc2,
+      color: 0xd8d2c6,
       map: plazaMap,
       normalMap: plazaNorm,
-      normalScale: new THREE.Vector2(1.25, 1.25),
+      normalScale: new THREE.Vector2(1.4, 1.4),
       roughnessMap: plazaRough,
-      roughness: 0.76,
-      metalness: 0.06,
+      roughness: 0.80,
+      metalness: 0.05,
     });
     const plazaMesh = new THREE.Mesh(plazaGeo, plazaMat);
     plazaMesh.position.set(0, centerY + 0.04, 0);
@@ -616,18 +627,48 @@ export function buildOpenZone(
       }
     }
 
+    // Realistic Photogrammetry Sacred Grove ring around Sanctuary courtyard (Ancient Pines, Forest Trees, Mossy Boulders & Ferns!)
     for (let i = 0; i < 8; i++) {
       const a = (i / 8) * Math.PI * 2 + Math.PI / 8;
-      const sx = Math.cos(a) * 32;
-      const sz = Math.sin(a) * 32;
-      const sakura = assets.cloneScenery('Sakura', 8.5 + rng() * 1.8, true);
-      if (sakura) {
-        sakura.position.set(sx, getGroundHeight(sx, sz) - 0.1, sz);
-        sakura.rotation.y = rng() * Math.PI * 2;
-        worldGroup.add(sakura);
-        occluderObjects.push(sakura);
+      const sx = Math.cos(a) * 31.5;
+      const sz = Math.sin(a) * 31.5;
+      const treeKey: SceneryModelKey = i % 3 === 0 ? 'PhFirTree' : i % 3 === 1 ? 'PhForestTree' : 'Sakura';
+      const treeH = treeKey === 'PhFirTree' ? 11.2 + rng() * 2.2 : treeKey === 'PhForestTree' ? 9.6 + rng() * 2.0 : 8.5 + rng() * 1.6;
+      const tree = assets.cloneScenery(treeKey, treeH, true);
+      if (tree) {
+        tree.position.set(sx, getGroundHeight(sx, sz) - 0.15, sz);
+        tree.rotation.y = rng() * Math.PI * 2;
+        worldGroup.add(tree);
+        occluderObjects.push(tree);
+      }
+
+      // Grounded photogrammetry mossy boulders, ferns & shrubs framing the courtyard curb
+      const rx = Math.cos(a + 0.14) * 26.2;
+      const rz = Math.sin(a + 0.14) * 26.2;
+      const rockKey: SceneryModelKey = i % 2 === 0 ? 'PhRockMoss01' : 'PhRockMoss02';
+      const rock = assets.cloneScenery(rockKey, 1.65 + rng() * 0.9, true);
+      if (rock) {
+        rock.position.set(rx, getGroundHeight(rx, rz) - 0.12, rz);
+        rock.rotation.y = rng() * Math.PI * 2;
+        worldGroup.add(rock);
+      }
+      const fx = Math.cos(a - 0.13) * 25.4;
+      const fz = Math.sin(a - 0.13) * 25.4;
+      const foliageKey: SceneryModelKey = i % 2 === 0 ? 'PhFern' : 'PhShrub02';
+      const foliage = assets.cloneScenery(foliageKey, foliageKey === 'PhFern' ? 1.15 : 1.75, false);
+      if (foliage) {
+        foliage.position.set(fx, getGroundHeight(fx, fz) - 0.05, fz);
+        foliage.rotation.y = rng() * Math.PI * 2;
+        worldGroup.add(foliage);
       }
       placeLantern(Math.cos(a) * 23, Math.sin(a) * 23, i % 2 === 0, 'OutterLamp');
+    }
+
+    // Photogrammetry carved stone fire pit by the Sanctuary entrance
+    const firePit = assets.cloneScenery('PhFirePit', 0.92, true);
+    if (firePit) {
+      firePit.position.set(-10.5, getGroundHeight(-10.5, 14.5) - 0.02, 14.5);
+      worldGroup.add(firePit);
     }
   } else {
     // Sub-Zone 1: Cozy Safe Camp Plaza around Central Spawn (NO boss ambushing spawn!)
@@ -1139,10 +1180,64 @@ export function buildOpenZone(
   const flora = getRegionFlora(zoneId);
   const floraPlacements: FloraPlacement[] = [];
 
-  // Biome-Clustered Natural Flora (2,400 placements across 2,000m -> streamed progressively in 4x4 chunks!)
-  for (let i = 0; i < 2400; i++) {
+  // Scenic Mid-Ground Ring (36m..185m around Sanctuary/Spawn): dense lush photogrammetry forest, cliffs, mossy boulders & ferns
+  // so surrounding hills look rich, wooded, and cinematic from the very first frame!
+  for (let i = 0; i < 180; i++) {
+    const angle = (i / 180) * Math.PI * 2 + (rng() - 0.5) * 0.14;
+    const rad = 35 + rng() * 148;
+    const fx = Math.cos(angle) * rad;
+    const fz = Math.sin(angle) * rad;
+    if (isNearLandmark(fx, fz)) continue;
+    if (zone.bossPos && Math.hypot(fx - zone.bossPos.x, fz - zone.bossPos.z) < 24) continue;
+    const fy = getGroundHeight(fx, fz);
+    if (zone.liquidStyle !== 'none' && fy < WATER_LEVEL + 0.6) continue;
+
+    const r = rng();
+    if (r < 0.52) {
+      const sKey =
+        flora.sakuraChance > 0 && rng() < flora.sakuraChance * 0.75
+          ? 'Sakura'
+          : flora.studioTrees[Math.floor(rng() * flora.studioTrees.length)];
+      const h = sKey === 'PhFirTree' ? 11.5 + rng() * 6.0 : sKey === 'PhForestTree' ? 10.0 + rng() * 5.2 : 8.5 + rng() * 3.8;
+      floraPlacements.push({
+        key: `scenery:${sKey}`,
+        x: fx,
+        y: fy - 0.25,
+        z: fz,
+        rotY: rng() * Math.PI * 2,
+        scale: h,
+        castShadow: rad < 75,
+      });
+    } else if (r < 0.78) {
+      const rKey = flora.studioRocks[Math.floor(rng() * flora.studioRocks.length)];
+      const isCliff = rKey === 'PhCliff01' || rKey === 'PhRockFace01' || rKey === 'PhRockFace02';
+      floraPlacements.push({
+        key: `scenery:${rKey}`,
+        x: fx,
+        y: fy - (isCliff ? 0.8 : 0.22),
+        z: fz,
+        rotY: rng() * Math.PI * 2,
+        scale: isCliff ? 6.5 + rng() * 7.5 : 2.0 + rng() * 2.8,
+        castShadow: isCliff && rad < 80,
+      });
+    } else if (flora.studioAccents.length > 0) {
+      const acc = flora.studioAccents[Math.floor(rng() * flora.studioAccents.length)];
+      floraPlacements.push({
+        key: `scenery:${acc}`,
+        x: fx,
+        y: fy - 0.06,
+        z: fz,
+        rotY: rng() * Math.PI * 2,
+        scale: acc.startsWith('PhShrub') ? 1.8 + rng() * 1.4 : acc === 'PhFern' ? 1.2 + rng() * 0.8 : 1.1 + rng() * 0.9,
+        castShadow: false,
+      });
+    }
+  }
+
+  // Biome-Clustered Realistic Photogrammetry Flora (1,650 placements across 2km -> streamed progressively in 4x4 chunks!)
+  for (let i = 0; i < 1650; i++) {
     const angle = rng() * Math.PI * 2;
-    const rad = 32 + Math.sqrt(rng()) * (OPEN_ZONE_PLAYABLE_RADIUS - 36);
+    const rad = 30 + Math.sqrt(rng()) * (OPEN_ZONE_PLAYABLE_RADIUS - 34);
     const fx = Math.cos(angle) * rad;
     const fz = Math.sin(angle) * rad;
     if (isNearLandmark(fx, fz)) continue;
@@ -1150,11 +1245,11 @@ export function buildOpenZone(
     const fy = getGroundHeight(fx, fz);
     if (zone.liquidStyle !== 'none' && fy < WATER_LEVEL + 0.6) continue;
 
-    // Smooth 2D biome grove wave: > 0.15 = dense tree grove, < -0.22 = wildflower/crystal clearing!
+    // Smooth 2D biome grove wave: > 0.12 = dense forest grove, < -0.25 = mossy boulder & fern clearing!
     const groveNoise =
       Math.sin(fx * 0.022 + blueprint.seed * 0.01) * Math.cos(fz * 0.024) +
       Math.sin((fx + fz) * 0.015) * 0.45;
-    const treeThreshold = groveNoise > 0.12 ? 0.72 : groveNoise < -0.25 ? 0.24 : 0.54;
+    const treeThreshold = groveNoise > 0.12 ? 0.64 : groveNoise < -0.25 ? 0.20 : 0.44;
 
     const roll = rng();
     if (roll < treeThreshold) {
@@ -1165,19 +1260,25 @@ export function buildOpenZone(
           y: fy - 0.2,
           z: fz,
           rotY: rng() * Math.PI * 2,
-          scale: 8.5 + rng() * 5.0,
+          scale: 8.5 + rng() * 4.2,
           castShadow: true,
         });
         continue;
       }
-      // Prefer hand-painted Polygonal Mind Studio-Art trees (~72% of non-sakura trees!) for lush AAA forests!
-      if (flora.studioTrees.length > 0 && rng() < 0.72) {
+      // Prefer true Poly Haven Photogrammetry trees (PhFirTree / PhForestTree / PhQuiverTree) for realistic landscapes!
+      const useBambooChance = zoneId === 'bamboo_forest' ? 0.55 : zoneId === 'sanctuary' ? 0.18 : 0.12;
+      if (flora.studioTrees.length > 0 && rng() >= useBambooChance) {
         const sKey = flora.studioTrees[Math.floor(rng() * flora.studioTrees.length)];
-        const h = sKey === 'BranchFlowers01' ? 4.2 + rng() * 2.5 : sKey === 'HoloTree01' ? 7.5 + rng() * 4.5 : 8.0 + rng() * 5.2;
+        const h =
+          sKey === 'PhFirTree'
+            ? 9.5 + rng() * 5.8
+            : sKey === 'PhForestTree'
+              ? 8.5 + rng() * 4.8
+              : 6.5 + rng() * 4.0;
         floraPlacements.push({
           key: `scenery:${sKey}`,
           x: fx,
-          y: fy - 0.2,
+          y: fy - 0.22,
           z: fz,
           rotY: rng() * Math.PI * 2,
           scale: h,
@@ -1186,7 +1287,7 @@ export function buildOpenZone(
         continue;
       }
       const key = flora.trees[Math.floor(rng() * flora.trees.length)];
-      const sc = key.startsWith('Bamboo') ? 1.85 + rng() * 1.3 : 1.65 + rng() * 1.45;
+      const sc = key.startsWith('Bamboo') ? 1.9 + rng() * 1.3 : 1.65 + rng() * 1.35;
       floraPlacements.push({
         key: `nature:${key}`,
         x: fx,
@@ -1196,41 +1297,35 @@ export function buildOpenZone(
         scale: sc,
         castShadow: true,
       });
-    } else if (roll < 0.74) {
-      // Stylized Painted Rocks (Polygonal Mind ArtRock01 mixed with moss/snow rocks)
-      if (rng() < 0.55) {
-        floraPlacements.push({
-          key: 'scenery:ArtRock01',
-          x: fx,
-          y: fy - 0.25,
-          z: fz,
-          rotY: rng() * Math.PI * 2,
-          scale: 2.2 + rng() * 3.4,
-          castShadow: false,
-        });
-      } else {
-        const key = flora.rocks[Math.floor(rng() * flora.rocks.length)];
-        floraPlacements.push({
-          key: `nature:${key}`,
-          x: fx,
-          y: fy - 0.25,
-          z: fz,
-          rotY: rng() * Math.PI * 2,
-          scale: 1.3 + rng() * 2.6,
-          castShadow: false,
-        });
-      }
+    } else if (roll < 0.72) {
+      // Photogrammetry Mossy Boulders, Granite Rocks & Rugged Cliff Outcrops!
+      const rKey = flora.studioRocks[Math.floor(rng() * flora.studioRocks.length)];
+      const isCliff = rKey === 'PhCliff01' || rKey === 'PhRockFace01' || rKey === 'PhRockFace02';
+      const sc = isCliff ? 4.2 + rng() * 5.5 : 1.5 + rng() * 2.4;
+      floraPlacements.push({
+        key: `scenery:${rKey}`,
+        x: fx,
+        y: fy - (isCliff ? 0.65 : 0.18),
+        z: fz,
+        rotY: rng() * Math.PI * 2,
+        scale: sc,
+        castShadow: isCliff,
+      });
     } else if (flora.studioAccents.length > 0) {
-      // Lush Studio-Art Bushes, Wildflowers, Grass Clumps, Giant Mushrooms & Spirit Crystals!
+      // Photogrammetry Ferns, Woodland Shrubs, Moss Clusters, Fallen Logs & Stumps!
       const acc = flora.studioAccents[Math.floor(rng() * flora.studioAccents.length)];
       const sc =
         acc === 'CrystalCluster'
-          ? 2.4 + rng() * 2.6
-          : acc.startsWith('ArtBush')
-            ? 1.8 + rng() * 1.4
-            : acc === 'ArtMushroom01'
-              ? 1.4 + rng() * 1.3
-              : 0.95 + rng() * 0.85;
+          ? 2.4 + rng() * 2.4
+          : acc === 'PhDeadTrunk'
+            ? 1.5 + rng() * 1.2
+            : acc === 'PhStump'
+              ? 1.1 + rng() * 0.8
+              : acc.startsWith('PhShrub')
+                ? 1.45 + rng() * 1.35
+                : acc === 'PhFern'
+                  ? 0.95 + rng() * 0.75
+                  : 0.65 + rng() * 0.55;
       floraPlacements.push({
         key: `scenery:${acc}`,
         x: fx,
@@ -1243,18 +1338,30 @@ export function buildOpenZone(
     }
   }
 
-  // 44 Monumental 3D Horizon Mountain Ranges instanced around the 2km perimeter!
-  for (let i = 0; i < 44; i++) {
-    const a = (i / 44) * Math.PI * 2 + rng() * 0.08;
-    const dist = OPEN_ZONE_HALF_SIZE + 35 + rng() * 140;
-    const mKey = i % 2 === 0 ? 'Mountain01' : 'Mountain02';
+  // Dramatic Two-Tier Photogrammetry Mountain Skyline framing the entire horizon!
+  for (let i = 0; i < 24; i++) {
+    const a = (i / 24) * Math.PI * 2 + rng() * 0.1;
+    const dist = 420 + rng() * 210;
     floraPlacements.push({
-      key: `scenery:${mKey}`,
+      key: 'scenery:PhMountainside',
       x: Math.cos(a) * dist,
-      y: -16,
+      y: -18,
       z: Math.sin(a) * dist,
-      rotY: rng() * Math.PI * 2,
-      scale: 165 + rng() * 135,
+      rotY: a + Math.PI * 0.5 + (rng() - 0.5) * 0.4,
+      scale: 165 + rng() * 110,
+      castShadow: false,
+    });
+  }
+  for (let i = 0; i < 28; i++) {
+    const a = (i / 28) * Math.PI * 2 + 0.08 + rng() * 0.08;
+    const dist = OPEN_ZONE_HALF_SIZE - 40 + rng() * 140;
+    floraPlacements.push({
+      key: 'scenery:PhMountainside',
+      x: Math.cos(a) * dist,
+      y: -26,
+      z: Math.sin(a) * dist,
+      rotY: a + Math.PI * 0.5 + (rng() - 0.5) * 0.5,
+      scale: 240 + rng() * 140,
       castShadow: false,
     });
   }
@@ -1264,7 +1371,16 @@ export function buildOpenZone(
     (rawKey) => {
       if (rawKey.startsWith('scenery:')) {
         const sk = rawKey.slice('scenery:'.length) as SceneryModelKey;
-        const casts = sk === 'Sakura' || sk.startsWith('ArtTree') || sk === 'AbmTree01' || sk === 'AeroTree01' || sk === 'HoloTree01';
+        const casts =
+          sk === 'Sakura' ||
+          sk === 'PhFirTree' ||
+          sk === 'PhForestTree' ||
+          sk === 'PhQuiverTree' ||
+          sk === 'PhCliff01' ||
+          sk.startsWith('ArtTree') ||
+          sk === 'AbmTree01' ||
+          sk === 'AeroTree01' ||
+          sk === 'HoloTree01';
         return assets.cloneScenery(sk, 1.0, casts);
       }
       const nk = rawKey.slice('nature:'.length) as NatureModelKey;
