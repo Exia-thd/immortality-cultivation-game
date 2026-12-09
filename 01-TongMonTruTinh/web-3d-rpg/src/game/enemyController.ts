@@ -12,6 +12,14 @@ import {
   EnemyArchetype,
   EnemyKind,
 } from '../core/types';
+import {
+  applyPostureDamage,
+  createInitialPostureState,
+  POSTURE_BROKEN_DAMAGE_MULT,
+  PostureState,
+  tickPostureState,
+} from '../core/combatDepth';
+import { createContactShadowMesh } from '../engine/stylizedShaders';
 import { AssetLibrary, CharacterModelKey } from '../engine/assetLoader';
 import { CharacterAnimator } from '../engine/animator';
 import { VfxSystem } from '../engine/vfxSystem';
@@ -71,6 +79,9 @@ export interface EnemyEntity {
   burningTimer: number;
   burningTickTimer: number;
   defShredTimer: number;
+  // Phase 2: Sekiro / Wukong Posture (Hộ Thể) & Phase 3: Playable Độ Kiếp Tâm Ma flag
+  posture: PostureState;
+  isHeartDemon?: boolean;
 }
 
 export interface EnemyUpdateCallbacks {
@@ -190,24 +201,10 @@ export class EnemyManager {
     cloned.root.position.set(sp.x, spawnY, sp.z);
     this.scene.add(cloned.root);
 
-    let auraMesh: THREE.Mesh | undefined;
-    if (archetype.isBoss || archetype.isMiniBoss || affixCfg) {
-      const ringInner = archetype.isBoss ? 1.5 : archetype.isMiniBoss ? 1.15 : 0.75;
-      const ringOuter = archetype.isBoss ? 2.2 : archetype.isMiniBoss ? 1.55 : 1.02;
-      const color = archetype.isBoss ? 0xf43f5e : archetype.isMiniBoss ? 0xc084fc : affixCfg!.colorHex;
-      auraMesh = new THREE.Mesh(
-        new THREE.RingGeometry(ringInner, ringOuter, 32),
-        new THREE.MeshBasicMaterial({
-          color,
-          side: THREE.DoubleSide,
-          transparent: true,
-          opacity: archetype.isBoss || archetype.isMiniBoss ? 0.82 : 0.72,
-        })
-      );
-      auraMesh.rotation.x = -Math.PI / 2;
-      auraMesh.position.y = 0.08;
-      cloned.root.add(auraMesh);
-    }
+    // Grounded realistic Contact Shadow decal under every enemy (replaces flat neon rings!)
+    const shadowRadius = archetype.isBoss ? 1.65 : archetype.isMiniBoss ? 1.25 : 0.88;
+    const auraMesh = createContactShadowMesh(shadowRadius, archetype.isBoss ? 0.68 : 0.56);
+    cloned.root.add(auraMesh);
 
     const maxHp = Math.round(archetype.maxHp * sp.hpScale * (affixCfg?.hpMult ?? 1));
     const attack = Math.round(archetype.attack * sp.atkScale * (affixCfg?.atkMult ?? 1));
@@ -272,6 +269,7 @@ export class EnemyManager {
       burningTimer: 0,
       burningTickTimer: 0,
       defShredTimer: 0,
+      posture: createInitialPostureState(archetype, Boolean(affixCfg)),
     };
 
     this.enemies.push(entity);
@@ -300,6 +298,85 @@ export class EnemyManager {
     });
   }
 
+  /** Spawns a playable Độ Kiếp Tâm Ma (Heart Demon mirror clone of the player's own hero!) */
+  spawnHeartDemon(
+    x: number,
+    z: number,
+    playerModelKey: CharacterModelKey,
+    playerMaxHp: number,
+    playerAttack: number,
+    targetRealmName: string
+  ): EnemyEntity {
+    const entity = this.spawnFromBlueprint({
+      id: `heart-demon-${Date.now()}`,
+      kind: 'ninja',
+      zone: 'boss',
+      x,
+      z,
+      hpScale: Math.max(1.4, (playerMaxHp * 4.2) / ENEMY_ARCHETYPES.ninja.maxHp),
+      atkScale: Math.max(1.0, (playerAttack * 0.72) / ENEMY_ARCHETYPES.ninja.attack),
+      speedScale: 1.15,
+      cooldownScale: 0.85,
+      rewardScale: 1.8,
+      modelKeyOverride: playerModelKey as unknown as EnemySpawnBlueprint['modelKeyOverride'],
+      customName: `⚡ Tâm Ma · Kiếp ${targetRealmName}`,
+      eliteAffix: 'toc_hanh',
+    });
+    entity.isHeartDemon = true;
+    entity.posture = createInitialPostureState(entity.archetype, true);
+    entity.posture.maxPosture = 90;
+    entity.state = 'chase';
+    this.vfx.spawnShockwave(entity.position, 4.8, 0xa855f7, 0.7);
+    return entity;
+  }
+
+  /** Applies Posture (Hộ Thể) damage; triggers 4s stagger + Execution prompt ([E] Trảm Sát) on break! */
+  applyPostureHit(enemy: EnemyEntity, postureDamage: number): { justBroken: boolean } {
+    if (enemy.state === 'dead') return { justBroken: false };
+    const { justBroken } = applyPostureDamage(enemy.posture, postureDamage);
+    if (justBroken) {
+      enemy.state = 'stunned';
+      enemy.stunTimer = Math.max(enemy.stunTimer, enemy.posture.brokenTimer);
+      enemy.windupTimer = 0;
+      enemy.chargeTimer = 0;
+      enemy.animator.playOnce('hit', 0.45, 0.8);
+      this.vfx.spawnShockwave(enemy.position, enemy.archetype.isBoss ? 5.0 : 3.2, 0xfbbf24, 0.65);
+    }
+    return { justBroken };
+  }
+
+  /** Finds nearest Posture-broken enemy ready for [E] Trảm Sát (Execution Finisher). */
+  getExecutableEnemy(playerPos: THREE.Vector3, maxDist = 5.4): EnemyEntity | undefined {
+    let best: EnemyEntity | undefined;
+    let bestDist = maxDist;
+    for (const e of this.enemies) {
+      if (e.state === 'dead' || e.posture.brokenTimer <= 0) continue;
+      const d = Math.hypot(e.position.x - playerPos.x, e.position.z - playerPos.z);
+      if (d < bestDist) {
+        bestDist = d;
+        best = e;
+      }
+    }
+    return best;
+  }
+
+  /** Finds nearest enemy currently winding up or charging (triggers Defensive Parry Assist on party swap!). */
+  getAttackingEnemyNear(playerPos: THREE.Vector3, maxDist = 6.8): EnemyEntity | undefined {
+    let best: EnemyEntity | undefined;
+    let bestDist = maxDist;
+    for (const e of this.enemies) {
+      if (e.state === 'dead') continue;
+      const attacking = e.state === 'windup' || e.state === 'charging' || e.state === 'skill_cast';
+      if (!attacking) continue;
+      const d = Math.hypot(e.position.x - playerPos.x, e.position.z - playerPos.z);
+      if (d < bestDist) {
+        bestDist = d;
+        best = e;
+      }
+    }
+    return best;
+  }
+
   getBoss(): EnemyEntity | undefined {
     return this.enemies.find((e) => e.archetype.isBoss);
   }
@@ -325,7 +402,9 @@ export class EnemyManager {
     knockbackDir?: THREE.Vector3
   ): { killed: boolean } {
     if (enemy.state === 'dead') return { killed: false };
-    enemy.hp = Math.max(0, enemy.hp - amount);
+    const finalAmt =
+      enemy.posture.brokenTimer > 0 ? Math.round(amount * POSTURE_BROKEN_DAMAGE_MULT) : amount;
+    enemy.hp = Math.max(0, enemy.hp - finalAmt);
     enemy.hitFlashTimer = 0.16;
 
     const superArmor =
@@ -398,9 +477,11 @@ export class EnemyManager {
         if (enemy.deadTimer > 3.5) {
           enemy.root.visible = false;
         }
-        // In Open World, World Bosses & wilderness camps respawn cleanly after 45s so you can explore & farm forever!
-        if (isOpenWorld && enemy.deadTimer > 45 && horizDistSq > 26 * 26) {
+        // In Open World, World Bosses & wilderness camps respawn cleanly after 45s (never respawn Tribulation Heart Demons!)
+        if (isOpenWorld && !enemy.isHeartDemon && enemy.deadTimer > 45 && horizDistSq > 26 * 26) {
           enemy.hp = enemy.maxHp;
+          enemy.posture.posture = 0;
+          enemy.posture.brokenTimer = 0;
           enemy.state = 'patrol';
           enemy.deadTimer = 0;
           enemy.auraElement = null;
@@ -429,6 +510,8 @@ export class EnemyManager {
         if (enemy.state !== 'patrol') enemy.state = 'patrol';
         continue;
       }
+
+      tickPostureState(enemy.posture, dt);
 
       enemy.animator.update(dt);
 

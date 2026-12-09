@@ -1,5 +1,22 @@
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
+import {
+  applyPostureDamage,
+  COMBAT_ARCHETYPES,
+  createInitialPostureState,
+  evaluateParryAssist,
+  getHeroCombatArchetype,
+  resolveExecutionFinisher,
+  tickPostureState,
+} from '../src/core/combatDepth';
+import {
+  computeDaoFruitBonuses,
+  createTribulationTrial,
+  DAO_FRUITS,
+  rollDaoFruitChoices,
+  tickTribulationTrial,
+} from '../src/core/xianxiaBreakthrough';
+import { ENEMY_ARCHETYPES } from '../src/core/types';
 import { CharacterAnimator } from '../src/engine/animator';
 import {
   computeFastCharacterBounds,
@@ -1693,5 +1710,111 @@ describe('Thanh Van Bi Canh 3D - Core RPG Engine & Transforming Hengdao', () => 
     expect(migrateLegacyHeroClassId('NuHoangRavenyth')).toBe('HacNgocDaHoi');
     expect(migrateLegacyHeroClassId('TieuLocBikini')).toBe('HaiYenHaNhat');
     expect(migrateLegacyHeroClassId('MyNhanHaiDao')).toBe('AnhKimHaiDao');
+  });
+
+  it('maps all 53 heroes into 5 distinct combat archetypes, tracks Posture breaks, resolves Execution Finishers, and triggers Defensive Parry Assist on swap', () => {
+    const seenRoles = new Set<string>();
+    for (const id of ALL_HERO_IDS) {
+      const role = getHeroCombatArchetype(id, HERO_CLASSES[id].element);
+      seenRoles.add(role.id);
+      expect(role.attackSpeedMult).toBeGreaterThan(0.8);
+    }
+    expect(seenRoles.size).toBe(5);
+
+    // Posture build-up, Break, Execution Finisher, and Decay
+    const bossArch = ENEMY_ARCHETYPES.boss;
+    const pState = createInitialPostureState(bossArch, false);
+    expect(pState.maxPosture).toBe(120);
+    expect(applyPostureDamage(pState, 60).justBroken).toBe(false);
+    expect(applyPostureDamage(pState, 65).justBroken).toBe(true);
+    expect(pState.brokenTimer).toBeGreaterThan(3.5);
+
+    const exec = resolveExecutionFinisher({
+      playerAttack: 60,
+      playerMaxHp: 240,
+      targetHp: 1200,
+      targetMaxHp: 1500,
+      isBoss: true,
+      isMiniBoss: false,
+      bonusMult: 1.25,
+    });
+    expect(exec.damage).toBeGreaterThanOrEqual(450);
+    expect(exec.healHp).toBeGreaterThan(40);
+    expect(exec.gainSpirit).toBeGreaterThanOrEqual(30);
+
+    // Posture recovers cleanly after brokenTimer expires
+    const rec = tickPostureState(pState, 4.5);
+    expect(rec.recoveredFromBreak).toBe(true);
+    expect(pState.brokenTimer).toBe(0);
+    expect(pState.posture).toBeLessThan(pState.maxPosture);
+
+    // Defensive Parry Assist triggers when enemy is attacking nearby & grants Shield for Hộ Đạo role
+    const assist = evaluateParryAssist({
+      incomingEnemyAttacking: true,
+      enemyDist: 4.0,
+      playerAttack: 50,
+      incomingArchetype: COMBAT_ARCHETYPES.ho_the,
+    });
+    expect(assist.triggered).toBe(true);
+    expect(assist.postureDamage).toBeGreaterThan(50);
+    expect(assist.grantShieldSeconds).toBeGreaterThan(3.5);
+    expect(assist.healSquadPct).toBeGreaterThan(0.1);
+
+    const noAssist = evaluateParryAssist({
+      incomingEnemyAttacking: false,
+      enemyDist: 3.0,
+      playerAttack: 50,
+      incomingArchetype: COMBAT_ARCHETYPES.kiem_khach,
+    });
+    expect(noAssist.triggered).toBe(false);
+  });
+
+  it('simulates Playable Heavenly Tribulation (Độ Kiếp Thiên Lôi + Tâm Ma) and 18 Roguelite Dao Fruits cleanly', () => {
+    const player = createInitialPlayerState('KiemTu', 'tu_la');
+    // Level 1 cannot attempt Trúc Cơ breakthrough yet
+    expect(createTribulationTrial(player, 0, 0).ok).toBe(false);
+
+    // Level 3 + enough stones can trigger playable Tribulation
+    player.level = 3;
+    player.spiritStones = 100;
+    const created = createTribulationTrial(player, 10, -5);
+    expect(created.ok).toBe(true);
+    const trial = created.trial!;
+    expect(trial.totalWaves).toBeGreaterThanOrEqual(3);
+
+    let spawnedDemon = false;
+    let strikes = 0;
+    let completed = false;
+    for (let i = 0; i < 400 && !completed; i++) {
+      const r = tickTribulationTrial(trial, 0.1, { x: 10, z: -5 });
+      if (r.spawnHeartDemon) spawnedDemon = true;
+      if (r.strikeNowAt) strikes++;
+      if (strikes === 2 && !trial.heartDemonDefeated) {
+        trial.heartDemonDefeated = true;
+      }
+      if (r.completed) completed = true;
+    }
+    expect(spawnedDemon).toBe(true);
+    expect(strikes).toBe(trial.totalWaves);
+    expect(completed).toBe(true);
+    expect(trial.active).toBe(false);
+
+    // 18 Roguelite Dao Fruits: 3 distinct rolls & cumulative bonuses
+    expect(DAO_FRUITS.length).toBe(18);
+    const choices = rollDaoFruitChoices([], 3);
+    expect(choices.length).toBe(3);
+    expect(new Set(choices.map((c) => c.id)).size).toBe(3);
+
+    const bonuses = computeDaoFruitBonuses([
+      'van_kiem_quy_tong',
+      'cuu_tieu_than_loi',
+      'huyet_ma_chuyen_hoa',
+      'ba_vuong_pha_giap',
+    ]);
+    expect(bonuses.parrySummonsSwords).toBe(true);
+    expect(bonuses.finisherCallsLightning).toBe(true);
+    expect(bonuses.executionExplodesAoe).toBe(true);
+    expect(bonuses.lifesteal).toBeCloseTo(0.1, 3);
+    expect(bonuses.postureMult).toBeGreaterThan(1.9);
   });
 });

@@ -15,7 +15,12 @@ import { CharacterAnimator } from './animator';
 import { createProgressiveChunkedFlora, FloraPlacement } from './instancedFlora';
 import { createInstancedGrassField } from './instancedGrass';
 import { createSkyAtmosphere } from './skyAtmosphere';
-import { applySlopeTerrainShader, sharedStyleUniforms } from './stylizedShaders';
+import {
+  applySlopeTerrainShader,
+  createContactShadowMesh,
+  createSoftParticleTexture,
+  sharedStyleUniforms,
+} from './stylizedShaders';
 import { createAnimatedLiquidMaterial } from './waterShader';
 import {
   AltarInstance,
@@ -142,24 +147,24 @@ export function buildOpenZone(
     scene.background = new THREE.Color(zone.skyHex);
   }
 
-  const hemi = new THREE.HemisphereLight(zone.hemiSkyHex, zone.hemiGroundHex, 1.05);
+  const hemi = new THREE.HemisphereLight(zone.hemiSkyHex, zone.hemiGroundHex, 0.52);
   worldGroup.add(hemi);
 
-  // Following 2048x2048 Sun Shadow Camera (tight ±62m frustum = 3x crisper shadows around heroine & trees!)
-  const sunLight = new THREE.DirectionalLight(0xfffbeb, 1.72);
-  const sunOffset = new THREE.Vector3(75, 115, 55);
+  // Cinematic Golden-Afternoon Sun + Tight ±28m 2048x2048 Shadow Frustum (2.7cm/texel = 2.2x crisper shadows!)
+  const sunLight = new THREE.DirectionalLight(0xfff1d6, 2.35);
+  const sunOffset = new THREE.Vector3(86, 62, 54);
   sunLight.position.copy(sunOffset);
   sunLight.castShadow = true;
   sunLight.shadow.mapSize.set(2048, 2048);
   sunLight.shadow.camera.near = 10;
-  sunLight.shadow.camera.far = 320;
-  const sSpan = 62;
+  sunLight.shadow.camera.far = 260;
+  const sSpan = 28;
   sunLight.shadow.camera.left = -sSpan;
   sunLight.shadow.camera.right = sSpan;
   sunLight.shadow.camera.top = sSpan;
   sunLight.shadow.camera.bottom = -sSpan;
-  sunLight.shadow.bias = -0.00035;
-  sunLight.shadow.normalBias = 0.04;
+  sunLight.shadow.bias = -0.00028;
+  sunLight.shadow.normalBias = 0.032;
   worldGroup.add(sunLight);
   worldGroup.add(sunLight.target);
 
@@ -426,15 +431,20 @@ export function buildOpenZone(
     placeLantern(br.x - lx1 * bCos + lz1 * bSin, br.z - lx1 * bSin - lz1 * bCos, true, 'Lamp01');
   }
 
-  // 3. WALKABLE MULTI-TIER FLOATING SKY ISLANDS (Tiên Đảo Lơ Lửng! Layered cliff rocks + spirit waterfalls!)
+  // 3. WALKABLE MULTI-TIER FLOATING SKY ISLANDS (PBR-textured cliff rock & mossy meadow top!)
   const skyRockMat = new THREE.MeshStandardMaterial({
     color: zone.accentHex,
-    roughness: 0.9,
-    flatShading: true,
+    map: cobblePbr?.map ?? null,
+    normalMap: cobblePbr?.normalMap ?? null,
+    roughness: 0.92,
+    metalness: 0.04,
   });
   const skyTopMat = new THREE.MeshStandardMaterial({
     color: zone.groundHex,
-    roughness: 0.85,
+    map: pbrSet?.map ?? null,
+    normalMap: pbrSet?.normalMap ?? null,
+    roughnessMap: pbrSet?.roughnessMap ?? null,
+    roughness: 0.88,
   });
   const waterfallMat = new THREE.MeshBasicMaterial({
     color: zone.liquidStyle === 'lava' ? 0xf97316 : zone.liquidStyle === 'ice' ? 0xe0f2fe : 0x67e8f9,
@@ -475,13 +485,14 @@ export function buildOpenZone(
     top.receiveShadow = true;
     ig.add(top);
 
-    // Glowing levitation rune ring under the island
-    const runeGeo = new THREE.RingGeometry(isl.radius * 0.68, isl.radius * 0.86, 32);
+    // Subtle carved stone rim ring under floating island (replaces flat bright neon ring)
+    const runeGeo = new THREE.RingGeometry(isl.radius * 0.72, isl.radius * 0.80, 32);
     const runeMat = new THREE.MeshBasicMaterial({
-      color: zone.liquidStyle === 'lava' ? 0xfb923c : 0x38bdf8,
+      color: zone.liquidStyle === 'lava' ? 0xd97706 : 0x7dd3fc,
       side: THREE.DoubleSide,
       transparent: true,
-      opacity: 0.48,
+      opacity: 0.16,
+      depthWrite: false,
     });
     const rune = new THREE.Mesh(runeGeo, runeMat);
     rune.rotation.x = -Math.PI / 2;
@@ -525,13 +536,26 @@ export function buildOpenZone(
   if (zoneId === 'sanctuary') {
     const plazaGeo = new THREE.CircleGeometry(24, 48);
     plazaGeo.rotateX(-Math.PI / 2);
+    const plazaMap = cobblePbr?.map ? cobblePbr.map.clone() : null;
+    const plazaNorm = cobblePbr?.normalMap ? cobblePbr.normalMap.clone() : null;
+    const plazaRough = cobblePbr?.roughnessMap ? cobblePbr.roughnessMap.clone() : null;
+    for (const t of [plazaMap, plazaNorm, plazaRough]) {
+      if (t) {
+        t.wrapS = THREE.RepeatWrapping;
+        t.wrapT = THREE.RepeatWrapping;
+        t.repeat.set(12, 12);
+        t.needsUpdate = true;
+        disposables.push(t);
+      }
+    }
     const plazaMat = new THREE.MeshStandardMaterial({
-      color: 0xe7dfd1,
-      map: cobblePbr?.map ?? null,
-      normalMap: cobblePbr?.normalMap ?? null,
-      normalScale: new THREE.Vector2(1.0, 1.0),
-      roughnessMap: cobblePbr?.roughnessMap ?? null,
-      roughness: 0.85,
+      color: 0xd6cfc2,
+      map: plazaMap,
+      normalMap: plazaNorm,
+      normalScale: new THREE.Vector2(1.25, 1.25),
+      roughnessMap: plazaRough,
+      roughness: 0.76,
+      metalness: 0.06,
     });
     const plazaMesh = new THREE.Mesh(plazaGeo, plazaMat);
     plazaMesh.position.set(0, centerY + 0.04, 0);
@@ -539,16 +563,20 @@ export function buildOpenZone(
     worldGroup.add(plazaMesh);
     disposables.push(plazaGeo, plazaMat);
 
-    const plazaRingGeo = new THREE.RingGeometry(21.8, 22.8, 56);
-    const plazaRingMat = new THREE.MeshBasicMaterial({
-      color: 0x38bdf8,
+    // Carved ancient stone curb bordering the Sanctuary courtyard (replaces flat neon cyan RingGeometry!)
+    const plazaRingGeo = new THREE.RingGeometry(22.4, 24.1, 64);
+    const plazaRingMat = new THREE.MeshStandardMaterial({
+      color: 0x6b665d,
+      map: plazaMap,
+      normalMap: plazaNorm,
+      roughness: 0.84,
+      metalness: 0.08,
       side: THREE.DoubleSide,
-      transparent: true,
-      opacity: 0.42,
     });
     const plazaRing = new THREE.Mesh(plazaRingGeo, plazaRingMat);
     plazaRing.rotation.x = -Math.PI / 2;
-    plazaRing.position.set(0, centerY + 0.07, 0);
+    plazaRing.position.set(0, centerY + 0.075, 0);
+    plazaRing.receiveShadow = true;
     worldGroup.add(plazaRing);
     disposables.push(plazaRingGeo, plazaRingMat);
 
@@ -642,16 +670,18 @@ export function buildOpenZone(
       const bx = zone.bossPos.x;
       const bz = zone.bossPos.z;
       const by = getGroundHeight(bx, bz);
-      const arenaRingGeo = new THREE.RingGeometry(18.5, 20.6, 56);
-      const arenaRingMat = new THREE.MeshBasicMaterial({
-        color: 0xf43f5e,
+      const arenaRingGeo = new THREE.RingGeometry(19.2, 20.6, 56);
+      const arenaRingMat = new THREE.MeshStandardMaterial({
+        color: 0x5c3636,
+        map: cobblePbr?.map ?? null,
+        normalMap: cobblePbr?.normalMap ?? null,
+        roughness: 0.84,
         side: THREE.DoubleSide,
-        transparent: true,
-        opacity: 0.56,
       });
       const arenaRing = new THREE.Mesh(arenaRingGeo, arenaRingMat);
       arenaRing.rotation.x = -Math.PI / 2;
-      arenaRing.position.set(bx, by + 0.1, bz);
+      arenaRing.position.set(bx, by + 0.08, bz);
+      arenaRing.receiveShadow = true;
       worldGroup.add(arenaRing);
       disposables.push(arenaRingGeo, arenaRingMat);
 
@@ -703,18 +733,11 @@ export function buildOpenZone(
     worldGroup.add(cloned.root);
     const animator = new CharacterAnimator(cloned.model, cloned.animations, 'upright_female');
 
-    const auraGeo = new THREE.RingGeometry(0.95, 1.28, 28);
-    const auraMat = new THREE.MeshBasicMaterial({
-      color: spec.gender === 'female' ? 0xf472b6 : 0xfbbf24,
-      side: THREE.DoubleSide,
-      transparent: true,
-      opacity: 0.74,
-    });
-    const auraRing = new THREE.Mesh(auraGeo, auraMat);
-    auraRing.rotation.x = -Math.PI / 2;
-    auraRing.position.set(spec.x, ey + 0.08, spec.z);
+    // Grounded realistic Contact Shadow decal under Elders (replaces garish flat neon yellow/pink RingGeometry!)
+    const auraRing = createContactShadowMesh(0.92, 0.58);
+    auraRing.position.set(spec.x, ey + 0.04, spec.z);
     worldGroup.add(auraRing);
-    disposables.push(auraGeo, auraMat);
+    disposables.push(auraRing.geometry, auraRing.material as THREE.Material);
 
     return {
       id: spec.id,
@@ -1271,9 +1294,11 @@ export function buildOpenZone(
   weatherGeo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
   const weatherMat = new THREE.PointsMaterial({
     color: zone.weatherColorHex,
-    size: 0.24,
+    map: createSoftParticleTexture(),
+    size: 0.30,
     transparent: true,
-    opacity: 0.82,
+    opacity: 0.78,
+    alphaTest: 0.01,
     depthWrite: false,
   });
   const weatherPoints = new THREE.Points(weatherGeo, weatherMat);
@@ -1316,26 +1341,33 @@ export function buildOpenZone(
     lastTimeOfDay = timeOfDay;
     targetFog.setHex(zone.fogHex);
 
-    let sunTargetInt = 1.72;
-    let hemiTargetInt = 1.12;
+    let sunTargetInt = 2.35;
+    let hemiTargetInt = 0.52;
     if (timeOfDay === 'sunset') {
-      targetFog.lerp(sunsetFog, 0.58);
-      sunTargetInt = 1.48;
-      hemiTargetInt = 0.92;
-      sunOffset.set(-95, 42, 46);
-      sunLight.color.setHex(0xffb47d);
-      sharedStyleUniforms.uRimColor.value.setHex(0xffb878);
+      targetFog.lerp(sunsetFog, 0.62);
+      sunTargetInt = 2.15;
+      hemiTargetInt = 0.42;
+      sunOffset.set(-95, 36, 46);
+      sunLight.color.setHex(0xffa463);
+      sharedStyleUniforms.uRimColor.value.setHex(0xffb472);
     } else if (timeOfDay === 'night') {
-      targetFog.lerp(nightFog, 0.86);
-      sunTargetInt = 0.68;
-      hemiTargetInt = 0.64;
-      sunOffset.set(-55, 88, -60);
+      targetFog.lerp(nightFog, 0.88);
+      sunTargetInt = 0.85;
+      hemiTargetInt = 0.28;
+      sunOffset.set(-55, 78, -60);
       sunLight.color.setHex(0x93c5fd);
       sharedStyleUniforms.uRimColor.value.setHex(0x7dd3fc);
     } else {
-      sunOffset.set(75, 115, 55);
-      sunLight.color.setHex(0xfffbeb);
-      sharedStyleUniforms.uRimColor.value.setHex(0xfff4d6);
+      sunOffset.set(86, 62, 54);
+      sunLight.color.setHex(0xfff1d6);
+      sharedStyleUniforms.uRimColor.value.setHex(0xffe7bd);
+    }
+    // Darken atmosphere dynamically during playable Độ Kiếp (Heavenly Tribulation)!
+    const trib = sharedStyleUniforms.uTribulationDarkness.value;
+    if (trib > 0.01) {
+      targetFog.lerp(nightFog, trib * 0.78);
+      sunTargetInt *= 1 - trib * 0.68;
+      hemiTargetInt *= 1 - trib * 0.45;
     }
 
     // Snap following directional shadow camera to 2m grid around playerPos -> crisp shadows across ALL 1,600m!
@@ -1410,7 +1442,7 @@ export function buildOpenZone(
       grassField.setQuality(quality);
       // Only cast shadows from 1,250 distant trees in Ultra mode; Balanced/Fast keep crisp shadows on Hero, Enemies & Landmarks!
       instancedFlora.setShadowsEnabled(quality === 'ultra');
-      const targetSize = quality === 'ultra' ? 2048 : 1024;
+      const targetSize = quality === 'fast' ? 1024 : 2048;
       if (sunLight.shadow.mapSize.x !== targetSize) {
         sunLight.shadow.mapSize.set(targetSize, targetSize);
         if (sunLight.shadow.map) {

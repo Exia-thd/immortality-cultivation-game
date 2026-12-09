@@ -3,18 +3,131 @@ import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 
 /**
  * Shared global uniforms updated every frame from GameApp / OpenWorldBuilder
- * so anime rim lights, terrain aerial haze, and wind-swaying foliage stay 100% synchronized
- * across Day / Sunset / Night transitions!
+ * so realistic PBR rim lights, terrain aerial haze, and wind-swaying foliage stay 100% synchronized
+ * across Day / Sunset / Night / Heavenly Tribulation transitions!
  */
 export const sharedStyleUniforms = {
   uTime: { value: 0 },
-  uSunDir: { value: new THREE.Vector3(0.45, 0.72, 0.35).normalize() },
-  uRimColor: { value: new THREE.Color(0xfff4d6) },
-  uShadowTint: { value: new THREE.Color(0x8899c8) },
-  uHorizonColor: { value: new THREE.Color(0xb8dcff) },
+  uSunDir: { value: new THREE.Vector3(0.68, 0.52, 0.44).normalize() },
+  uRimColor: { value: new THREE.Color(0xffe7bd) },
+  uShadowTint: { value: new THREE.Color(0x526485) },
+  uHorizonColor: { value: new THREE.Color(0x9fbcd8) },
   uPlayerPos: { value: new THREE.Vector3(0, 0, 5) },
   uImpactPulse: { value: 0 },
+  uTribulationDarkness: { value: 0 },
 };
+
+let cachedContactShadowTex: THREE.CanvasTexture | null = null;
+let cachedSoftParticleTex: THREE.CanvasTexture | null = null;
+
+/**
+ * Generates a smooth radial ambient-occlusion contact shadow texture (replaces flat neon rings!).
+ */
+export function getContactShadowTexture(): THREE.CanvasTexture {
+  if (cachedContactShadowTex) return cachedContactShadowTex;
+  const size = 128;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d')!;
+  const g = ctx.createRadialGradient(size / 2, size / 2, size * 0.04, size / 2, size / 2, size * 0.48);
+  g.addColorStop(0.0, 'rgba(6, 10, 18, 0.88)');
+  g.addColorStop(0.38, 'rgba(8, 12, 22, 0.56)');
+  g.addColorStop(0.72, 'rgba(10, 14, 24, 0.18)');
+  g.addColorStop(1.0, 'rgba(10, 14, 24, 0.0)');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, size, size);
+  cachedContactShadowTex = new THREE.CanvasTexture(canvas);
+  cachedContactShadowTex.needsUpdate = true;
+  return cachedContactShadowTex;
+}
+
+/**
+ * Creates a grounded soft contact-shadow decal mesh to plant characters/NPCs/enemies onto terrain.
+ */
+export function createContactShadowMesh(radius = 0.85, opacity = 0.62): THREE.Mesh {
+  const geo = new THREE.PlaneGeometry(radius * 2, radius * 2);
+  geo.rotateX(-Math.PI / 2);
+  const mat = new THREE.MeshBasicMaterial({
+    map: getContactShadowTexture(),
+    transparent: true,
+    opacity,
+    depthWrite: false,
+    polygonOffset: true,
+    polygonOffsetFactor: -2,
+    polygonOffsetUnits: -2,
+  });
+  const mesh = new THREE.Mesh(geo, mat);
+  mesh.position.y = 0.035;
+  mesh.renderOrder = 1;
+  return mesh;
+}
+
+/**
+ * Generates a soft circular glow sprite for THREE.Points (eliminates hard square particles!).
+ */
+export function createSoftParticleTexture(): THREE.CanvasTexture {
+  if (cachedSoftParticleTex) return cachedSoftParticleTex;
+  const size = 64;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d')!;
+  const g = ctx.createRadialGradient(size / 2, size / 2, 0, size / 2, size / 2, size * 0.5);
+  g.addColorStop(0.0, 'rgba(255, 255, 255, 1.0)');
+  g.addColorStop(0.35, 'rgba(255, 255, 255, 0.72)');
+  g.addColorStop(0.7, 'rgba(255, 255, 255, 0.18)');
+  g.addColorStop(1.0, 'rgba(255, 255, 255, 0.0)');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, size, size);
+  cachedSoftParticleTex = new THREE.CanvasTexture(canvas);
+  cachedSoftParticleTex.needsUpdate = true;
+  return cachedSoftParticleTex;
+}
+
+/**
+ * Translucent Fresnel spirit-energy shield shader (replaces prototype wireframe spheres!).
+ */
+export function createEnergyShieldMaterial(colorHex = 0xfbbf24): THREE.ShaderMaterial {
+  return new THREE.ShaderMaterial({
+    uniforms: {
+      uTime: sharedStyleUniforms.uTime,
+      uColor: { value: new THREE.Color(colorHex) },
+    },
+    vertexShader: /* glsl */ `
+      varying vec3 vNormalV;
+      varying vec3 vViewPos;
+      varying vec3 vLocalPos;
+      void main() {
+        vLocalPos = position;
+        vNormalV = normalize(normalMatrix * normal);
+        vec4 mvPos = modelViewMatrix * vec4(position, 1.0);
+        vViewPos = -mvPos.xyz;
+        gl_Position = projectionMatrix * mvPos;
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      uniform float uTime;
+      uniform vec3 uColor;
+      varying vec3 vNormalV;
+      varying vec3 vViewPos;
+      varying vec3 vLocalPos;
+      void main() {
+        vec3 n = normalize(vNormalV);
+        vec3 v = normalize(vViewPos);
+        float fresnel = pow(1.0 - abs(dot(n, v)), 2.4);
+        float ripple = 0.5 + 0.5 * sin(vLocalPos.y * 14.0 - uTime * 5.0 + vLocalPos.x * 6.0);
+        float alpha = clamp(fresnel * 0.72 + ripple * 0.08, 0.0, 0.78);
+        vec3 col = uColor * (1.15 + fresnel * 0.9);
+        gl_FragColor = vec4(col, alpha);
+      }
+    `,
+    transparent: true,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+  });
+}
 
 export interface TerrainPaletteUniforms {
   cliffHex: number;
@@ -25,15 +138,14 @@ export interface TerrainPaletteUniforms {
 }
 
 /**
- * Genshin Impact Anime Character Shading Enhancement:
- * Preserves VRM textures, alpha-cutouts, and Mixamo bone skinning while adding:
- * 1) Warm shadow lift so anime faces/hair/hanfu stay luminous instead of muddy grey PBR
- * 2) Soft stylized two-band diffuse wrap for crisp anime volume
- * 3) Directional Fresnel Rim Light kissing hair, shoulders, and skirts
+ * Realistic Cinematic PBR Character Shading (Where Winds Meet / Black Myth: Wukong style):
+ * Preserves deep natural PBR shadow contrast & metallic speculars while adding:
+ * 1) Subtle warm Subsurface Scattering (SSS) wrap along the light terminator (prevents chalky grey skin)
+ * 2) Sun-direction-aware Grazing Fresnel Backlight Rim kissing hair & shoulders without bleaching shadows
  */
 export function applyGenshinCharacterShader(
   material: THREE.MeshStandardMaterial,
-  rimStrength = 0.52
+  rimStrength = 0.28
 ): void {
   if (material.userData._genshinCharPatched) return;
   material.userData._genshinCharPatched = true;
@@ -60,19 +172,20 @@ export function applyGenshinCharacterShader(
         {
           vec3 gViewDir = normalize(vViewPosition);
           float gNdotV = clamp(dot(normal, gViewDir), 0.0, 1.0);
-          float gFresnel = pow(1.0 - gNdotV, 2.8);
-          // Warm painterly lift on shadowed anime skin/fabric (prevents harsh dark PBR mud)
+          float gFresnel = pow(1.0 - gNdotV, 3.4);
+          // Subtle warm skin/fabric subsurface terminator bounce (keeps deep natural PBR shadows intact!)
           float gDirectLum = dot(reflectedLight.directDiffuse, vec3(0.299, 0.587, 0.114));
-          float gShadowMask = 1.0 - smoothstep(0.06, 0.42, gDirectLum);
-          reflectedLight.indirectDiffuse += diffuseColor.rgb * vec3(0.24, 0.20, 0.23) * gShadowMask;
-          // Crisp Genshin anime rim light along silhouette
-          float gRimBand = smoothstep(0.32, 0.88, gFresnel);
-          reflectedLight.directDiffuse += uStyleRimColor * gRimBand * uRimStrength * (0.45 + 0.55 * diffuseColor.rgb);
+          float gTerminator = smoothstep(0.02, 0.22, gDirectLum) * (1.0 - smoothstep(0.22, 0.55, gDirectLum));
+          reflectedLight.indirectDiffuse += diffuseColor.rgb * vec3(0.11, 0.06, 0.045) * gTerminator;
+          // Sun-masked realistic grazing rim highlight along hair/shoulder silhouette
+          float gBackLit = clamp(0.35 + 0.65 * gDirectLum, 0.2, 1.0);
+          float gRimBand = smoothstep(0.36, 0.92, gFresnel) * gBackLit;
+          reflectedLight.directDiffuse += uStyleRimColor * gRimBand * uRimStrength * (0.4 + 0.6 * diffuseColor.rgb);
         }
         `
       );
   };
-  material.customProgramCacheKey = () => `genshin-char-${rimStrength.toFixed(2)}`;
+  material.customProgramCacheKey = () => `realistic-pbr-char-${rimStrength.toFixed(2)}`;
   material.needsUpdate = true;
 }
 
@@ -156,30 +269,34 @@ export function applySlopeTerrainShader(
         `#include <color_fragment>
         {
           vec2 wpXZ = vTerrWorldPos.xz;
-          // Dual-frequency macro noise breaks up tiled texture repetition completely!
-          float macro1 = terrNoise(wpXZ * 0.022);
-          float macro2 = terrNoise(wpXZ * 0.085 + vec2(17.3, 9.1));
-          float macroMix = macro1 * 0.65 + macro2 * 0.35;
+          // Dual-frequency macro earth variation breaks up tiled texture repetition naturally!
+          float macro1 = terrNoise(wpXZ * 0.018);
+          float macro2 = terrNoise(wpXZ * 0.075 + vec2(17.3, 9.1));
+          float micro3 = terrNoise(wpXZ * 0.28 + vec2(3.7, 29.4));
+          float macroMix = macro1 * 0.55 + macro2 * 0.30 + micro3 * 0.15;
 
-          // Brighter painterly Genshin meadow variation on gentle slopes
-          vec3 painterTint = mix(diffuseColor.rgb * 0.90, uMeadowColor * 1.12, macroMix * 0.42);
-          diffuseColor.rgb = mix(diffuseColor.rgb, painterTint, 0.72);
+          // Realistic natural earth & moss variation (no oversaturated cartoon paint wash!)
+          vec3 naturalTint = mix(diffuseColor.rgb * 0.78, mix(diffuseColor.rgb, uMeadowColor, 0.28) * 1.04, macroMix);
+          diffuseColor.rgb = mix(diffuseColor.rgb, naturalTint, 0.62);
 
-          // Crisp stratified cliff rock on steep mountain walls (slope from world normal)
+          // Rugged stratified cliff rock on steep mountain walls (slope from world normal)
           float slope = 1.0 - clamp(vTerrWorldNorm.y, 0.0, 1.0);
-          float cliffMask = smoothstep(0.18, 0.44, slope);
+          float cliffMask = smoothstep(0.16, 0.42, slope);
           if (cliffMask > 0.01) {
-            float strata = sin(vTerrWorldPos.y * 1.65 + macro2 * 4.2) * 0.5 + 0.5;
-            float crag = terrNoise(vec2(wpXZ.x * 0.16 + wpXZ.y * 0.16, vTerrWorldPos.y * 0.38));
-            vec3 cliffTex = uCliffColor * (0.72 + strata * 0.28 + crag * 0.24);
-            diffuseColor.rgb = mix(diffuseColor.rgb, cliffTex, cliffMask * 0.88);
+            float strata = sin(vTerrWorldPos.y * 1.85 + macro2 * 4.8) * 0.5 + 0.5;
+            float crag = terrNoise(vec2(wpXZ.x * 0.22 + wpXZ.y * 0.22, vTerrWorldPos.y * 0.44));
+            float crevice = smoothstep(0.2, 0.75, crag);
+            vec3 cliffTex = uCliffColor * (0.52 + strata * 0.30 + crevice * 0.28);
+            diffuseColor.rgb = mix(diffuseColor.rgb, cliffTex, cliffMask * 0.90);
           }
 
-          // Soft sandy/wet shore band right along canyon rivers & lakes
+          // Realistic damp darkened shoreline pebbles & wet edge along canyon rivers/lakes
           if (uHasWater > 0.5) {
             float shoreDist = vTerrWorldPos.y - uWaterLevel;
-            float shoreBand = (1.0 - smoothstep(-0.3, 2.1, shoreDist)) * smoothstep(-2.4, -0.1, shoreDist);
-            diffuseColor.rgb = mix(diffuseColor.rgb, uShoreColor, shoreBand * 0.56 * (1.0 - cliffMask));
+            float wetEdge = 1.0 - smoothstep(-0.2, 1.15, shoreDist);
+            float shoreBand = (1.0 - smoothstep(-0.2, 2.4, shoreDist)) * smoothstep(-2.4, -0.1, shoreDist);
+            diffuseColor.rgb = mix(diffuseColor.rgb, uShoreColor * 0.86, shoreBand * 0.52 * (1.0 - cliffMask));
+            diffuseColor.rgb *= mix(1.0, 0.62, wetEdge * 0.78);
           }
         }
         `
@@ -273,17 +390,19 @@ export function applyFoliageWindShader(material: THREE.MeshStandardMaterial, swa
 }
 
 /**
- * Genshin-Inspired Final Color Grading, Filmic Vibrance, Subtle Vignette & Radial Impact Pulse Pass.
- * Placed after UnrealBloomPass & OutputPass in EffectComposer for razor-sharp vivid anime colors!
+ * Realistic Cinematic Filmic Color Grading, Natural Contrast S-Curve, Subtle Vignette & Impact Chromatic Pulse.
+ * Inspired by Black Myth: Wukong / Where Winds Meet: deep atmospheric shadows, warm sunlit highlights,
+ * natural filmic color balance, and dramatic darkening during Heavenly Tribulation (Độ Kiếp)!
  */
 export function createGenshinColorGradePass(): ShaderPass {
   const pass = new ShaderPass({
     uniforms: {
       tDiffuse: { value: null },
       uImpactPulse: sharedStyleUniforms.uImpactPulse,
-      uVibrance: { value: 0.22 },
-      uContrast: { value: 1.05 },
-      uVignette: { value: 0.24 },
+      uTribulationDarkness: sharedStyleUniforms.uTribulationDarkness,
+      uVibrance: { value: 0.11 },
+      uContrast: { value: 1.09 },
+      uVignette: { value: 0.30 },
     },
     vertexShader: /* glsl */ `
       varying vec2 vUv;
@@ -295,6 +414,7 @@ export function createGenshinColorGradePass(): ShaderPass {
     fragmentShader: /* glsl */ `
       uniform sampler2D tDiffuse;
       uniform float uImpactPulse;
+      uniform float uTribulationDarkness;
       uniform float uVibrance;
       uniform float uContrast;
       uniform float uVignette;
@@ -304,11 +424,11 @@ export function createGenshinColorGradePass(): ShaderPass {
         vec2 centered = vUv - 0.5;
         float dist = length(centered);
 
-        // Micro radial chromatic shockwave on Tier-3 Charged Release & Elemental Reactions!
+        // Micro radial chromatic shockwave on Execution, Parry Assist & Charged Release!
         vec3 col;
         if (uImpactPulse > 0.002) {
           vec2 dir = dist > 0.0001 ? centered / dist : vec2(0.0);
-          float offset = uImpactPulse * dist * 0.014;
+          float offset = uImpactPulse * dist * 0.015;
           col.r = texture2D(tDiffuse, vUv + dir * offset).r;
           col.g = texture2D(tDiffuse, vUv).g;
           col.b = texture2D(tDiffuse, vUv - dir * offset).b;
@@ -316,23 +436,32 @@ export function createGenshinColorGradePass(): ShaderPass {
           col = texture2D(tDiffuse, vUv).rgb;
         }
 
-        // Gentle filmic S-curve contrast around mid-grey
+        // Smooth filmic S-curve contrast (preserves shadow depth & highlight rolloff)
+        vec3 sCurve = col * col * (3.0 - 2.0 * col);
+        col = mix(col, sCurve, 0.22);
         col = clamp((col - 0.5) * uContrast + 0.5, 0.0, 1.0);
 
-        // Smart Vibrance (boosts muted greens/skies without over-saturating bright skin or bloom)
+        // Restrained natural vibrance (realistic foliage & silk without neon over-saturation)
         float maxC = max(col.r, max(col.g, col.b));
         float minC = min(col.r, min(col.g, col.b));
         float sat = maxC - minC;
         float lum = dot(col, vec3(0.299, 0.587, 0.114));
         col = mix(vec3(lum), col, 1.0 + uVibrance * (1.0 - sat));
 
-        // Warm sunlit highlight / cool azure shadow split-tone (classic Mondstadt/Liyue palette)
-        vec3 shadowTone = vec3(0.96, 0.99, 1.04);
-        vec3 highlightTone = vec3(1.03, 1.01, 0.97);
-        col *= mix(shadowTone, highlightTone, smoothstep(0.25, 0.78, lum));
+        // Cinematic split-tone: deep cool slate shadows + warm golden-hour highlights
+        vec3 shadowTone = vec3(0.93, 0.96, 1.04);
+        vec3 highlightTone = vec3(1.04, 1.00, 0.94);
+        col *= mix(shadowTone, highlightTone, smoothstep(0.18, 0.80, lum));
 
-        // Subtle cinematic vignette
-        float vig = 1.0 - smoothstep(0.46, 0.95, dist) * uVignette;
+        // Dramatic storm-indigo cast during playable Độ Kiếp (Heavenly Tribulation)
+        if (uTribulationDarkness > 0.01) {
+          vec3 stormCol = mix(col * vec3(0.68, 0.74, 0.94), vec3(lum * 0.62, lum * 0.70, lum * 0.92), 0.35);
+          col = mix(col, stormCol, uTribulationDarkness * 0.72);
+        }
+
+        // Filmic lens vignette
+        float vigAmt = uVignette + uTribulationDarkness * 0.16;
+        float vig = 1.0 - smoothstep(0.42, 0.94, dist) * vigAmt;
         col *= vig;
 
         gl_FragColor = vec4(clamp(col, 0.0, 1.0), 1.0);

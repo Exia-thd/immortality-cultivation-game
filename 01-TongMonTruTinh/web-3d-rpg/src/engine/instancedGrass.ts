@@ -13,64 +13,69 @@ export interface GrassPalette {
 export function getZoneGrassPalette(zoneId: OpenWorldRegionId): GrassPalette {
   switch (zoneId) {
     case 'sanctuary':
-      return { baseHex: 0x266335, tipHex: 0x8be25d, accentHex: 0xffe484, bladeHeight: 0.72 };
+      return { baseHex: 0x1b331d, tipHex: 0x5c7f3b, accentHex: 0xbda86a, bladeHeight: 0.56 };
     case 'bamboo_forest':
-      return { baseHex: 0x1b522c, tipHex: 0x6cd661, accentHex: 0xb7f7a2, bladeHeight: 0.82 };
+      return { baseHex: 0x152e1d, tipHex: 0x456e3a, accentHex: 0x86a869, bladeHeight: 0.64 };
     case 'peach_valley':
-      return { baseHex: 0x3b6e3c, tipHex: 0xa6e56e, accentHex: 0xf9a8d4, bladeHeight: 0.74 };
+      return { baseHex: 0x243b24, tipHex: 0x6b8c47, accentHex: 0xdca5b5, bladeHeight: 0.58 };
     case 'snow_peaks':
-      return { baseHex: 0x6d8aa3, tipHex: 0xdbeafe, accentHex: 0xf0f9ff, bladeHeight: 0.48 };
+      return { baseHex: 0x4a5d6e, tipHex: 0xbcccd9, accentHex: 0xe6eff7, bladeHeight: 0.38 };
     case 'volcanic_basin':
-      return { baseHex: 0x452b20, tipHex: 0xa85532, accentHex: 0xfb923c, bladeHeight: 0.52 };
+      return { baseHex: 0x2b1c15, tipHex: 0x70412c, accentHex: 0xc26c3a, bladeHeight: 0.42 };
     case 'thunder_ruins':
-      return { baseHex: 0x2a2d54, tipHex: 0x6366f1, accentHex: 0xc084fc, bladeHeight: 0.66 };
+      return { baseHex: 0x1e2236, tipHex: 0x494f75, accentHex: 0x8c7ab8, bladeHeight: 0.52 };
   }
 }
 
 /**
- * Builds a single curved, tapered 3-tier grass blade geometry (7 vertices, 5 triangles).
- * Instanced 14,000x in ONE WebGL draw call -> Genshin Impact rolling meadows at 60 FPS!
+ * Builds a realistic slender 4-blade wild grass tuft (28 vertices, 20 triangles).
+ * Natural slender taper (8.8cm base -> pointed tip) eliminates oversized 29cm cartoon paper triangles!
  */
 function createGrassBladeGeometry(height: number): THREE.BufferGeometry {
-  // Lush 2-blade crossed curved tuft (14 verts, 10 tris) -> looks full & painterly from EVERY camera angle!
-  const w0 = 0.145;
-  const w1 = 0.105;
-  const w2 = 0.055;
-  const h1 = height * 0.36;
-  const h2 = height * 0.72;
-  const h3 = height;
-  const h3b = height * 0.88;
-
-  const positions = new Float32Array([
-    // Blade A (facing +Z, curving forward)
-    -w0, 0, 0,
-     w0, 0, 0,
-    -w1, h1, 0.04,
-     w1, h1, 0.04,
-    -w2, h2, 0.11,
-     w2, h2, 0.11,
-      0, h3, 0.21,
-    // Blade B (rotated ~70° crossing Blade A, curving gently outward for lush volume!)
-    -0.04, 0, -w0,
-     0.04, 0,  w0,
-    -0.08, h1 * 0.92, -w1,
-     0.02, h1 * 0.92,  w1,
-    -0.15, h2 * 0.92, -w2,
-    -0.05, h2 * 0.92,  w2,
-    -0.23, h3b, 0.02,
-  ]);
-  const uvs = new Float32Array([
-    0, 0.0,  1, 0.0,  0, 0.36,  1, 0.36,  0, 0.72,  1, 0.72,  0.5, 1.0,
-    0, 0.0,  1, 0.0,  0, 0.36,  1, 0.36,  0, 0.72,  1, 0.72,  0.5, 1.0,
-  ]);
-  const indices = [
-    0, 1, 2,  1, 3, 2,  2, 3, 4,  3, 5, 4,  4, 5, 6,
-    7, 8, 9,  8, 10, 9,  9, 10, 11,  10, 12, 11,  11, 12, 13,
+  const specs = [
+    { ox: -0.05, oz:  0.00, rot:  0.00, hMul: 1.00, curve: 0.16, w0: 0.044 },
+    { ox:  0.04, oz:  0.03, rot:  1.15, hMul: 0.86, curve: 0.14, w0: 0.038 },
+    { ox: -0.02, oz: -0.05, rot:  2.30, hMul: 0.92, curve: 0.15, w0: 0.040 },
+    { ox:  0.05, oz: -0.03, rot: -0.85, hMul: 0.74, curve: 0.12, w0: 0.035 },
   ];
+  const positions: number[] = [];
+  const uvs: number[] = [];
+  const indices: number[] = [];
+
+  for (let b = 0; b < specs.length; b++) {
+    const s = specs[b];
+    const base = b * 7;
+    const c = Math.cos(s.rot);
+    const sn = Math.sin(s.rot);
+    const h = height * s.hMul;
+    const w0 = s.w0;
+    const w1 = s.w0 * 0.72;
+    const w2 = s.w0 * 0.38;
+    const pts: Array<[number, number, number]> = [
+      [-w0, 0, 0],
+      [ w0, 0, 0],
+      [-w1, h * 0.36, s.curve * 0.22],
+      [ w1, h * 0.36, s.curve * 0.22],
+      [-w2, h * 0.72, s.curve * 0.58],
+      [ w2, h * 0.72, s.curve * 0.58],
+      [  0, h,        s.curve],
+    ];
+    for (const [lx, ly, lz] of pts) {
+      positions.push(s.ox + lx * c - lz * sn, ly, s.oz + lx * sn + lz * c);
+    }
+    uvs.push(0, 0.0, 1, 0.0, 0, 0.36, 1, 0.36, 0, 0.72, 1, 0.72, 0.5, 1.0);
+    indices.push(
+      base + 0, base + 1, base + 2,
+      base + 1, base + 3, base + 2,
+      base + 2, base + 3, base + 4,
+      base + 3, base + 5, base + 4,
+      base + 4, base + 5, base + 6
+    );
+  }
 
   const geo = new THREE.BufferGeometry();
-  geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
-  geo.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
+  geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(positions), 3));
+  geo.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(uvs), 2));
   geo.setIndex(indices);
   geo.computeVertexNormals();
   return geo;
@@ -96,9 +101,9 @@ export function createInstancedGrassField(params: {
   isBlockedForGrass: (x: number, z: number) => boolean;
   initialCount?: number;
 }): InstancedGrassField {
-  const ultraInstances = 5500;
-  const balancedInstances = 2400;
-  const fastInstances = 1100;
+  const ultraInstances = 7500;
+  const balancedInstances = 4200;
+  const fastInstances = 1400;
   const maxInstances = ultraInstances;
   const radius = 48;
   const palette = getZoneGrassPalette(params.zoneId);
@@ -151,6 +156,7 @@ export function createInstancedGrassField(params: {
       varying float vMix;
       varying float vEdgeFade;
       varying float vWindWave;
+      varying vec3 vWorldPosG;
 
       void main() {
         vHeightT = uv.y;
@@ -164,15 +170,15 @@ export function createInstancedGrassField(params: {
         // Smoothly shrink blades down to 0 at the outer ring -> zero pop-in AND full hardware MSAA (no discard!)
         pos *= vEdgeFade;
 
-        // Rolling Genshin wind gusts sweeping across the meadow
-        float wavePhase = worldBase.x * 0.11 + worldBase.z * 0.08 - uTime * 2.35;
+        // Rolling wind gusts sweeping realistically across the meadow
+        float wavePhase = worldBase.x * 0.11 + worldBase.z * 0.08 - uTime * 2.15;
         float wind = sin(wavePhase) * 0.65 + sin(wavePhase * 1.9 + worldBase.z * 0.17) * 0.35;
         vWindWave = wind * 0.5 + 0.5;
 
         float bend = vHeightT * vHeightT;
         vec4 worldPos = instanceMatrix * vec4(pos, 1.0);
-        worldPos.x += wind * 0.28 * bend;
-        worldPos.z += cos(wavePhase * 0.85) * 0.18 * bend;
+        worldPos.x += wind * 0.24 * bend;
+        worldPos.z += cos(wavePhase * 0.85) * 0.16 * bend;
 
         // Interactive parting when the heroine runs, dashes, or fights through the grass!
         vec2 away = worldBase.xz - uPlayerPos.xz;
@@ -180,9 +186,10 @@ export function createInstancedGrassField(params: {
         if (pDist < 2.25 && pDist > 0.001) {
           float push = (1.0 - pDist / 2.25) * bend;
           vec2 pushDir = away / pDist;
-          worldPos.xz += pushDir * push * 0.62;
-          worldPos.y -= push * 0.24;
+          worldPos.xz += pushDir * push * 0.58;
+          worldPos.y -= push * 0.22;
         }
+        vWorldPosG = worldPos.xyz;
 
         gl_Position = projectionMatrix * viewMatrix * worldPos;
       }
@@ -191,6 +198,7 @@ export function createInstancedGrassField(params: {
       uniform vec3 uBaseColor;
       uniform vec3 uTipColor;
       uniform vec3 uAccentColor;
+      uniform vec3 uSunDir;
       uniform vec3 uRimColor;
       uniform vec3 uHorizonColor;
 
@@ -198,16 +206,23 @@ export function createInstancedGrassField(params: {
       varying float vMix;
       varying float vEdgeFade;
       varying float vWindWave;
+      varying vec3 vWorldPosG;
 
       void main() {
-        // Rich root-to-tip stylized grass gradient + occasional sunlit blossom tips
-        vec3 tip = mix(uTipColor, uAccentColor, smoothstep(0.76, 0.99, vMix));
-        vec3 col = mix(uBaseColor, tip, pow(vHeightT, 0.78));
+        // Realistic root-AO darkened base to natural sunlit wild-grass tips
+        vec3 tip = mix(uTipColor, uAccentColor, smoothstep(0.72, 0.99, vMix));
+        float rootAo = 0.42 + 0.58 * smoothstep(0.0, 0.55, vHeightT);
+        vec3 col = mix(uBaseColor, tip, pow(vHeightT, 0.85)) * rootAo;
 
-        // Rolling sunlit sheen sweeping across grass wave crests!
-        col += uRimColor * (0.14 * vWindWave * vHeightT);
-        // Subtle atmospheric blend at outer edge
-        col = mix(uHorizonColor, col, 0.55 + 0.45 * vEdgeFade);
+        // Directional sunlit translucency when looking toward the sun (Ghost of Tsushima grass glow)
+        vec3 viewDir = normalize(cameraPosition - vWorldPosG);
+        float backSun = pow(clamp(dot(-viewDir, normalize(uSunDir)), 0.0, 1.0), 3.0);
+        float sunHeight = clamp(uSunDir.y * 1.4, 0.25, 1.0);
+        col *= (0.68 + 0.48 * sunHeight);
+        col += uRimColor * ((0.12 * vWindWave + 0.26 * backSun) * vHeightT);
+
+        // Soft distance atmospheric haze blend
+        col = mix(uHorizonColor, col, 0.45 + 0.55 * vEdgeFade);
 
         gl_FragColor = vec4(col, 1.0);
       }

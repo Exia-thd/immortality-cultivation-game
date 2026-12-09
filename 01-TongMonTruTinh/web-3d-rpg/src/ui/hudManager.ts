@@ -51,6 +51,12 @@ import {
   SaveSlotId,
   SaveSlotSummary,
 } from '../core/types';
+import { getHeroCombatArchetype } from '../core/combatDepth';
+import {
+  DAO_FRUITS,
+  DaoFruitDef,
+  TribulationTrialState,
+} from '../core/xianxiaBreakthrough';
 import { CameraControlMode, CameraSensitivityPreset } from '../engine/cameraRig';
 import { EnemyEntity } from '../game/enemyController';
 import {
@@ -159,7 +165,17 @@ export class HudManager {
   private readonly floatingTexts: FloatingText[] = [];
   private readonly enemyBarMap = new Map<
     string,
-    { el: HTMLDivElement; fillEl: HTMLElement; badgeEl: HTMLElement | null; lastWidth: string; lastBadge: string; visible: boolean }
+    {
+      el: HTMLDivElement;
+      fillEl: HTMLElement;
+      postureEl: HTMLElement | null;
+      badgeEl: HTMLElement | null;
+      lastWidth: string;
+      lastPostureWidth: string;
+      lastBroken: boolean;
+      lastBadge: string;
+      visible: boolean;
+    }
   >();
   private readonly projVec = new THREE.Vector3();
   private readonly activeEnemyIds = new Set<string>();
@@ -182,25 +198,25 @@ export class HudManager {
       <div id="title-screen" class="title-screen interactive hidden">
         <div class="title-header" style="display:flex;justify-content:space-between;align-items:flex-start;gap:14px">
           <div>
-            <h1 id="title-h1">ĐẠI LỤC THANH VÂN 3D — 6 ĐẠI VÙNG &amp; 56 NHÂN VẬT (53 NỮ · 3 NAM)</h1>
-            <p id="title-sub">53 Nữ Hiệp Chân Dài (Hinata · Rosalynx · Ravenyth · Aerith · Cyberpunk · Tiểu Lộc · Mitsuri · Cammy) · Katana Sci-Fi 3D · 200 Outfit [O]</p>
+            <h1 id="title-h1">ĐẠI LỤC THANH VÂN 3D — 6 TIÊN VỰC &amp; 53 ANH HÙNG (50 NỮ · 3 NAM)</h1>
+            <p id="title-sub">Đồ Họa Realistic PBR · Phá Thế &amp; Trảm Sát [E] · Tiếp Ứng Đổi Người · Độ Kiếp Thiên Lôi · 18 Đạo Quả Roguelite</p>
           </div>
-          <div id="title-lang-switch" class="lang-pill-group">
-            <button id="btn-lang-vi" class="lang-pill active">🇻🇳 Tiếng Việt</button>
-            <button id="btn-lang-en" class="lang-pill">🇬🇧 English</button>
+          <div style="display:flex;gap:8px;align-items:center">
+            <button id="btn-toggle-title-guide" class="lang-pill" title="Ẩn/Hiện bảng phím tắt">❓ Phím Tắt</button>
+            <div id="title-lang-switch" class="lang-pill-group">
+              <button id="btn-lang-vi" class="lang-pill active">🇻🇳 Tiếng Việt</button>
+              <button id="btn-lang-en" class="lang-pill">🇬🇧 English</button>
+            </div>
           </div>
         </div>
         <div class="title-body">
           <div id="class-list" class="class-column"></div>
-          <div id="controls-guide" class="controls-guide">
-            <h3>Điều Khiển Naraka × Where Winds Meet</h3>
-            <div><span class="kbd">WASD</span> / <span class="kbd">Nhấp</span> <strong>Tự Khóa Camera 360°</strong> · Giữ <span class="kbd">Alt</span> hiện chuột · Chế độ 2 màn hình trong <span class="kbd">☰</span></div>
-            <div><span class="kbd">Space</span> <strong>Nhảy 3 Tầng → Bay Khinh Công!</strong> · <span class="kbd">G</span> <strong>Ngự Phong Bay 360°</strong></div>
-            <div><span class="kbd">LMB</span> Combo 5 (Nhát 5 Chém Rộng) · <span class="kbd">RMB</span> <strong>Chém Dọc Đường Dài (CD 3.5s)</strong> · <span class="kbd">F</span> <strong>Đỡ Đòn Xanh</strong> · <span class="kbd">Shift</span> <strong>Né Đòn Đỏ</strong></div>
-            <div><span class="kbd">1</span> <span class="kbd">2</span> <span class="kbd">3</span> Skill · <span class="kbd">4</span> <strong>Đại Chiêu 36 Nhân Vật</strong> · <span class="kbd">X</span> <strong>Bí Kíp / Ghép Chiêu!</strong></div>
-            <div><span class="kbd">O</span> <strong>Tủ Đồ 200 Outfit (100 Sexy · 100 Tiên Hiệp)</strong> · <span class="kbd">K</span> <strong>Nâng &amp; Ghép Skill</strong></div>
-            <div><span class="kbd">F1</span>–<span class="kbd">F4</span> / <span class="kbd">Z</span> <strong>Đổi Đội</strong> · <span class="kbd">U</span> <strong>36 Nhân Vật &amp; .VRM</strong> · <span class="kbd">P</span> <strong>Lưu</strong> · <span class="kbd">H</span> <strong>Ẩn HUD</strong></div>
-            <div><span class="kbd">Q</span> Đan Dược · <span class="kbd">R</span> Hóa Hình Đao · <span class="kbd">T</span> Bầu Trời · <span class="kbd">N</span> Bản Đồ 6 Vùng</div>
+          <div id="controls-guide" class="controls-guide collapsed">
+            <h3>Điều Khiển Chiến Đấu &amp; Tu Tiên</h3>
+            <div><span class="kbd">WASD</span> Di chuyển · <span class="kbd">Space</span> Nhảy / Bay Khinh Công · <span class="kbd">G</span> Ngự Phong 360°</div>
+            <div><span class="kbd">LMB</span> Combo 5 (Phá Thế) · <span class="kbd">RMB</span> Chém Dọc · <span class="kbd">F</span> Đỡ Đòn · <span class="kbd">Shift</span> Né Đòn Đỏ</div>
+            <div><span class="kbd">E</span> <strong>Trảm Sát [Phá Thế]</strong> / Tương Tác · <span class="kbd">F1-F4</span> / <span class="kbd">Z</span> <strong>Tiếp Ứng Đổi Người!</strong></div>
+            <div><span class="kbd">1</span>–<span class="kbd">4</span> Chiêu Thức · <span class="kbd">B</span> <strong>Độ Kiếp Đột Phá</strong> · <span class="kbd">N</span> Bản Đồ · <span class="kbd">O</span> Outfit · <span class="kbd">K</span> Ghép Chiêu</div>
             <h3 id="title-diff-heading" style="margin-top:12px">Chọn Độ Khó Khởi Đầu</h3>
             <div id="title-diff-row" class="diff-pill-row"></div>
           </div>
@@ -260,7 +276,14 @@ export class HudManager {
             <span id="hud-stones" title="Linh Thạch">💎 30</span>
             <span id="hud-pills" title="Trúc Cơ Đan">🧪 3</span>
             <span id="hud-key" title="Trạng thái">⚔️ 0</span>
+            <span id="hud-archetype-tag" class="archetype-pill" title="Phong cách chiến đấu">⚔️ Ngự Kiếm</span>
           </div>
+          <div id="hud-dao-strip" class="dao-strip hidden"></div>
+        </div>
+
+        <div id="tribulation-banner" class="tribulation-banner hidden">
+          <div id="trib-title" class="trib-title">⚡ THIÊN KIẾP GIÁNG LÂM · ĐỘ KIẾP TRÚC CƠ</div>
+          <div id="trib-sub" class="trib-sub">Né/Đỡ Thiên Lôi (0/3) &amp; Trảm Tâm Ma Phân Thân!</div>
         </div>
 
         <div class="quest-box">
@@ -275,6 +298,7 @@ export class HudManager {
             <span id="boss-hp-txt">1080 / 1080</span>
           </div>
           <div class="boss-hp-track"><div id="boss-hp-fill" class="boss-hp-fill" style="width:100%"></div></div>
+          <div class="boss-posture-track"><div id="boss-posture-fill" class="boss-posture-fill" style="width:0%"></div></div>
         </div>
 
         <div class="hud-top-right interactive">
@@ -311,7 +335,7 @@ export class HudManager {
         <div id="crosshair-dot" class="crosshair-dot hidden"></div>
         <div id="lock-reticle" class="lock-reticle hidden"></div>
         <div id="flight-badge" class="flight-badge hidden">☁️ NGỰ PHONG KHINH CÔNG</div>
-        <div id="pointer-hint" class="pointer-hint">🖱️ Nhấn <strong>WASD</strong> / Nhấp để khóa Camera · <strong>[O]</strong> 200 Outfit · <strong>[K]</strong> Ghép Skill · <strong>[U]</strong> 36 Nhân Vật</div>
+        <div id="pointer-hint" class="pointer-hint">🖱️ <strong>WASD</strong> / Nhấp khóa Camera · <strong>[E]</strong> Trảm Sát · <strong>[F1-F4]</strong> Tiếp Ứng · <strong>[B]</strong> Độ Kiếp · <strong>[H]</strong> Ẩn HUD</div>
         <div id="interact-prompt" class="interact-prompt hidden">[E] Tương tác</div>
 
         <div id="party-rail" class="party-rail interactive"></div>
@@ -361,6 +385,9 @@ export class HudManager {
     this.renderClassCards();
     this.renderTitleDifficulties();
 
+    this.root.querySelector('#btn-toggle-title-guide')?.addEventListener('click', () => {
+      this.root.querySelector('#controls-guide')?.classList.toggle('collapsed');
+    });
     this.root.querySelector('#btn-start')!.addEventListener('click', () => {
       this.cb.onStartNewGame(this.selectedClass, this.selectedDifficulty);
     });
@@ -1013,12 +1040,105 @@ export class HudManager {
 
     if (boss && boss.state !== 'dead' && playerInBossZone) {
       this.bossWrap.classList.remove('hidden');
-      this.root.querySelector('#boss-title')!.textContent = `BOSS · ${boss.displayName.toUpperCase()}`;
+      const broken = boss.posture.brokenTimer > 0;
+      this.root.querySelector('#boss-title')!.textContent = broken
+        ? `⚡ PHÁ THẾ! [E] TRẢM SÁT · ${boss.displayName.toUpperCase()}`
+        : `BOSS · ${boss.displayName.toUpperCase()}`;
       this.root.querySelector('#boss-hp-txt')!.textContent = `${Math.ceil(boss.hp)} / ${boss.maxHp}`;
       (this.root.querySelector('#boss-hp-fill') as HTMLElement).style.width = `${Math.max(0, (boss.hp / boss.maxHp) * 100)}%`;
+      const bossPostureEl = this.root.querySelector('#boss-posture-fill') as HTMLElement | null;
+      if (bossPostureEl) {
+        const pPct = Math.min(100, (boss.posture.posture / Math.max(1, boss.posture.maxPosture)) * 100);
+        bossPostureEl.style.width = `${pPct.toFixed(1)}%`;
+        bossPostureEl.classList.toggle('broken', broken);
+      }
     } else {
       this.bossWrap.classList.add('hidden');
     }
+
+    const archEl = this.root.querySelector('#hud-archetype-tag');
+    if (archEl) {
+      const cls = HERO_CLASSES[player.classId];
+      const arch = getHeroCombatArchetype(player.classId, cls.element);
+      archEl.textContent = `⚔️ ${arch.shortTag}`;
+      archEl.setAttribute('title', `${arch.label}: ${arch.summary}`);
+    }
+  }
+
+  /** Dynamic cinematic HUD softness outside combat (snaps crisp when fighting!) */
+  setCombatHudFocus(inCombat: boolean): void {
+    this.hudWrap.classList.toggle('hud-explore-soft', !inCombat);
+  }
+
+  /** Updates the live Playable Heavenly Tribulation banner during Độ Kiếp */
+  updateTribulationBanner(trial: TribulationTrialState | null): void {
+    const el = this.root.querySelector('#tribulation-banner');
+    if (!el) return;
+    if (!trial || !trial.active) {
+      el.classList.add('hidden');
+      return;
+    }
+    el.classList.remove('hidden');
+    const title = this.root.querySelector('#trib-title');
+    const sub = this.root.querySelector('#trib-sub');
+    if (title) title.textContent = `⚡ THIÊN KIẾP GIÁNG LÂM · ĐỘ KIẾP ${trial.targetRealmName.toUpperCase()}`;
+    if (sub) {
+      const demonStatus = trial.heartDemonDefeated ? '✅ Tâm Ma Đã Trảm' : '⚔️ Hãy Trảm Tâm Ma Phân Thân';
+      sub.textContent = `Thiên Lôi: ${trial.wavesCleared}/${trial.totalWaves} đợt (Né [Shift] / Đỡ [F]) · ${demonStatus}`;
+    }
+  }
+
+  /** Updates the compact active Roguelite Dao Fruits badges on HUD */
+  updateDaoFruitStrip(ownedIds: readonly string[]): void {
+    const el = this.root.querySelector('#hud-dao-strip');
+    if (!el) return;
+    if (ownedIds.length === 0) {
+      el.classList.add('hidden');
+      el.innerHTML = '';
+      return;
+    }
+    el.classList.remove('hidden');
+    const byId = new Map(DAO_FRUITS.map((d) => [d.id, d]));
+    el.innerHTML = ownedIds
+      .slice(-6)
+      .map((id) => {
+        const d = byId.get(id);
+        return d
+          ? `<span class="dao-chip" style="border-color:${d.colorCss}" title="${d.name}: ${d.description}">${d.icon} ${d.name}</span>`
+          : '';
+      })
+      .join('');
+  }
+
+  /** Opens the Hades-II style 3-Card Roguelite Dao Fruit Selection Modal! */
+  openDaoFruitModal(choices: readonly DaoFruitDef[], sourceTitle: string, onPick: (fruit: DaoFruitDef) => void): void {
+    const cardsHtml = choices
+      .map(
+        (d, idx) => `
+      <button class="dao-card rarity-${d.rarity}" data-dao-idx="${idx}" style="--dao-col:${d.colorCss}">
+        <div class="dao-card-rarity">${d.rarity === 'tien' ? '★ TIÊN PHẨM' : d.rarity === 'linh' ? '◆ LINH PHẨM' : '● PHÀM PHẨM'}</div>
+        <div class="dao-card-icon">${d.icon}</div>
+        <div class="dao-card-name">${d.name}</div>
+        <div class="dao-card-desc">${d.description}</div>
+      </button>`
+      )
+      .join('');
+    this.modalEl.innerHTML = `
+      <div class="modal-card modal-dao-card">
+        <div class="modal-title">🍑 NGỘ ĐẠO · CHỌN 1 TRONG 3 ĐẠO QUẢ BIẾN CHIÊU</div>
+        <div class="modal-sub">${sourceTitle} — Hiệu lực cộng dồn giúp biến đổi lối đánh ngay lập tức!</div>
+        <div class="dao-card-grid">${cardsHtml}</div>
+      </div>
+    `;
+    this.modalEl.classList.remove('hidden');
+    this.modalEl.querySelectorAll<HTMLButtonElement>('[data-dao-idx]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const idx = Number(btn.dataset.daoIdx);
+        const picked = choices[idx];
+        this.closeModal();
+        if (picked) onPick(picked);
+      });
+    });
   }
 
   renderMinimap(
@@ -1324,14 +1444,17 @@ export class HudManager {
       if (!rec) {
         const bar = document.createElement('div');
         bar.className = 'enemy-hp-float';
-        const nameCol = e.archetype.isMiniBoss ? '#e879f9' : e.eliteAffix ? '#fdba74' : '#f8fafc';
-        bar.innerHTML = `<div class="enemy-hp-name" style="color:${nameCol}">${e.displayName}<span class="enemy-aura-badge"></span></div><div class="enemy-hp-bar"><div class="enemy-hp-fill"></div></div>`;
+        const nameCol = e.isHeartDemon ? '#c084fc' : e.archetype.isMiniBoss ? '#e879f9' : e.eliteAffix ? '#fdba74' : '#f8fafc';
+        bar.innerHTML = `<div class="enemy-hp-name" style="color:${nameCol}">${e.displayName}<span class="enemy-aura-badge"></span></div><div class="enemy-hp-bar"><div class="enemy-hp-fill"></div></div><div class="enemy-posture-bar"><div class="enemy-posture-fill"></div></div>`;
         this.worldLayer.appendChild(bar);
         rec = {
           el: bar,
           fillEl: bar.querySelector('.enemy-hp-fill') as HTMLElement,
+          postureEl: bar.querySelector('.enemy-posture-fill') as HTMLElement | null,
           badgeEl: bar.querySelector('.enemy-aura-badge') as HTMLElement | null,
           lastWidth: '',
+          lastPostureWidth: '',
+          lastBroken: false,
           lastBadge: '',
           visible: true,
         };
@@ -1357,6 +1480,19 @@ export class HudManager {
         if (rec.lastWidth !== widthStr) {
           rec.fillEl.style.width = widthStr;
           rec.lastWidth = widthStr;
+        }
+        if (rec.postureEl) {
+          const pStr = `${Math.min(100, (e.posture.posture / Math.max(1, e.posture.maxPosture)) * 100).toFixed(1)}%`;
+          const isBroken = e.posture.brokenTimer > 0;
+          if (rec.lastPostureWidth !== pStr) {
+            rec.postureEl.style.width = pStr;
+            rec.lastPostureWidth = pStr;
+          }
+          if (rec.lastBroken !== isBroken) {
+            rec.postureEl.classList.toggle('broken', isBroken);
+            rec.el.classList.toggle('posture-broken', isBroken);
+            rec.lastBroken = isBroken;
+          }
         }
         if (rec.badgeEl) {
           const auraIcon = e.auraElement ? ELEMENT_BADGES[e.auraElement].icon : '';

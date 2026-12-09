@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { TimeOfDayMode } from './worldBuilder';
-import { sharedStyleUniforms } from './stylizedShaders';
+import { createSoftParticleTexture, sharedStyleUniforms } from './stylizedShaders';
 
 export interface SkyAtmosphereSystem {
   group: THREE.Group;
@@ -150,9 +150,11 @@ export function createSkyAtmosphere(accentHex: number): SkyAtmosphereSystem {
   moteGeo.setAttribute('position', new THREE.BufferAttribute(motePos, 3));
   const moteMat = new THREE.PointsMaterial({
     color: accentHex,
-    size: 0.32,
+    map: createSoftParticleTexture(),
+    size: 0.38,
     transparent: true,
-    opacity: 0.78,
+    opacity: 0.74,
+    alphaTest: 0.01,
     blending: THREE.AdditiveBlending,
     depthWrite: false,
   });

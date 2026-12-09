@@ -120,6 +120,9 @@ export class ThirdPersonCameraRig {
   private shoulderOffset = 0.42;
   private shakeIntensity = 0;
   private targetFov = 58;
+  private cinematicZoomTimer = 0;
+  private cinematicFovDelta = 0;
+  private cinematicDistDelta = 0;
   private readonly pivotPos = new THREE.Vector3(0, 1.52, 5);
   private readonly currentPos = new THREE.Vector3(0, 3.2, 10.6);
   private readonly currentLook = new THREE.Vector3(0, 1.56, 5);
@@ -243,6 +246,13 @@ export class ThirdPersonCameraRig {
       },
       { passive: true }
     );
+  }
+
+  /** Cinematic punch-in zoom for Execution Finishers ([E] Trảm Sát) & Parry Assists! */
+  triggerCinematicZoom(duration = 0.52, fovDelta = -10, distDelta = -1.6): void {
+    this.cinematicZoomTimer = Math.max(this.cinematicZoomTimer, duration);
+    this.cinematicFovDelta = fovDelta;
+    this.cinematicDistDelta = distDelta;
   }
 
   setAllowPointerLock(allow: boolean): void {
@@ -452,12 +462,16 @@ export class ThirdPersonCameraRig {
     this.pivotPos.z = THREE.MathUtils.lerp(this.pivotPos.z, target.z + this.lookAhead.z, xzAlpha);
     this.pivotPos.y = THREE.MathUtils.lerp(this.pivotPos.y, target.y + 1.5, yAlpha);
 
-    // 5. Wall Spring-Arm collision (2D dungeon/gate walls)
+    // 5. Wall Spring-Arm collision (2D dungeon/gate walls) + Cinematic Execution Zoom
+    if (this.cinematicZoomTimer > 0) {
+      this.cinematicZoomTimer = Math.max(0, this.cinematicZoomTimer - dt);
+    }
+    const cinDist = this.cinematicZoomTimer > 0 ? this.cinematicDistDelta : 0;
     const rawTransform = computeOrbitCameraTransform({
       pivot: this.pivotPos,
       yaw: this.yaw,
       pitch: this.pitch,
-      distance: this.distance,
+      distance: Math.max(2.6, this.distance + cinDist),
       shoulderOffset: this.shoulderOffset,
       groundHeightFn: this.groundHeightFn,
     });
@@ -507,9 +521,10 @@ export class ThirdPersonCameraRig {
       this.currentLook.lerp(enemyFocus, 0.28);
     }
 
-    // 7. Smooth dynamic FOV when sprinting, dashing, or unleashing Chung Giải Cự Đao
-    if (Math.abs(this.camera.fov - this.targetFov) > 0.05) {
-      this.camera.fov = THREE.MathUtils.lerp(this.camera.fov, this.targetFov, 1 - Math.exp(-9 * dt));
+    // 7. Smooth dynamic FOV when sprinting, dashing, executing, or unleashing Chung Giải Cự Đao
+    const desiredFov = this.targetFov + (this.cinematicZoomTimer > 0 ? this.cinematicFovDelta : 0);
+    if (Math.abs(this.camera.fov - desiredFov) > 0.05) {
+      this.camera.fov = THREE.MathUtils.lerp(this.camera.fov, desiredFov, 1 - Math.exp(-11 * dt));
       this.camera.updateProjectionMatrix();
     }
 

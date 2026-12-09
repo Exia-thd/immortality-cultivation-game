@@ -6,6 +6,20 @@ import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPa
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { SMAAPass } from 'three/examples/jsm/postprocessing/SMAAPass.js';
+import { GTAOPass } from 'three/examples/jsm/postprocessing/GTAOPass.js';
+import {
+  evaluateParryAssist,
+  getHeroCombatArchetype,
+  resolveExecutionFinisher,
+} from '../core/combatDepth';
+import {
+  computeDaoFruitBonuses,
+  createTribulationTrial,
+  DaoFruitDef,
+  rollDaoFruitChoices,
+  tickTribulationTrial,
+  TribulationTrialState,
+} from '../core/xianxiaBreakthrough';
 import {
   buildDefaultSquadFor,
   CHARGE_MAX_SECONDS,
@@ -128,7 +142,12 @@ import { SynthAudio } from '../engine/audioSystem';
 import { CameraControlMode, CameraSensitivityPreset, ThirdPersonCameraRig } from '../engine/cameraRig';
 import { HengdaoWeapon } from '../engine/hengdaoWeapon';
 import { applyOutfitStylingToCharacter } from '../engine/outfitApplier';
-import { createGenshinColorGradePass, sharedStyleUniforms } from '../engine/stylizedShaders';
+import {
+  createContactShadowMesh,
+  createEnergyShieldMaterial,
+  createGenshinColorGradePass,
+  sharedStyleUniforms,
+} from '../engine/stylizedShaders';
 import { VfxSystem } from '../engine/vfxSystem';
 import { buildOpenZone } from '../engine/openWorldBuilder';
 import {
@@ -146,9 +165,15 @@ import { HudManager } from '../ui/hudManager';
 export class GameApp {
   private readonly renderer: THREE.WebGLRenderer;
   private composer: EffectComposer | null = null;
+  private gtaoPass: GTAOPass | null = null;
   private bloomPass: UnrealBloomPass | null = null;
   private colorGradePass: ShaderPass | null = null;
   private smaaPass: SMAAPass | null = null;
+  private combatSlowMoTimer = 0;
+  private swapFuryTimer = 0;
+  private combatFocusTimer = 0;
+  private ownedDaoFruits: string[] = [];
+  private tribulation: TribulationTrialState | null = null;
   private readonly playerFillLight: THREE.PointLight;
   private readonly pooledTorchLights: [THREE.PointLight, THREE.PointLight];
   private readonly scene: THREE.Scene;
@@ -262,24 +287,24 @@ export class GameApp {
   constructor(private readonly canvas: HTMLCanvasElement, uiLayer: HTMLElement) {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
     this.renderer.debug.checkShaderErrors = false;
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.15));
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.35));
     this.renderer.setSize(window.innerWidth, window.innerHeight);
     this.renderer.shadowMap.enabled = true;
-    this.renderer.shadowMap.type = THREE.PCFShadowMap;
+    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.15;
+    this.renderer.toneMappingExposure = 1.06;
 
     this.scene = new THREE.Scene();
     const pmrem = new THREE.PMREMGenerator(this.renderer);
     this.fallbackEnvMap = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
     this.scene.environment = this.fallbackEnvMap;
-    this.scene.environmentIntensity = 0.72;
+    this.scene.environmentIntensity = 0.56;
     pmrem.dispose();
 
     this.camera = new THREE.PerspectiveCamera(58, window.innerWidth / window.innerHeight, 0.2, 2200);
 
-    // Subtle warm anime fill light following the heroine so VRM faces stay radiant in any lighting!
-    this.playerFillLight = new THREE.PointLight(0xfff1dc, 1.05, 6.8, 1.8);
+    // Subtle warm front key-fill so realistic faces keep crisp shadow sculpting (never bleached flat!)
+    this.playerFillLight = new THREE.PointLight(0xffe9c7, 0.34, 5.4, 2.0);
     this.scene.add(this.playerFillLight);
 
     // Fixed pool of 2 world lantern/torch PointLights (ALWAYS visible=true so NUM_POINT_LIGHTS never changes
@@ -425,35 +450,55 @@ export class GameApp {
     const dpr = this.renderer.getPixelRatio();
     const w = Math.max(1, window.innerWidth);
     const h = Math.max(1, window.innerHeight);
+    const physW = Math.max(1, Math.floor(w * dpr));
+    const physH = Math.max(1, Math.floor(h * dpr));
+
+    // Standard non-MSAA HalfFloat HDR EffectComposer (avoids Intel UHD / ANGLE D3D11 MSAA-FBO + Bloom black-screen corruption!)
     this.composer = new EffectComposer(this.renderer);
     this.composer.setPixelRatio(dpr);
     this.composer.setSize(w, h);
     this.composer.addPass(new RenderPass(this.scene, this.camera));
 
+    try {
+      this.gtaoPass = new GTAOPass(this.scene, this.camera, physW, physH);
+      this.gtaoPass.output = GTAOPass.OUTPUT.Default;
+      this.gtaoPass.updateGtaoMaterial({
+        radius: 0.42,
+        distanceExponent: 1.8,
+        thickness: 1.0,
+        scale: 1.0,
+        samples: 8,
+        distanceFallOff: 0.9,
+        screenSpaceRadius: false,
+      });
+      this.gtaoPass.blendIntensity = 0.62;
+      this.gtaoPass.enabled = this.graphicsQuality === 'ultra';
+      this.composer.addPass(this.gtaoPass);
+    } catch {
+      this.gtaoPass = null;
+    }
+
     this.bloomPass = new UnrealBloomPass(
-      new THREE.Vector2(Math.max(1, Math.floor(w * 0.5)), Math.max(1, Math.floor(h * 0.5))),
-      0.3,
-      0.44,
-      0.87
+      new THREE.Vector2(Math.max(1, Math.floor(physW * 0.5)), Math.max(1, Math.floor(physH * 0.5))),
+      0.22,
+      0.48,
+      0.94
     );
     this.composer.addPass(this.bloomPass);
     this.composer.addPass(new OutputPass());
     this.colorGradePass = createGenshinColorGradePass();
     this.composer.addPass(this.colorGradePass);
-
-    this.smaaPass = new SMAAPass(
-      Math.max(1, Math.floor(w * dpr)),
-      Math.max(1, Math.floor(h * dpr))
-    );
+    this.smaaPass = new SMAAPass(physW, physH);
     this.composer.addPass(this.smaaPass);
   }
 
   private renderScene(): void {
-    if (this.graphicsQuality === 'ultra') {
+    if (this.graphicsQuality === 'ultra' || this.graphicsQuality === 'balanced') {
       this.ensureUltraComposer();
+      if (this.gtaoPass) this.gtaoPass.enabled = this.graphicsQuality === 'ultra';
       this.composer!.render();
     } else {
-      // Balanced & Fast: Direct Native WebGL2 Hardware MSAA (zero post-processing FBO overhead!)
+      // Fast preset: Direct Native WebGL2 Hardware MSAA (zero post-processing FBO overhead!)
       this.renderer.render(this.scene, this.camera);
     }
   }
@@ -464,12 +509,13 @@ export class GameApp {
       this.graphicsQuality === 'ultra'
         ? Math.min(rawDpr, 1.5)
         : this.graphicsQuality === 'balanced'
-          ? Math.min(rawDpr, 1.15)
+          ? Math.min(rawDpr, 1.35)
           : 1.0;
     this.renderer.setPixelRatio(targetDpr);
     this.renderer.shadowMap.enabled = this.graphicsQuality !== 'fast';
-    if (this.graphicsQuality === 'ultra') {
+    if (this.graphicsQuality !== 'fast') {
       this.ensureUltraComposer();
+      if (this.gtaoPass) this.gtaoPass.enabled = this.graphicsQuality === 'ultra';
     }
     this.handleResize();
     this.world?.setGraphicsQuality?.(this.graphicsQuality);
@@ -477,9 +523,9 @@ export class GameApp {
 
     if (showToast) {
       const msg: Record<GraphicsQualityPreset, string> = {
-        fast: '⚡ Đồ họa: Mượt (Tắt bóng đổ · 1.1k cỏ · Tối đa FPS cho mọi máy!)',
-        balanced: '✨ Đồ họa: Cân Bằng (Bóng đổ nhanh · 2.4k cỏ · 60 FPS Khuyến nghị)',
-        ultra: '💎 Đồ họa: Siêu Nét + Bloom (SMAA + Bloom + Shadow 2K + 5.5k cỏ · GPU rời)',
+        fast: '⚡ Đồ họa: Mượt (1.4k cỏ · MSAA gốc · Tối đa FPS cho mọi máy)',
+        balanced: '✨ Đồ họa: Realistic PBR (Shadow 2K · Filmic Bloom · 4.2k cỏ · 60 FPS)',
+        ultra: '💎 Đồ họa: Cinematic Ultra (GTAO + Filmic Bloom + Shadow 2K + 7.5k cỏ · GPU rời)',
       };
       this.hud.showToast(msg[this.graphicsQuality]);
     }
@@ -506,7 +552,7 @@ export class GameApp {
       this.scene.backgroundIntensity = timeOfDay === 'night' ? 0.68 : timeOfDay === 'sunset' ? 0.92 : 1.05;
     }
     this.scene.environment = hdri.envMap;
-    this.scene.environmentIntensity = timeOfDay === 'night' ? 0.45 : timeOfDay === 'sunset' ? 0.78 : 0.92;
+    this.scene.environmentIntensity = timeOfDay === 'night' ? 0.28 : timeOfDay === 'sunset' ? 0.50 : 0.62;
   }
 
   async init(): Promise<void> {
@@ -532,6 +578,8 @@ export class GameApp {
     const w = Math.max(1, window.innerWidth);
     const h = Math.max(1, window.innerHeight);
     const dpr = this.renderer.getPixelRatio();
+    const physW = Math.max(1, Math.floor(w * dpr));
+    const physH = Math.max(1, Math.floor(h * dpr));
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
     this.renderer.setSize(w, h);
@@ -540,10 +588,7 @@ export class GameApp {
       this.composer.setSize(w, h);
     }
     if (this.bloomPass) {
-      this.bloomPass.setSize(Math.max(1, Math.floor(w * 0.5)), Math.max(1, Math.floor(h * 0.5)));
-    }
-    if (this.smaaPass) {
-      this.smaaPass.setSize(Math.max(1, Math.floor(w * dpr)), Math.max(1, Math.floor(h * dpr)));
+      this.bloomPass.setSize(Math.max(1, Math.floor(physW * 0.5)), Math.max(1, Math.floor(physH * 0.5)));
     }
   }
 
@@ -1392,28 +1437,13 @@ export class GameApp {
     this.weaponDrawTimer = 0;
     this.attachHengdaoTo('back', false);
 
-    const realm = REALMS[this.player.realmIndex];
-    this.playerAuraRing = new THREE.Mesh(
-      new THREE.RingGeometry(0.75, 0.96, 28),
-      new THREE.MeshBasicMaterial({
-        color: realm.auraColor,
-        side: THREE.DoubleSide,
-        transparent: true,
-        opacity: 0.65,
-      })
-    );
-    this.playerAuraRing.rotation.x = -Math.PI / 2;
-    this.playerAuraRing.position.y = 0.06;
+    // Grounded soft Contact Shadow under heroine's feet (replaces garish flat neon RingGeometry!)
+    this.playerAuraRing = createContactShadowMesh(0.86, 0.62);
     outerRoot.add(this.playerAuraRing);
 
     this.playerShieldMesh = new THREE.Mesh(
-      new THREE.SphereGeometry(1.35, 18, 14),
-      new THREE.MeshBasicMaterial({
-        color: 0xfbbf24,
-        transparent: true,
-        opacity: 0.22,
-        wireframe: true,
-      })
+      new THREE.SphereGeometry(1.32, 24, 18),
+      createEnergyShieldMaterial(0xfbbf24)
     );
     this.playerShieldMesh.position.y = 1.05;
     this.playerShieldMesh.visible = false;
@@ -2042,24 +2072,65 @@ export class GameApp {
   }
 
   private handleBreakthrough(): void {
+    // Phase 3: Launch playable Heavenly Tribulation (Độ Kiếp Thiên Lôi + Tâm Ma) instead of instant menu click!
+    if (this.tribulation?.active) {
+      this.hud.showToast('⚡ Đang trong Thiên Kiếp! Hãy né/đỡ Thiên Lôi và trảm Tâm Ma!');
+      return;
+    }
+    const trialRes = createTribulationTrial(this.player, this.playerPos.x, this.playerPos.z);
+    if (!trialRes.ok || !trialRes.trial) {
+      this.hud.showToast(trialRes.reason);
+      this.hud.openElderModal(this.player, this.quest);
+      return;
+    }
+    this.tribulation = trialRes.trial;
+    this.combatFocusTimer = Math.max(this.combatFocusTimer, 15);
+    this.closeModalAndResume(true);
+    this.audio.playBreakthrough();
+    this.cameraRig.addShake(0.35);
+    this.vfx.spawnShockwave(this.playerPos, 6.0, 0xa855f7, 0.85);
+    this.hud.showToast(trialRes.reason);
+    this.hud.updateTribulationBanner(this.tribulation);
+  }
+
+  private completeBreakthroughNow(): void {
     const outcome = performBreakthrough(this.player);
     this.hud.showToast(outcome.message);
+    this.hud.updateTribulationBanner(null);
     if (outcome.success) {
       this.audio.playBreakthrough();
       const realm = REALMS[this.player.realmIndex];
-      if (this.playerAuraRing) {
-        (this.playerAuraRing.material as THREE.MeshBasicMaterial).color.setHex(realm.auraColor);
-      }
-      this.vfx.spawnShockwave(this.playerPos, 5.5, realm.auraColor, 0.75);
-      this.vfx.spawnBurst(this.playerPos.clone().add(new THREE.Vector3(0, 1.2, 0)), realm.auraColor, 24);
-      this.playerAnimator?.playOnce('cheer', 0.75, 1.2);
-      this.cameraRig.addShake(0.28);
+      this.vfx.spawnShockwave(this.playerPos, 7.5, realm.auraColor, 0.9);
+      this.vfx.spawnBurst(this.playerPos.clone().add(new THREE.Vector3(0, 1.3, 0)), realm.auraColor, 32);
+      this.playerAnimator?.playOnce('cheer', 0.85, 1.15);
+      this.cameraRig.addShake(0.38);
+      sharedStyleUniforms.uImpactPulse.value = 0.9;
       syncPartyStatsToProgression(this.partyRoster, this.player, true);
       this.skillForge.skillPoints += 3;
       this.persistProgress();
-      this.hud.showToast(`⚡ Đột phá thành công! Nhận +3 Điểm Tu Luyện Kỹ Năng [K]!`);
+      this.hud.showToast(`🌟 VƯỢT KIẾP THÀNH CÔNG · ${realm.name.toUpperCase()}! (+3 Điểm Kỹ Năng & Ngộ Đạo Quả!)`);
+      setTimeout(() => {
+        if (this.mode === 'playing' && this.player.hp > 0) {
+          this.promptDaoFruitChoice(`Độ Kiếp Thành Công · ${realm.name}`);
+        }
+      }, 950);
     }
-    this.hud.openElderModal(this.player, this.quest);
+  }
+
+  /** Opens Hades-II style 3-Card Roguelite Dao Fruit Selection Modal & applies chosen build perk! */
+  private promptDaoFruitChoice(sourceTitle: string): void {
+    if (this.mode !== 'playing' || this.player.hp <= 0 || this.hud.isModalOpen()) return;
+    const choices = rollDaoFruitChoices(this.ownedDaoFruits, 3);
+    if (choices.length === 0) return;
+    this.cameraRig.exitLock();
+    this.hud.openDaoFruitModal(choices, sourceTitle, (picked: DaoFruitDef) => {
+      this.ownedDaoFruits.push(picked.id);
+      this.hud.updateDaoFruitStrip(this.ownedDaoFruits);
+      this.audio.playBreakthrough();
+      this.vfx.spawnShockwave(this.playerPos, 4.2, 0xfbbf24, 0.6);
+      this.hud.showToast(`🍑 Đã lĩnh ngộ Đạo Quả: ${picked.icon} ${picked.name}!`);
+      this.closeModalAndResume(true);
+    });
   }
 
   private handleBuyPill(): void {
@@ -2274,9 +2345,12 @@ export class GameApp {
   private tryBasicAttack(): void {
     if (this.basicCd > 0 || this.player.hp <= 0) return;
     const cls = HERO_CLASSES[this.player.classId];
+    const arch = getHeroCombatArchetype(this.player.classId, cls.element);
+    const dao = computeDaoFruitBonuses(this.ownedDaoFruits);
     const bladeCfg = BLADE_FORMS[this.player.bladeForm];
-    const hasteMult = this.player.hasteTimer > 0 ? 0.72 : 1.0;
+    const hasteMult = (this.player.hasteTimer > 0 ? 0.72 : 1.0) / arch.attackSpeedMult;
     this.basicCd = cls.basicAttackCooldown * hasteMult;
+    this.combatFocusTimer = Math.max(this.combatFocusTimer, 6.0);
 
     const finCfg = LMB_FINISHER_WIDE_CONFIG;
     const hitIdx = this.comboStep;
@@ -2333,17 +2407,26 @@ export class GameApp {
       this.applyConeMeleeDamage(effectiveRange, Math.PI * 0.84, comboMult, cls.element);
     }
 
-    const fireWave = bladeCfg.waveEveryHit || (bladeCfg.waveOnFinisher && isFinisher);
+    const fireWave =
+      bladeCfg.waveEveryHit ||
+      (bladeCfg.waveOnFinisher && isFinisher) ||
+      (arch.firesFlyingSwordOnCombo && (hitIdx === 2 || isFinisher));
     if (fireWave) {
       this.vfx.spawnBladeWave({
         origin: this.playerPos.clone().add(new THREE.Vector3(0, 1.15, 0)).addScaledVector(attackDir, 0.9),
         direction: attackDir,
-        speed: this.player.bladeForm === 2 ? 18.0 : 15.5,
-        damage: Math.round(computePlayerAttack(this.player) * (this.player.bladeForm === 2 ? 1.15 : 0.95)),
+        speed: this.player.bladeForm === 2 ? 18.0 : 16.5,
+        damage: Math.round(computePlayerAttack(this.player) * (this.player.bladeForm === 2 ? 1.15 : 0.88)),
         element: this.player.bladeForm === 2 ? 'Hoa' : cls.element,
         color: bladeCfg.colorHex,
-        scale: this.player.bladeForm === 2 ? 1.45 : 1.0,
+        scale: this.player.bladeForm === 2 ? 1.45 : 0.92,
       });
+    }
+    // Roguelite Dao Fruit: Cửu Tiêu Thần Lôi strikes target with lightning on LMB 5th finisher!
+    if (isFinisher && dao.finisherCallsLightning && nearest && nearest.state !== 'dead') {
+      this.vfx.spawnLightningBolt(nearest.position, 0xa855f7);
+      this.audio.playElectricCrack();
+      this.dealDamageToEnemy(nearest, 1.35, 'Loi', 0.25);
     }
   }
 
@@ -3109,17 +3192,70 @@ export class GameApp {
 
       const hero = HERO_CLASSES[targetClass];
       const badge = ELEMENT_BADGES[hero.element];
+      const incomingArch = getHeroCombatArchetype(targetClass, hero.element);
+      const dao = computeDaoFruitBonuses(this.ownedDaoFruits);
+      if (dao.swapGrantsFury) {
+        this.swapFuryTimer = 6.0;
+        gainBladeSpirit(this.player, 25);
+      }
+
+      // Phase 2: ZZZ / Wuthering Waves Defensive Parry Assist on timely party swap!
+      const attackingEnemy = this.enemies.getAttackingEnemyNear(this.playerPos, 6.8);
+      const assist = evaluateParryAssist({
+        incomingEnemyAttacking: Boolean(attackingEnemy),
+        enemyDist: attackingEnemy ? attackingEnemy.position.distanceTo(this.playerPos) : 99,
+        playerAttack: computePlayerAttack(this.player),
+        incomingArchetype: incomingArch,
+        postureMult: dao.postureMult,
+      });
+
       this.audio.playPartySwap();
-      this.vfx.spawnShockwave(this.playerPos, 3.2, badge.colorHex, 0.42);
-      this.vfx.spawnBurst(this.playerPos.clone().add(new THREE.Vector3(0, 1.15, 0)), badge.colorHex, 14);
+      this.vfx.spawnShockwave(this.playerPos, assist.triggered ? 4.8 : 3.2, assist.triggered ? 0xfbbf24 : badge.colorHex, 0.45);
+      this.vfx.spawnBurst(this.playerPos.clone().add(new THREE.Vector3(0, 1.15, 0)), badge.colorHex, assist.triggered ? 24 : 14);
       await this.spawnPlayerAvatar(targetClass);
       this.hud.rebuildHotbar(targetClass, this.skillForge);
-      this.hud.spawnFloatingNumber(
-        this.playerPos.clone().add(new THREE.Vector3(0, 2.3, 0)),
-        `${badge.icon} ${hero.heroName.toUpperCase()} XUẤT TRẬN!`,
-        badge.colorCss,
-        17
-      );
+
+      if (assist.triggered && attackingEnemy && attackingEnemy.state !== 'dead') {
+        this.combatFocusTimer = Math.max(this.combatFocusTimer, 8.0);
+        this.invulnTimer = Math.max(this.invulnTimer, 0.85);
+        this.hitStopTimer = Math.max(this.hitStopTimer, 0.11);
+        this.combatSlowMoTimer = Math.max(this.combatSlowMoTimer, assist.slowMoDuration);
+        this.cameraRig.triggerCinematicZoom(0.45, -8, -1.2);
+        this.cameraRig.addShake(0.36);
+        sharedStyleUniforms.uImpactPulse.value = 0.92;
+        this.audio.playParryClash();
+        this.vfx.spawnParryClashBurst(this.playerPos);
+        this.drawWeaponToHand(3.0);
+        this.playerYaw = Math.atan2(
+          attackingEnemy.position.x - this.playerPos.x,
+          attackingEnemy.position.z - this.playerPos.z
+        );
+        this.playerAnimator?.playOnce('attack3', 0.42, 1.65, 0.03);
+        const { justBroken } = this.enemies.applyPostureHit(attackingEnemy, assist.postureDamage);
+        this.dealDamageToEnemy(attackingEnemy, 2.35, hero.element, 0.5);
+        if (assist.grantShieldSeconds > 0) {
+          this.player.shieldTimer = Math.max(this.player.shieldTimer, assist.grantShieldSeconds);
+        }
+        if (assist.healSquadPct > 0) {
+          healActiveSquad(this.partyRoster, this.activeSquad, this.player, assist.healSquadPct);
+        }
+        if (dao.parrySummonsSwords) {
+          this.fireParryFlyingSwords(attackingEnemy, hero.element, badge.colorHex);
+        }
+        this.hud.spawnFloatingNumber(
+          this.playerPos.clone().add(new THREE.Vector3(0, 2.55, 0)),
+          justBroken ? `⚡ TIẾP ỨNG PHÁ THẾ! [E] TRẢM SÁT!` : `⚡ TIẾP ỨNG PHẢN KÍCH · ${hero.heroName.toUpperCase()}!`,
+          '#fbbf24',
+          21
+        );
+      } else {
+        this.hud.spawnFloatingNumber(
+          this.playerPos.clone().add(new THREE.Vector3(0, 2.3, 0)),
+          `${badge.icon} ${hero.heroName.toUpperCase()} XUẤT TRẬN!`,
+          badge.colorCss,
+          17
+        );
+      }
       this.persistProgress();
     } finally {
       this.isSwappingParty = false;
@@ -3449,20 +3585,29 @@ export class GameApp {
     applyAura = true
   ): void {
     const cls = HERO_CLASSES[this.player.classId];
+    const arch = getHeroCombatArchetype(this.player.classId, cls.element);
+    const dao = computeDaoFruitBonuses(this.ownedDaoFruits);
     const bladeCfg = BLADE_FORMS[this.player.bladeForm];
-    const atkBuff = this.mapBuffAtk ? 1.25 : 1.0;
-    const critBuff = this.mapBuffCrit ? 0.25 : 0;
+    const lowHpMult =
+      dao.lowHpBerserkPct > 0 && this.player.hp < this.player.maxHp * 0.6
+        ? 1 + dao.lowHpBerserkPct
+        : 1.0;
+    const swapMult = this.swapFuryTimer > 0 ? 1.35 : 1.0;
+    const atkBuff = (this.mapBuffAtk ? 1.25 : 1.0) * dao.attackMult * lowHpMult * swapMult;
+    const critBuff = (this.mapBuffCrit ? 0.25 : 0) + dao.critBonus;
     const effectiveDefense = enemy.defShredTimer > 0 ? Math.round(enemy.defense * 0.6) : enemy.defense;
+    this.combatFocusTimer = Math.max(this.combatFocusTimer, 8.0);
 
     // Evaluate Genshin Elemental Aura & Reactions!
     const rx =
       applyAura && !isReactionSplash
         ? resolveElementalReaction(enemy.auraElement, element)
         : null;
+    const rxMult = rx?.triggered ? (rx.directDamageMult ?? 1.0) * arch.reactionDamageMult : (rx?.directDamageMult ?? 1.0);
 
     const res = calculateDamage({
       rawAttack: Math.round(computePlayerAttack(this.player) * atkBuff),
-      skillMultiplier: skillMult * (rx?.directDamageMult ?? 1.0),
+      skillMultiplier: skillMult * rxMult,
       targetDefense: effectiveDefense,
       attackerElement: element,
       defenderElement: enemy.archetype.element,
@@ -3471,13 +3616,36 @@ export class GameApp {
 
     const knock = new THREE.Vector3().subVectors(enemy.position, this.playerPos).setY(0).normalize();
     const { killed } = this.enemies.damageEnemy(enemy, res.amount, knock);
+
+    // Phase 2: Posture (Hộ Thể) damage on every hit -> triggers 4s Break & [E] Trảm Sát!
+    if (!killed && !isReactionSplash) {
+      const basePosture = Math.min(36, 9 + skillMult * 7.5);
+      const pDmg = basePosture * arch.postureDamageMult * dao.postureMult;
+      const { justBroken } = this.enemies.applyPostureHit(enemy, pDmg);
+      if (justBroken) {
+        this.hitStopTimer = Math.max(this.hitStopTimer, 0.09);
+        sharedStyleUniforms.uImpactPulse.value = Math.max(sharedStyleUniforms.uImpactPulse.value, 0.82);
+        this.cameraRig.addShake(0.32);
+        this.audio.playParryClash();
+        this.hud.spawnFloatingNumber(
+          enemy.position.clone().add(new THREE.Vector3(0, enemy.archetype.targetHeight + 0.85, 0)),
+          '⚡ PHÁ THẾ! [E] TRẢM SÁT!',
+          '#fde047',
+          22
+        );
+        this.hud.showToast(`⚡ ${enemy.displayName} đã VỠ HỘ THỂ — Lại gần nhấn [E] tung ĐÒN TRẢM SÁT!`);
+      }
+    }
+
     this.audio.playHit(res.isCrit);
     this.vfx.spawnBurst(enemy.position.clone().add(new THREE.Vector3(0, 1.25, 0)), res.isCrit ? 0xfbbf24 : bladeCfg.colorHex, res.isCrit ? 12 : 6);
 
     if (this.player.bladeForm === 0) {
       gainBladeSpirit(this.player, 12);
-    } else if (bladeCfg.lifeStealRatio > 0) {
-      const steal = Math.max(1, Math.round(res.amount * bladeCfg.lifeStealRatio));
+    }
+    const totalStealRatio = (bladeCfg.lifeStealRatio ?? 0) + dao.lifesteal;
+    if (totalStealRatio > 0) {
+      const steal = Math.max(1, Math.round(res.amount * totalStealRatio));
       this.player.hp = Math.min(this.player.maxHp, this.player.hp + steal);
     }
 
@@ -3602,6 +3770,12 @@ export class GameApp {
       this.hud.showToast(qRes.toast);
     }
 
+    if (enemy.isHeartDemon && this.tribulation?.active) {
+      this.tribulation.heartDemonDefeated = true;
+      this.hud.showToast('⚔️ ĐÃ TRẢM TÂM MA PHÂN THÂN! Hãy vượt nốt Thiên Lôi để phi thăng!');
+      this.hud.updateTribulationBanner(this.tribulation);
+    }
+
     if (enemy.archetype.isBoss && this.world) {
       if (this.world.isOpenWorld) {
         this.vfx.spawnShockwave(enemy.position, 6.2, 0xfbbf24, 0.85);
@@ -3610,6 +3784,7 @@ export class GameApp {
         this.hud.showToast(
           `🏆 ĐẠI THẮNG WORLD BOSS · ${enemy.displayName}! (+${enemy.xpReward} XP · +${enemy.stoneReward} Linh Thạch — Tái sinh sau 45 giây!)`
         );
+        setTimeout(() => this.promptDaoFruitChoice(`Chiến Lợi Phẩm Boss · ${enemy.displayName}`), 900);
       } else {
         this.player.bossDefeated = true;
         this.player.highestMapCleared = Math.max(this.player.highestMapCleared, this.player.currentMapId);
@@ -3623,6 +3798,8 @@ export class GameApp {
           this.hud.openEndModal(true, this.player);
         }, 1100);
       }
+    } else if (enemy.archetype.isMiniBoss) {
+      setTimeout(() => this.promptDaoFruitChoice(`Đạo Quả Tinh Anh · ${enemy.displayName}`), 650);
     }
 
     this.persistProgress();
@@ -3688,7 +3865,13 @@ export class GameApp {
         attacker.stunTimer = Math.max(attacker.stunTimer, outcome.stunAttackerSec);
         attacker.animator.playOnce('hit', 0.48, 1.0);
         this.playerYaw = Math.atan2(attacker.position.x - this.playerPos.x, attacker.position.z - this.playerPos.z);
-        this.dealDamageToEnemy(attacker, 1.65, HERO_CLASSES[this.player.classId].element, 1.0);
+        const clsNow = HERO_CLASSES[this.player.classId];
+        const dao = computeDaoFruitBonuses(this.ownedDaoFruits);
+        this.enemies.applyPostureHit(attacker, 42 * dao.postureMult);
+        this.dealDamageToEnemy(attacker, 1.65, clsNow.element, 1.0);
+        if (dao.parrySummonsSwords) {
+          this.fireParryFlyingSwords(attacker, clsNow.element, ELEMENT_BADGES[clsNow.element].colorHex);
+        }
         this.hud.spawnFloatingNumber(
           attacker.position.clone().add(new THREE.Vector3(0, attacker.archetype.targetHeight + 0.55, 0)),
           '💫 CHOÁNG · PHẢN TRẢM!',
@@ -3750,6 +3933,15 @@ export class GameApp {
 
   private findNearestInteractable(): { label: string; action: () => void } | null {
     if (!this.world) return null;
+
+    // HIGHEST PRIORITY (Phase 2): Sekiro / Wukong Cinematic Execution Finisher on Posture-Broken Enemy!
+    const executable = this.enemies.getExecutableEnemy(this.playerPos, 5.4);
+    if (executable) {
+      return {
+        label: `⚡ [E] TRẢM SÁT · KẾT LIỄU ${executable.displayName.toUpperCase()}!`,
+        action: () => this.executeBrokenEnemy(executable),
+      };
+    }
 
     // Towering Sơn Môn Zone Portals (lightweight zone streaming on cross!)
     for (const zp of this.world.zonePortals) {
@@ -3889,6 +4081,97 @@ export class GameApp {
     );
   }
 
+  /** Phase 2: Cinematic Execution Finisher ([E] Trảm Sát) on a Posture-broken enemy! */
+  private executeBrokenEnemy(enemy: EnemyEntity): void {
+    if (!this.world || enemy.state === 'dead' || enemy.posture.brokenTimer <= 0) return;
+    const cls = HERO_CLASSES[this.player.classId];
+    const dao = computeDaoFruitBonuses(this.ownedDaoFruits);
+    const toEnemy = new THREE.Vector3().subVectors(enemy.position, this.playerPos).setY(0);
+    const dist = toEnemy.length();
+    if (dist > 0.1) {
+      toEnemy.normalize();
+      this.playerYaw = Math.atan2(toEnemy.x, toEnemy.z);
+      const snapDist = Math.max(0, dist - 1.55);
+      if (snapDist > 0.2) {
+        this.playerPos.addScaledVector(toEnemy, snapDist);
+        this.playerPos.y = this.world.getGroundHeight(this.playerPos.x, this.playerPos.z);
+      }
+    }
+
+    this.drawWeaponToHand(3.6);
+    this.invulnTimer = Math.max(this.invulnTimer, 0.9);
+    this.hitStopTimer = 0.14;
+    this.combatSlowMoTimer = 0.36;
+    this.combatFocusTimer = Math.max(this.combatFocusTimer, 8.0);
+    sharedStyleUniforms.uImpactPulse.value = 1.0;
+    this.cameraRig.triggerCinematicZoom(0.58, -11, -1.7);
+    this.cameraRig.addShake(0.48);
+    this.hengdao?.triggerSlashTrail(1.0);
+    this.playerAnimator?.playOnce('attack3', 0.56, 1.25, 0.03);
+    this.audio.playParryClash();
+    this.audio.playElectricCrack();
+
+    const exec = resolveExecutionFinisher({
+      playerAttack: Math.round(computePlayerAttack(this.player) * dao.attackMult),
+      playerMaxHp: this.player.maxHp,
+      targetHp: enemy.hp,
+      targetMaxHp: enemy.maxHp,
+      isBoss: Boolean(enemy.archetype.isBoss),
+      isMiniBoss: Boolean(enemy.archetype.isMiniBoss),
+      bonusMult: dao.executionMult,
+    });
+
+    enemy.posture.brokenTimer = 0;
+    enemy.posture.posture = 0;
+    enemy.posture.executedCount += 1;
+
+    this.vfx.spawnShockwave(enemy.position, 5.4, 0xfbbf24, 0.72);
+    this.vfx.spawnHeavyWideSlashArc(this.playerPos, this.playerYaw, 0xfbbf24, 4.6, Math.PI * 1.15, 0.45);
+    this.vfx.spawnBurst(enemy.position.clone().add(new THREE.Vector3(0, 1.3, 0)), 0xfef08a, 28);
+
+    const { killed } = this.enemies.damageEnemy(enemy, exec.damage, toEnemy);
+    this.player.hp = Math.min(this.player.maxHp, this.player.hp + exec.healHp);
+    this.player.mp = Math.min(this.player.maxMp, this.player.mp + exec.restoreMp);
+    gainBladeSpirit(this.player, exec.gainSpirit);
+
+    this.hud.spawnFloatingNumber(
+      enemy.position.clone().add(new THREE.Vector3(0, enemy.archetype.targetHeight + 0.75, 0)),
+      `⚔️ TRẢM SÁT · ${exec.damage}!`,
+      '#fef08a',
+      26
+    );
+
+    if (dao.executionExplodesAoe) {
+      this.vfx.spawnShockwave(enemy.position, 7.2, 0xf97316, 0.75);
+      for (const other of this.enemies.enemies) {
+        if (other.state !== 'dead' && other.id !== enemy.id && other.position.distanceTo(enemy.position) <= 7.2) {
+          this.dealDamageToEnemy(other, 2.0, cls.element, 0.35, true, false);
+        }
+      }
+    }
+    if (killed) {
+      this.onEnemyKilled(enemy);
+    }
+  }
+
+  /** Roguelite Dao Fruit trigger: Vạn Kiếm Quy Tông launches 3 homing Spirit Swords on Parry / Assist! */
+  private fireParryFlyingSwords(target: EnemyEntity, element: ElementType, colorHex: number): void {
+    const dir = new THREE.Vector3().subVectors(target.position, this.playerPos).setY(0).normalize();
+    const atk = computePlayerAttack(this.player);
+    for (const angleOff of [-0.22, 0, 0.22]) {
+      const d = dir.clone().applyAxisAngle(new THREE.Vector3(0, 1, 0), angleOff);
+      this.vfx.spawnBladeWave({
+        origin: this.playerPos.clone().add(new THREE.Vector3(0, 1.35, 0)),
+        direction: d,
+        speed: 22,
+        damage: Math.round(atk * 0.95),
+        element,
+        color: colorHex,
+        scale: 0.72,
+      });
+    }
+  }
+
   private tryInteract(): void {
     const target = this.findNearestInteractable();
     target?.action();
@@ -3911,6 +4194,9 @@ export class GameApp {
       this.vfx.spawnLootDrop('key', 1, chest.position.clone().add(new THREE.Vector3(0, 0, 1.2)));
     }
     this.hud.showToast(`Mở ${chest.label}: +${chest.stoneReward} Linh Thạch, +${chest.pillReward} Đan Dược!`);
+    if (chest.isGold) {
+      setTimeout(() => this.promptDaoFruitChoice(`Bảo Rương Hoàng Kim · ${chest.label}`), 450);
+    }
     this.persistProgress();
   }
 
@@ -4353,14 +4639,82 @@ export class GameApp {
         this.autoSaveTimer = 0;
         this.persistProgress();
       }
-      // Genshin micro Hit-Stop (scales simulation dt briefly on Tier-3 Charge & Elemental Reactions!)
+      // Hit-Stop & Cinematic Slow-Mo (Parry Assist / Execution Finisher)
       let simDt = dt;
       if (this.hitStopTimer > 0) {
         this.hitStopTimer = Math.max(0, this.hitStopTimer - dt);
         simDt = dt * 0.08;
+      } else if (this.combatSlowMoTimer > 0) {
+        this.combatSlowMoTimer = Math.max(0, this.combatSlowMoTimer - dt);
+        simDt = dt * 0.34;
       }
+      if (this.swapFuryTimer > 0) this.swapFuryTimer = Math.max(0, this.swapFuryTimer - dt);
+      if (this.combatFocusTimer > 0) this.combatFocusTimer = Math.max(0, this.combatFocusTimer - dt);
       if (sharedStyleUniforms.uImpactPulse.value > 0.001) {
         sharedStyleUniforms.uImpactPulse.value = Math.max(0, sharedStyleUniforms.uImpactPulse.value - dt * 3.8);
+      }
+
+      // Phase 3: Tick Playable Heavenly Tribulation (Độ Kiếp Thiên Lôi & Tâm Ma)
+      const targetTribDark = this.tribulation?.active ? 1.0 : 0.0;
+      sharedStyleUniforms.uTribulationDarkness.value = THREE.MathUtils.lerp(
+        sharedStyleUniforms.uTribulationDarkness.value,
+        targetTribDark,
+        1 - Math.exp(-2.8 * dt)
+      );
+      if (this.tribulation?.active && this.player.hp > 0) {
+        const tribRes = tickTribulationTrial(this.tribulation, simDt, { x: this.playerPos.x, z: this.playerPos.z });
+        if (tribRes.spawnHeartDemon) {
+          const sx = this.playerPos.x + Math.sin(this.playerYaw) * 6.5;
+          const sz = this.playerPos.z + Math.cos(this.playerYaw) * 6.5;
+          this.enemies.spawnHeartDemon(
+            sx,
+            sz,
+            HERO_CLASSES[this.player.classId].modelKey,
+            this.player.maxHp,
+            computePlayerAttack(this.player),
+            this.tribulation.targetRealmName
+          );
+          this.hud.showToast('👁️ TÂM MA PHÂN THÂN XUẤT HIỆN! Hãy chém hạ chính bóng ma của ngươi!');
+        }
+        if (tribRes.spawnWarningAt) {
+          const wPos = new THREE.Vector3(
+            tribRes.spawnWarningAt.x,
+            this.world.getGroundHeight(tribRes.spawnWarningAt.x, tribRes.spawnWarningAt.z),
+            tribRes.spawnWarningAt.z
+          );
+          this.vfx.spawnTelegraph(wPos, tribRes.spawnWarningAt.radius, 1.15, 0, () => {}, 0xa855f7);
+          this.audio.playElectricCrack();
+        }
+        if (tribRes.strikeNowAt) {
+          const sPos = new THREE.Vector3(
+            tribRes.strikeNowAt.x,
+            this.world.getGroundHeight(tribRes.strikeNowAt.x, tribRes.strikeNowAt.z),
+            tribRes.strikeNowAt.z
+          );
+          this.vfx.spawnLightningBolt(sPos, 0xc084fc);
+          this.vfx.spawnShockwave(sPos, tribRes.strikeNowAt.radius * 1.25, 0xa855f7, 0.55);
+          this.cameraRig.addShake(0.42);
+          this.audio.playBreakthrough();
+          const pDist = Math.hypot(this.playerPos.x - sPos.x, this.playerPos.z - sPos.z);
+          if (pDist <= tribRes.strikeNowAt.radius + 0.35) {
+            this.damagePlayer(tribRes.strikeNowAt.damage, 'Loi', 'blue');
+          } else {
+            this.hud.spawnFloatingNumber(
+              this.playerPos.clone().add(new THREE.Vector3(0, 2.4, 0)),
+              `⚡ ĐỘ KIẾP ĐỢT ${tribRes.strikeNowAt.waveNumber}/${this.tribulation.totalWaves}!`,
+              '#fde047',
+              18
+            );
+          }
+        }
+        this.hud.updateTribulationBanner(this.tribulation);
+        if (tribRes.completed) {
+          this.tribulation = null;
+          this.completeBreakthroughNow();
+        }
+      } else if (this.tribulation?.active && this.player.hp <= 0) {
+        this.tribulation = null;
+        this.hud.updateTribulationBanner(null);
       }
 
       // Hold-LMB (>0.28s) seamlessly enters 3-Tier Charged Skill on ground (guarded 1-shot per hold -> ZERO spam!)
@@ -4671,19 +5025,16 @@ export class GameApp {
         this.playerRoot.position.copy(this.playerPos);
         this.playerRoot.rotation.y = this.playerYaw;
       }
-      // Keep warm anime face fill light gently positioned in front/above the heroine
+      // Restrained realistic front face key-fill (preserves deep PBR shadow contrast!)
       this.playerFillLight.position.set(
         this.playerPos.x + Math.sin(this.playerYaw) * 1.45,
         this.playerPos.y + 1.95,
         this.playerPos.z + Math.cos(this.playerYaw) * 1.45
       );
-      this.playerFillLight.intensity = this.timeOfDay === 'night' ? 1.45 : this.timeOfDay === 'sunset' ? 1.2 : 0.95;
+      this.playerFillLight.intensity = this.timeOfDay === 'night' ? 0.58 : this.timeOfDay === 'sunset' ? 0.44 : 0.34;
       if (this.playerShieldMesh) {
         this.playerShieldMesh.visible = this.player.shieldTimer > 0;
         this.playerShieldMesh.rotation.y += dt * 1.6;
-      }
-      if (this.playerAuraRing) {
-        this.playerAuraRing.rotation.z -= dt * 1.1;
       }
       this.playerAnimator?.update(dt);
       if (this.weaponMount === 'hand' && this.weaponDrawTimer < 500) {
@@ -4847,6 +5198,7 @@ export class GameApp {
           this.partyRoster,
           this.activeSquad
         );
+        this.hud.setCombatHudFocus(this.combatFocusTimer > 0 || playerInBossZone || Boolean(this.tribulation?.active));
       }
       this.hud.updateWorldOverlays(dt, this.camera, this.enemies.enemies, this.lockedEnemy);
       this.minimapAccumTime += dt;

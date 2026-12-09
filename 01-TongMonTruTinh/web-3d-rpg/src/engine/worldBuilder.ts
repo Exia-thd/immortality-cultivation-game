@@ -6,7 +6,12 @@ import { AssetLibrary, getZoneTerrainPbrKey, NatureModelKey, SceneryModelKey } f
 import { CharacterAnimator } from './animator';
 import { createInstancedGrassField, InstancedGrassField } from './instancedGrass';
 import { createSkyAtmosphere, SkyAtmosphereSystem } from './skyAtmosphere';
-import { applySlopeTerrainShader, sharedStyleUniforms } from './stylizedShaders';
+import {
+  applySlopeTerrainShader,
+  createContactShadowMesh,
+  createSoftParticleTexture,
+  sharedStyleUniforms,
+} from './stylizedShaders';
 import { createAnimatedLiquidMaterial } from './waterShader';
 
 export interface ElderInstance {
@@ -1038,18 +1043,10 @@ export function buildDungeonWorld(
   worldGroup.add(elderClone.root);
   const elderAnimator = new CharacterAnimator(elderClone.model, elderClone.animations, 'upright_female');
 
-  const elderAura = new THREE.Mesh(
-    new THREE.RingGeometry(0.95, 1.25, 32),
-    new THREE.MeshBasicMaterial({
-      color: isFemaleElder ? 0xf472b6 : 0xfbbf24,
-      side: THREE.DoubleSide,
-      transparent: true,
-      opacity: 0.74,
-    })
-  );
-  elderAura.rotation.x = -Math.PI / 2;
-  elderAura.position.set(blueprint.elderPos.x, 0.08, blueprint.elderPos.z);
+  const elderAura = createContactShadowMesh(0.92, 0.58);
+  elderAura.position.set(blueprint.elderPos.x, 0.04, blueprint.elderPos.z);
   worldGroup.add(elderAura);
+  disposables.push(elderAura.geometry, elderAura.material as THREE.Material);
 
   // Next-Map Portal (Truyền Tống Trận + Portal.glb!)
   const portalGroup = new THREE.Group();
@@ -1098,9 +1095,11 @@ export function buildDungeonWorld(
   weatherGeo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
   const weatherMat = new THREE.PointsMaterial({
     color: biome.weatherColorHex,
-    size: isOutdoor ? 0.2 : 0.16,
+    map: createSoftParticleTexture(),
+    size: isOutdoor ? 0.28 : 0.22,
     transparent: true,
     opacity: 0.76,
+    alphaTest: 0.01,
     depthWrite: false,
   });
   const weatherPoints = new THREE.Points(weatherGeo, weatherMat);
