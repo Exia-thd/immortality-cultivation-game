@@ -49,6 +49,22 @@ export type CharacterModelKey =
   | 'SfAncientChina'
   | 'SfMaiQipao'
   | 'SfWoman01'
+  | 'SfMitsuriBikini'
+  | 'SfCammyBikini'
+  | 'SfBikiniSummer2'
+  | 'SfBlondeBikini'
+  | 'SfBlackBikini'
+  | 'SfRosalynxPink'
+  | 'SfRuffleDress'
+  | 'SfRavenythEmpress'
+  | 'SfSexyDressWoman'
+  | 'SfAerithDress'
+  | 'SfCyberpunkWomen'
+  | 'SfBikiniDeer'
+  | 'SfStylizedWomen'
+  | 'SfHinataBikini'
+  | 'SfStylizedTpose'
+  | 'SfEleganceSimplicity'
   | 'VRoid'
   | 'Brunette'
   | 'Akai'
@@ -184,6 +200,22 @@ const CHARACTER_PATHS: Record<CharacterModelKey, string> = {
   SfAncientChina: '/models/sketchfab/sf_ancient_china.glb',
   SfMaiQipao: '/models/sketchfab/sf_mai_qipao.glb',
   SfWoman01: '/models/sketchfab/sf_woman_01.glb',
+  SfMitsuriBikini: '/models/sketchfab/sf_mitsuri_bikini.glb',
+  SfCammyBikini: '/models/sketchfab/sf_cammy_bikini.glb',
+  SfBikiniSummer2: '/models/sketchfab/sf_bikini_summer2.glb',
+  SfBlondeBikini: '/models/sketchfab/sf_blonde_bikini.glb',
+  SfBlackBikini: '/models/sketchfab/sf_black_bikini.glb',
+  SfRosalynxPink: '/models/sketchfab/sf_rosalynx_pink.glb',
+  SfRuffleDress: '/models/sketchfab/sf_ruffle_dress.glb',
+  SfRavenythEmpress: '/models/sketchfab/sf_ravenyth_empress.glb',
+  SfSexyDressWoman: '/models/sketchfab/sf_sexy_dress_woman.glb',
+  SfAerithDress: '/models/sketchfab/sf_aerith_dress.glb',
+  SfCyberpunkWomen: '/models/sketchfab/sf_cyberpunk_women.glb',
+  SfBikiniDeer: '/models/sketchfab/sf_bikini_deer.glb',
+  SfStylizedWomen: '/models/sketchfab/sf_stylized_women.glb',
+  SfHinataBikini: '/models/sketchfab/sf_hinata_bikini.glb',
+  SfStylizedTpose: '/models/sketchfab/sf_stylized_tpose.glb',
+  SfEleganceSimplicity: '/models/sketchfab/sf_elegance_simplicity.glb',
   VRoid: '/models/realistic/vroid.glb',
   Brunette: '/models/realistic/brunette.glb',
   Akai: '/models/realistic/Akai_E_Espiritu.glb',
@@ -1685,8 +1717,37 @@ export class AssetLibrary {
         'SfAncientChina',
         'SfMaiQipao',
         'SfWoman01',
+        'SfMitsuriBikini',
+        'SfCammyBikini',
+        'SfBikiniSummer2',
+        'SfBlondeBikini',
+        'SfBlackBikini',
+        'SfRosalynxPink',
+        'SfRuffleDress',
+        'SfSexyDressWoman',
+        'SfAerithDress',
+        'SfCyberpunkWomen',
+        'SfBikiniDeer',
+        'SfStylizedWomen',
+        'SfHinataBikini',
+        'SfStylizedTpose',
+        'SfEleganceSimplicity',
       ]);
-      if (freeArmKeys.has(key)) {
+      if (key === 'SfRavenythEmpress') {
+        retargetOpts = {
+          bindPoseOffsets: extractBindPoseOffsets(cloned, false),
+          leftArmDeltaBlend: 0.04,
+          rightArmDeltaBlend: 0.25,
+          legDeltaBlend: 0.22,
+        };
+      } else if (key === 'SfSexyDressWoman' || key === 'SfBikiniDeer') {
+        // Crossed/touching heels & close arms in source sculpt: disable bindPose leg/arm offset snap so boots & thighs stay 100% crisp!
+        retargetOpts = {
+          bindPoseOffsets: extractBindPoseOffsets(cloned, false),
+          armDeltaBlend: key === 'SfBikiniDeer' ? 0.25 : 0.65,
+          legDeltaBlend: 0.22,
+        };
+      } else if (freeArmKeys.has(key)) {
         retargetOpts = {
           bindPoseOffsets: extractBindPoseOffsets(cloned, true),
           armDeltaBlend: 1.0,

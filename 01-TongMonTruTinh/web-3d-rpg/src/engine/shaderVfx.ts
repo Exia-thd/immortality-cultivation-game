@@ -15,19 +15,25 @@ export function createShaderSlashArc(
   yaw: number,
   colorHex: number,
   radius = 2.8,
-  tiltZ = 0.14
+  tiltZ = 0.14,
+  arcSpan = Math.PI * 0.92,
+  duration = 0.28,
+  innerRatio = 0.42
 ): AnimatedVfxHandle {
   const group = new THREE.Group();
   group.position.set(origin.x, origin.y + 1.12, origin.z);
   group.rotation.y = yaw;
 
+  const halfArc = arcSpan * 0.5;
   const uniforms = {
     uProgress: { value: 0 },
     uColor: { value: new THREE.Color(colorHex) },
     uCoreColor: { value: new THREE.Color(0xffffff) },
+    uHalfArc: { value: halfArc },
   };
 
-  const geo = new THREE.RingGeometry(radius * 0.42, radius * 1.12, 32, 2, -Math.PI * 0.46, Math.PI * 0.92);
+  const segments = arcSpan > Math.PI ? 44 : 32;
+  const geo = new THREE.RingGeometry(radius * innerRatio, radius * 1.12, segments, 2, -halfArc, arcSpan);
   const mat = new THREE.ShaderMaterial({
     uniforms,
     vertexShader: /* glsl */ `
@@ -43,12 +49,13 @@ export function createShaderSlashArc(
       uniform float uProgress;
       uniform vec3 uColor;
       uniform vec3 uCoreColor;
+      uniform float uHalfArc;
       varying vec2 vUv;
       varying vec3 vLocalPos;
 
       void main() {
         float angle = atan(vLocalPos.y, vLocalPos.x);
-        float arcT = clamp((angle + 1.45) / 2.9, 0.0, 1.0);
+        float arcT = clamp((angle + uHalfArc) / max(0.01, uHalfArc * 2.0), 0.0, 1.0);
         float dist = length(vLocalPos.xy);
 
         // Sweeping energy ribbon traveling smoothly along the arc
@@ -78,7 +85,7 @@ export function createShaderSlashArc(
 
   return {
     group,
-    duration: 0.28,
+    duration,
     update: (t) => {
       uniforms.uProgress.value = t;
       mesh.scale.setScalar(0.84 + t * 0.34);

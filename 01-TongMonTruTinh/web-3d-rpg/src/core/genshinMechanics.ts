@@ -10,7 +10,25 @@ import {
 } from './types';
 
 export const ALL_HERO_IDS: readonly HeroClassId[] = [
-  // ✨ Nhân Vật Mới Nhất (Hạ Lam Woman_01) + 3 Nữ Hiệp Sketchfab Mới + Tuyết Mai DQS & 3 Bản Nguyên Khối đặt ngay đầu!
+  // ✨ 11 Nữ Hiệp Siêu Mẫu Chân Dài Mới Nhất (Batch 4) xếp ngay đầu!
+  'HinataBikini',
+  'RosalynxNuTuong',
+  'NuHoangRavenyth',
+  'HongDiepDaHoi',
+  'AerithHongY',
+  'CyberpunkHongAnh',
+  'TieuLocBikini',
+  'NgocDaoTienCo',
+  'ThanhNhaDuoiNgua',
+  'MyNhanHaiDao',
+  'HacNgocDaHoi',
+  // ✨ 5 Nữ Hiệp Bikini & Chiến Binh Chân Dài (Mitsuri · Cammy · Hải Yến · Ánh Kim · Hắc Sa)
+  'LuyenTruMitsuri',
+  'NuChienBinhCammy',
+  'HaiYenHaNhat',
+  'AnhKimHaiDao',
+  'HacSaBiAn',
+  // ✨ Nhân Vật Mới Nhất (Hạ Lam Woman_01) + 3 Nữ Hiệp Sketchfab Mới + Tuyết Mai DQS & 3 Bản Nguyên Khối!
   'HaLamDoThi',
   'LangHieuVu',
   'BachYTienNu',
@@ -67,6 +85,35 @@ export const CHARGE_TIER1_TIME = 0.25;
 export const CHARGE_TIER2_TIME = 1.0;
 export const CHARGE_TIER3_TIME = 1.8;
 export const CHARGE_PERFECT_WINDOW_END = 2.15;
+
+/** Left-Click 5-Hit Combo Finisher (Nhát chém thứ 5) — Wide Heavy Horizontal Crescent Sweep */
+export const LMB_FINISHER_WIDE_CONFIG = {
+  comboHitCount: 5,
+  finisherHitIndex: 4,
+  hitMultipliers: [1.0, 1.06, 1.14, 1.22, 1.85] as const,
+  rangeBonus: 2.8,
+  coneAngleRad: Math.PI * 1.18,
+  damageMultiplier: 1.85,
+  animDurationSec: 0.62,
+  animSpeed: 0.96,
+  vfxArcSpanRad: Math.PI * 1.32,
+  vfxDurationSec: 0.52,
+  lungeSpeed: 7.4,
+} as const;
+
+/** Right-Click Slow Heavy Vertical Long-Line Cleave (Phá Không Trường Trảm — 1 thick long line straight ahead + 3.5s CD) */
+export const RMB_HEAVY_CLEAVE_CONFIG = {
+  cooldownSec: 3.5,
+  recoveryLockSec: 0.74,
+  animDurationSec: 0.82,
+  animSpeed: 0.78,
+  lineLengthBonus: 9.8,
+  lineHalfWidth: 2.1,
+  damageMultiplier: 1.95,
+  bladeSpiritGain: 12,
+  vfxDurationSec: 0.82,
+  lungeSpeed: 7.0,
+} as const;
 
 export const ELEMENT_BADGES: Record<
   ElementType,

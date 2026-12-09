@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { BladeForm } from '../core/types';
 
 const TRAIL_SEGMENTS = 14;
@@ -13,6 +14,10 @@ export class HengdaoWeapon {
   readonly backHalo = new THREE.Group();
 
   private readonly bladeCoreGroup = new THREE.Group();
+  private readonly katanaModelGroup = new THREE.Group();
+  private readonly proceduralParts: THREE.Object3D[] = [];
+  private readonly katanaMats: THREE.MeshStandardMaterial[] = [];
+  private katanaLoaded = false;
   private readonly splitArmorLeft: THREE.Mesh;
   private readonly splitArmorRight: THREE.Mesh;
   private readonly runeStrip: THREE.Mesh;
@@ -76,6 +81,7 @@ export class HengdaoWeapon {
     const handle = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.024, 0.36, 10), wrapMat);
     handle.position.y = -0.14;
     this.root.add(handle);
+    this.proceduralParts.push(handle);
 
     // Handle decorative gold rings
     for (const ry of [-0.28, -0.14, 0.0]) {
@@ -83,12 +89,14 @@ export class HengdaoWeapon {
       ring.rotation.x = Math.PI / 2;
       ring.position.y = ry;
       this.root.add(ring);
+      this.proceduralParts.push(ring);
     }
 
     // Pommel cap + crimson silk tassel
     const pommel = new THREE.Mesh(new THREE.OctahedronGeometry(0.032, 0), goldMat);
     pommel.position.y = -0.34;
     this.root.add(pommel);
+    this.proceduralParts.push(pommel);
 
     this.tassel = new THREE.Mesh(
       new THREE.ConeGeometry(0.022, 0.22, 6),
@@ -97,20 +105,25 @@ export class HengdaoWeapon {
     this.tassel.position.y = -0.46;
     this.tassel.rotation.x = Math.PI;
     this.root.add(this.tassel);
+    this.proceduralParts.push(this.tassel);
 
     // 2. Tang Dynasty oval disc guard (Hộ thủ) + collar (Khâu đao)
     const guard = new THREE.Mesh(new THREE.CylinderGeometry(0.078, 0.078, 0.018, 16), goldMat);
     guard.scale.set(1.15, 1, 0.72);
     guard.position.y = 0.045;
     this.root.add(guard);
+    this.proceduralParts.push(guard);
 
     const habaki = new THREE.Mesh(new THREE.BoxGeometry(0.042, 0.055, 0.026), goldMat);
     habaki.position.y = 0.08;
     this.root.add(habaki);
+    this.proceduralParts.push(habaki);
 
-    // 3. Straight single-edged Tang Hengdao blade with diagonal chisel tip
+    // 3. Straight single-edged Tang Hengdao blade with diagonal chisel tip (fallback while 3D Sci-Fi Katana loads)
     this.bladeCoreGroup.position.y = 0.1;
     this.root.add(this.bladeCoreGroup);
+    this.katanaModelGroup.name = 'KatanaSciFi3D';
+    this.root.add(this.katanaModelGroup);
 
     const bladeShape = new THREE.Shape();
     bladeShape.moveTo(-0.022, 0);      // Back spine base
@@ -130,25 +143,30 @@ export class HengdaoWeapon {
     const mainBlade = new THREE.Mesh(bladeGeo, this.bladeMat);
     mainBlade.castShadow = true;
     this.bladeCoreGroup.add(mainBlade);
+    this.proceduralParts.push(mainBlade);
 
     // Dark forged steel spine & glowing spirit rune fuller
     const spine = new THREE.Mesh(new THREE.BoxGeometry(0.015, 1.06, 0.022), spineMat);
     spine.position.set(-0.018, 0.53, 0);
     this.bladeCoreGroup.add(spine);
+    this.proceduralParts.push(spine);
 
     this.runeStrip = new THREE.Mesh(new THREE.BoxGeometry(0.011, 0.94, 0.024), this.runeMat);
     this.runeStrip.position.set(0.0, 0.5, 0);
     this.bladeCoreGroup.add(this.runeStrip);
+    this.proceduralParts.push(this.runeStrip);
 
     // 4. Split mechanical/spirit armor plates that expand during Form 1 & Form 2
     const wingGeo = new THREE.BoxGeometry(0.028, 0.68, 0.012);
     this.splitArmorLeft = new THREE.Mesh(wingGeo, spineMat);
     this.splitArmorLeft.position.set(-0.026, 0.36, 0.016);
     this.bladeCoreGroup.add(this.splitArmorLeft);
+    this.proceduralParts.push(this.splitArmorLeft);
 
     this.splitArmorRight = new THREE.Mesh(wingGeo, spineMat);
     this.splitArmorRight.position.set(-0.026, 0.36, -0.016);
     this.bladeCoreGroup.add(this.splitArmorRight);
+    this.proceduralParts.push(this.splitArmorRight);
 
     // 5. Giant Blood-Moon Energy Cleaver envelope (Form 2 - Chung Giải)
     const cleaverShape = new THREE.Shape();
@@ -230,6 +248,45 @@ export class HengdaoWeapon {
     this.trailMesh = new THREE.Mesh(this.trailGeo, this.trailMat);
     this.trailMesh.frustumCulled = false;
     this.scene.add(this.trailMesh);
+
+    // 9. Asynchronously load the 3D Sci-Fi Katana GLB and swap out the procedural sword seamlessly!
+    this.loadSciFiKatanaModel();
+  }
+
+  private loadSciFiKatanaModel(): void {
+    if (typeof window === 'undefined' || typeof fetch === 'undefined') return;
+    const loader = new GLTFLoader();
+    loader.load(
+      '/models/weapons/katana_scifi.glb',
+      (gltf) => {
+        const model = gltf.scene;
+        model.traverse((obj) => {
+          if ((obj as THREE.Mesh).isMesh) {
+            const mesh = obj as THREE.Mesh;
+            mesh.castShadow = true;
+            mesh.receiveShadow = false;
+            const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+            for (const m of mats) {
+              if (m && (m as THREE.MeshStandardMaterial).isMeshStandardMaterial) {
+                const std = m as THREE.MeshStandardMaterial;
+                std.metalness = Math.max(std.metalness, 0.68);
+                std.roughness = Math.min(std.roughness, 0.34);
+                this.katanaMats.push(std);
+              }
+            }
+          }
+        });
+        this.katanaModelGroup.add(model);
+        this.katanaLoaded = true;
+        for (const p of this.proceduralParts) {
+          p.visible = false;
+        }
+      },
+      undefined,
+      (err) => {
+        console.warn('[HengdaoWeapon] Failed to load katana_scifi.glb, using procedural fallback:', err);
+      }
+    );
   }
 
   setForm(form: BladeForm): void {
@@ -264,10 +321,15 @@ export class HengdaoWeapon {
     this.elapsed += dt;
     this.morphLevel = THREE.MathUtils.lerp(this.morphLevel, this.targetForm, Math.min(1, dt * 6.5));
 
-    // Smooth blade elongation: 1.0x (1.3m) -> 1.38x (1.8m) -> 1.88x (2.55m)
+    // Smooth blade elongation: 1.0x (1.66m) -> 1.36x -> 1.72x across Form 0 -> Form 1 -> Form 2
     const lengthScale = 1.0 + this.morphLevel * 0.42;
     const widthScale = 1.0 + Math.max(0, this.morphLevel - 0.6) * 0.45;
     this.bladeCoreGroup.scale.set(widthScale, lengthScale, 1 + this.morphLevel * 0.25);
+    if (this.katanaLoaded) {
+      const kLen = 0.86 + this.morphLevel * 0.30;
+      const kThick = 1.24 + this.morphLevel * 0.24;
+      this.katanaModelGroup.scale.set(kThick, kLen, kThick);
+    }
 
     // Split armor plates expand outward during Nhị Giải & Chung Giải
     const split = Math.min(1, this.morphLevel);
@@ -288,6 +350,12 @@ export class HengdaoWeapon {
     this.runeMat.color.copy(activeColor);
     this.bladeMat.emissive.copy(activeColor);
     this.bladeMat.emissiveIntensity = 0.14 + this.morphLevel * 0.55;
+    if (this.katanaLoaded) {
+      for (const km of this.katanaMats) {
+        km.emissive.copy(activeColor);
+        km.emissiveIntensity = 0.12 + this.morphLevel * 0.52;
+      }
+    }
     this.trailMat.color.copy(activeColor);
 
     // Orbiting spirit shards

@@ -15,7 +15,9 @@ import {
   evaluateChargeTier,
   grantPartyElementalEnergy,
   healActiveSquad,
+  LMB_FINISHER_WIDE_CONFIG,
   resolveElementalReaction,
+  RMB_HEAVY_CLEAVE_CONFIG,
   swapActivePartyMember,
   syncPartyStatsToProgression,
   tickPartyOffField,
@@ -302,6 +304,7 @@ export class GameApp {
       onContinueGame: () => {
         void this.continueSavedGame();
       },
+      onTriggerRmbSlash: () => this.queueOrVerticalAttack(),
       onTriggerSkill: (slot) => this.queueOrCastSkill(slot),
       onTriggerUltimate: () => this.castHeroUltimate(),
       onTriggerExtraSkill: () => this.castExtraSkill(),
@@ -847,8 +850,8 @@ export class GameApp {
     }
     this.hud.showToast(
       mode === 'rmb_orbit'
-        ? '🖱️ Chuột Tự Do (2 Màn Hình): Giữ Chuột Phải xoay 360° · Nhấp Chuột Phải Chém Dọc · Chuột Trái Chém Ngang'
-        : '🖱️ Tự Khóa 360°: Chuột Trái Chém Ngang · Chuột Phải Chém Dọc · [Shift] Né · [F] Đỡ Đòn Xanh!'
+        ? '🖱️ Chuột Tự Do (2 Màn Hình): Giữ Chuột Phải xoay 360° · Nhấp Chuột Phải Chém Dọc Đường Dài (CD 3.5s) · Chuột Trái Combo 5 (Nhát 5 Rộng)'
+        : '🖱️ Tự Khóa 360°: Chuột Trái Combo 5 (Nhát 5 Rộng) · Chuột Phải Chém Dọc Đường Dài (CD 3.5s) · [Shift] Né · [F] Đỡ Đòn Xanh!'
     );
     return mode;
   }
@@ -2193,26 +2196,31 @@ export class GameApp {
       this.queueOrBasicAttack();
       return;
     }
-    if (this.basicCd > 0 || this.verticalCd > 0 || this.dashTimer > 0) {
+    if (this.verticalCd > 0) {
+      this.hud.pulseSkillError('rmb');
+      return;
+    }
+    if (this.basicCd > 0 || this.dashTimer > 0) {
       this.bufferedAction = { kind: 'vertical', ttl: 0.24 };
       return;
     }
     this.tryVerticalAttack();
   }
 
-  /** Naraka-style Right-Click Vertical Heavy Cleave (Chém Dọc / Phá Không Trảm!) */
+  /** Right-Click Slow Heavy Vertical Long-Line Cleave (Phá Không Trường Trảm — 1 thick ~13m vertical line straight ahead + 3.5s CD!) */
   private tryVerticalAttack(): void {
     if (this.basicCd > 0 || this.verticalCd > 0 || this.player.hp <= 0) return;
     const cls = HERO_CLASSES[this.player.classId];
     const bladeCfg = BLADE_FORMS[this.player.bladeForm];
     const hasteMult = this.player.hasteTimer > 0 ? 0.72 : 1.0;
-    this.basicCd = Math.max(0.36, cls.basicAttackCooldown * 1.18) * hasteMult;
-    this.verticalCd = 0.56 * hasteMult;
-    this.comboStep = 2;
-    this.comboResetTimer = 1.25;
+    const cfg = RMB_HEAVY_CLEAVE_CONFIG;
+    this.basicCd = Math.max(cfg.recoveryLockSec, cls.basicAttackCooldown * 2.15) * hasteMult;
+    this.verticalCd = cfg.cooldownSec * hasteMult;
+    this.comboStep = 0;
+    this.comboResetTimer = 1.4;
 
-    const effectiveRange = cls.basicAttackRange + bladeCfg.rangeBonus + 0.85;
-    const nearest = this.findCombatTarget(effectiveRange + 4.0);
+    const effectiveLength = cls.basicAttackRange + bladeCfg.rangeBonus + cfg.lineLengthBonus;
+    const nearest = this.findCombatTarget(effectiveLength + 2.5);
     if (nearest) {
       this.playerYaw = Math.atan2(nearest.position.x - this.playerPos.x, nearest.position.z - this.playerPos.z);
     } else {
@@ -2221,27 +2229,36 @@ export class GameApp {
     }
 
     const attackDir = new THREE.Vector3(Math.sin(this.playerYaw), 0, Math.cos(this.playerYaw));
-    this.lungeVel.copy(attackDir).multiplyScalar(6.4);
+    this.lungeVel.copy(attackDir).multiplyScalar(cfg.lungeSpeed);
 
-    this.drawWeaponToHand(2.8);
-    this.playerAnimator?.playOnce('attack3', 0.38, 1.55, 0.05);
-    this.hengdao?.triggerSlashTrail(0.58);
+    this.drawWeaponToHand(3.2);
+    this.playerAnimator?.playOnce('attack3', cfg.animDurationSec, cfg.animSpeed, 0.08);
+    this.hengdao?.triggerSlashTrail(0.95);
     this.audio.playSlash();
+    this.audio.playElectricCrack();
+    this.cameraRig.addShake(0.24);
 
     const slashColor = this.player.bladeForm > 0 ? bladeCfg.colorHex : parseInt(cls.accentColor.slice(1), 16);
-    this.vfx.spawnVerticalSlashArc(this.playerPos, this.playerYaw, slashColor, effectiveRange);
-    this.applyConeMeleeDamage(effectiveRange, Math.PI * 0.44, 1.36, cls.element);
-    gainBladeSpirit(this.player, 6);
+    this.vfx.spawnVerticalLongCleave(
+      this.playerPos,
+      this.playerYaw,
+      slashColor,
+      effectiveLength,
+      cfg.lineHalfWidth,
+      cfg.vfxDurationSec
+    );
+    this.applyLineMeleeDamage(effectiveLength, cfg.lineHalfWidth, cfg.damageMultiplier, cls.element);
+    gainBladeSpirit(this.player, cfg.bladeSpiritGain);
 
     if (this.player.bladeForm > 0) {
       this.vfx.spawnBladeWave({
-        origin: this.playerPos.clone().add(new THREE.Vector3(0, 1.25, 0)).addScaledVector(attackDir, 0.9),
+        origin: this.playerPos.clone().add(new THREE.Vector3(0, 1.25, 0)).addScaledVector(attackDir, 1.0),
         direction: attackDir,
-        speed: this.player.bladeForm === 2 ? 18.5 : 15.5,
-        damage: Math.round(computePlayerAttack(this.player) * (this.player.bladeForm === 2 ? 1.22 : 1.0)),
+        speed: this.player.bladeForm === 2 ? 20.0 : 16.5,
+        damage: Math.round(computePlayerAttack(this.player) * (this.player.bladeForm === 2 ? 1.45 : 1.18)),
         element: this.player.bladeForm === 2 ? 'Hoa' : cls.element,
         color: bladeCfg.colorHex,
-        scale: this.player.bladeForm === 2 ? 1.4 : 1.05,
+        scale: this.player.bladeForm === 2 ? 1.75 : 1.35,
       });
     }
   }
@@ -2261,10 +2278,17 @@ export class GameApp {
     const hasteMult = this.player.hasteTimer > 0 ? 0.72 : 1.0;
     this.basicCd = cls.basicAttackCooldown * hasteMult;
 
-    this.comboStep = (this.comboStep + 1) % 3;
-    this.comboResetTimer = 1.25;
+    const finCfg = LMB_FINISHER_WIDE_CONFIG;
+    const hitIdx = this.comboStep;
+    this.comboStep = (this.comboStep + 1) % finCfg.comboHitCount;
+    this.comboResetTimer = 1.45;
 
-    const effectiveRange = cls.basicAttackRange + bladeCfg.rangeBonus;
+    const isFinisher = hitIdx === finCfg.finisherHitIndex;
+    if (isFinisher) {
+      this.basicCd = Math.max(0.52, cls.basicAttackCooldown * 1.55) * hasteMult;
+    }
+
+    const effectiveRange = cls.basicAttackRange + bladeCfg.rangeBonus + (isFinisher ? finCfg.rangeBonus : 0);
     const nearest = this.findCombatTarget(effectiveRange + 3.8);
     if (nearest) {
       this.playerYaw = Math.atan2(nearest.position.x - this.playerPos.x, nearest.position.z - this.playerPos.z);
@@ -2275,24 +2299,41 @@ export class GameApp {
 
     const attackDir = new THREE.Vector3(Math.sin(this.playerYaw), 0, Math.cos(this.playerYaw));
     // Smooth forward combat lunge step so swings feel kinetic and responsive!
-    this.lungeVel.copy(attackDir).multiplyScalar(this.comboStep === 2 ? 7.2 : 4.8);
+    this.lungeVel.copy(attackDir).multiplyScalar(isFinisher ? finCfg.lungeSpeed : 4.8);
 
-    const comboMult = this.comboStep === 2 ? 1.42 : 1.0;
-    const anim = this.comboStep === 0 ? 'attack1' : this.comboStep === 1 ? 'attack2' : 'attack3';
-    this.drawWeaponToHand(2.6);
-    this.playerAnimator?.playOnce(anim, 0.34, 1.65, 0.06);
-    this.hengdao?.triggerSlashTrail(0.48);
+    const comboMult = finCfg.hitMultipliers[hitIdx] ?? 1.0;
+    const anim = isFinisher ? 'attack3' : hitIdx % 2 === 0 ? 'attack1' : 'attack2';
+    this.drawWeaponToHand(2.8);
+    this.playerAnimator?.playOnce(
+      anim,
+      isFinisher ? finCfg.animDurationSec : 0.34,
+      isFinisher ? finCfg.animSpeed : 1.65,
+      0.06
+    );
+    this.hengdao?.triggerSlashTrail(isFinisher ? 0.85 : 0.48);
     this.audio.playSlash();
 
     const slashColor = this.player.bladeForm > 0 ? bladeCfg.colorHex : parseInt(cls.accentColor.slice(1), 16);
-    this.vfx.spawnSlashArc(this.playerPos, this.playerYaw, slashColor, effectiveRange);
-    if (this.comboStep === 2) {
+    if (isFinisher) {
+      // 5th-hit LMB Combo Finisher: Wide Sweeping Horizontal Crescent Cleave!
+      this.vfx.spawnHeavyWideSlashArc(
+        this.playerPos,
+        this.playerYaw,
+        slashColor,
+        effectiveRange,
+        finCfg.vfxArcSpanRad,
+        finCfg.vfxDurationSec
+      );
       this.vfx.spawnThunderAuraBurst(this.playerPos, this.player.bladeForm === 2 ? 0xa855f7 : 0x38bdf8);
       this.audio.playElectricCrack();
+      this.cameraRig.addShake(0.18);
+      this.applyConeMeleeDamage(effectiveRange, finCfg.coneAngleRad, comboMult, cls.element);
+    } else {
+      this.vfx.spawnSlashArc(this.playerPos, this.playerYaw, slashColor, effectiveRange);
+      this.applyConeMeleeDamage(effectiveRange, Math.PI * 0.84, comboMult, cls.element);
     }
-    this.applyConeMeleeDamage(effectiveRange, Math.PI * 0.84, comboMult, cls.element);
 
-    const fireWave = bladeCfg.waveEveryHit || (bladeCfg.waveOnFinisher && this.comboStep === 2);
+    const fireWave = bladeCfg.waveEveryHit || (bladeCfg.waveOnFinisher && isFinisher);
     if (fireWave) {
       this.vfx.spawnBladeWave({
         origin: this.playerPos.clone().add(new THREE.Vector3(0, 1.15, 0)).addScaledVector(attackDir, 0.9),
@@ -3328,6 +3369,28 @@ export class GameApp {
       if (storm.strikesLeft <= 0) {
         this.activeThunderStorms.splice(i, 1);
       }
+    }
+  }
+
+  /** Forward rectangular corridor melee damage for RMB Giant Long Vertical Cleave */
+  private applyLineMeleeDamage(length: number, halfWidth: number, mult: number, element: ElementType): void {
+    const forward = new THREE.Vector3(Math.sin(this.playerYaw), 0, Math.cos(this.playerYaw));
+    const right = new THREE.Vector3(Math.cos(this.playerYaw), 0, -Math.sin(this.playerYaw));
+    for (const enemy of this.enemies.enemies) {
+      if (enemy.state === 'dead') continue;
+      const toEnemy = new THREE.Vector3().subVectors(enemy.position, this.playerPos);
+      toEnemy.y = 0;
+      const pad = enemy.archetype.isBoss ? 1.25 : 0.78;
+      const forwardProj = toEnemy.dot(forward);
+      const lateralDist = Math.abs(toEnemy.dot(right));
+      if (forwardProj >= -0.8 && forwardProj <= length + pad && lateralDist <= halfWidth + pad) {
+        this.dealDamageToEnemy(enemy, mult, element);
+      }
+    }
+    // Smash destructibles along the entire forward vertical cleave line!
+    for (let d = 2.0; d <= length; d += 3.0) {
+      const sample = this.playerPos.clone().addScaledVector(forward, d);
+      this.smashDestructiblesNear(sample, halfWidth + 0.8);
     }
   }
 
@@ -4753,6 +4816,7 @@ export class GameApp {
           this.quest,
           bp,
           {
+            rmb: this.verticalCd,
             s1: this.skillCds[0],
             s2: this.skillCds[1],
             s3: this.skillCds[2],

@@ -72,7 +72,9 @@ import {
   createPartyRoster,
   evaluateChargeTier,
   grantPartyElementalEnergy,
+  LMB_FINISHER_WIDE_CONFIG,
   resolveElementalReaction,
+  RMB_HEAVY_CLEAVE_CONFIG,
   swapActivePartyMember,
   tickPartyOffField,
 } from '../src/core/genshinMechanics';
@@ -970,7 +972,7 @@ describe('Thanh Van Bi Canh 3D - Core RPG Engine & Transforming Hengdao', () => 
   it('manages 40-Hero Genshin Quick-Swap Party state, off-field cooldowns, energy orb sharing & zone grass palettes', () => {
     const p = createInitialPlayerState('KiemTu', 'tu_la');
     const roster = createPartyRoster(p);
-    expect(Object.keys(roster).length).toBe(40);
+    expect(Object.keys(roster).length).toBe(56);
     expect(Object.keys(roster).sort()).toEqual([...ALL_HERO_IDS].sort());
 
     const activeCds: { skillCds: [number, number, number]; ultCd: number; chargeCd: number } = {
@@ -1052,10 +1054,10 @@ describe('Thanh Van Bi Canh 3D - Core RPG Engine & Transforming Hengdao', () => 
     expect(() => audio.updateBgm(0.016, true, true)).not.toThrow();
   });
 
-  it('defines 40 unique Playable Heroes (37 Female + 3 Male with 13 Custom/Sketchfab + 3 VRM Originals sorted first), 36 unique Ultimates & 4 Water Reactions', () => {
-    expect(ALL_HERO_IDS.length).toBe(40);
-    // First 16 slots are the 13 Custom/Sketchfab heroines + 3 VRM Nguyên Khối Originals paired up front!
-    for (let i = 0; i < 16; i++) {
+  it('defines 56 unique Playable Heroes (53 Female + 3 Male with 29 Custom/Sketchfab + 3 VRM Originals sorted first), 36 unique Ultimates & 4 Water Reactions', () => {
+    expect(ALL_HERO_IDS.length).toBe(56);
+    // First 32 slots are the 29 Custom/Sketchfab heroines + 3 VRM Nguyên Khối Originals paired up front!
+    for (let i = 0; i < 32; i++) {
       const mk = HERO_CLASSES[ALL_HERO_IDS[i]].modelKey;
       expect(mk.startsWith('Sf') || mk.startsWith('VrmReview')).toBe(true);
     }
@@ -1073,9 +1075,9 @@ describe('Thanh Van Bi Canh 3D - Core RPG Engine & Transforming Hengdao', () => 
       modelKeys.add(hero.modelKey);
       ultKinds.add(hero.ultimate.kind);
     }
-    expect(femaleCount).toBe(37);
+    expect(femaleCount).toBe(53);
     expect(maleCount).toBe(3);
-    expect(modelKeys.size).toBe(40);
+    expect(modelKeys.size).toBe(56);
     expect(ultKinds.size).toBe(36);
 
     const squad = buildDefaultSquadFor('ThuyTien');
@@ -1631,5 +1633,65 @@ describe('Thanh Van Bi Canh 3D - Core RPG Engine & Transforming Hengdao', () => 
     expect(readQ('LeftArm.quaternion').angleTo(id)).toBeCloseTo((Math.PI / 2) * 0.85, 2);
     expect(readQ('RightArm.quaternion').angleTo(id)).toBeCloseTo((Math.PI / 2) * 0.06, 2);
     expect(readQ('Head.quaternion').angleTo(id)).toBeCloseTo((Math.PI / 2) * 0.14, 2);
+  });
+
+  it('configures RMB as a slow, thick, long forward vertical cleave with cooldown and LMB 3rd-hit finisher as a wide horizontal sweep', () => {
+    // RMB Giant Forward Vertical Line Cleave
+    expect(RMB_HEAVY_CLEAVE_CONFIG.cooldownSec).toBeGreaterThanOrEqual(3.0);
+    expect(RMB_HEAVY_CLEAVE_CONFIG.animSpeed).toBeLessThan(1.0);
+    expect(RMB_HEAVY_CLEAVE_CONFIG.animDurationSec).toBeGreaterThanOrEqual(0.75);
+    expect(RMB_HEAVY_CLEAVE_CONFIG.lineLengthBonus).toBeGreaterThanOrEqual(9.0);
+    expect(RMB_HEAVY_CLEAVE_CONFIG.lineHalfWidth).toBeGreaterThanOrEqual(1.8);
+    expect(RMB_HEAVY_CLEAVE_CONFIG.damageMultiplier).toBeGreaterThanOrEqual(1.8);
+
+    // LMB 5th-Hit Wide Horizontal Combo Finisher
+    expect(LMB_FINISHER_WIDE_CONFIG.comboHitCount).toBe(5);
+    expect(LMB_FINISHER_WIDE_CONFIG.finisherHitIndex).toBe(4);
+    expect(LMB_FINISHER_WIDE_CONFIG.hitMultipliers.length).toBe(5);
+    expect(LMB_FINISHER_WIDE_CONFIG.rangeBonus).toBeGreaterThanOrEqual(2.5);
+    expect(LMB_FINISHER_WIDE_CONFIG.coneAngleRad).toBeGreaterThan(Math.PI);
+    expect(LMB_FINISHER_WIDE_CONFIG.damageMultiplier).toBeGreaterThanOrEqual(1.8);
+
+    const fx = createShaderSlashArc(
+      new THREE.Vector3(0, 0, 0),
+      0,
+      0x38bdf8,
+      5.5,
+      0.06,
+      LMB_FINISHER_WIDE_CONFIG.vfxArcSpanRad,
+      LMB_FINISHER_WIDE_CONFIG.vfxDurationSec,
+      0.34
+    );
+    expect(fx.duration).toBeCloseTo(LMB_FINISHER_WIDE_CONFIG.vfxDurationSec, 3);
+    expect(() => fx.update(0.5, 0.016)).not.toThrow();
+  });
+
+  it('registers all 16 new long-legged Sketchfab heroines (11 Batch-4 + 5 Batch-3) at the front of the 56-hero roster with unique model keys', () => {
+    const expectedIds = [
+      'HinataBikini',
+      'RosalynxNuTuong',
+      'NuHoangRavenyth',
+      'HongDiepDaHoi',
+      'AerithHongY',
+      'CyberpunkHongAnh',
+      'TieuLocBikini',
+      'NgocDaoTienCo',
+      'ThanhNhaDuoiNgua',
+      'MyNhanHaiDao',
+      'HacNgocDaHoi',
+      'LuyenTruMitsuri',
+      'NuChienBinhCammy',
+      'HaiYenHaNhat',
+      'AnhKimHaiDao',
+      'HacSaBiAn',
+    ] as const;
+    expect(ALL_HERO_IDS.slice(0, 16)).toEqual(expectedIds);
+    for (const id of expectedIds) {
+      const def = HERO_CLASSES[id];
+      expect(def).toBeDefined();
+      expect(def.gender).toBe('female');
+      expect(def.modelKey.startsWith('Sf')).toBe(true);
+      expect(def.skills.length).toBeGreaterThanOrEqual(3);
+    }
   });
 });

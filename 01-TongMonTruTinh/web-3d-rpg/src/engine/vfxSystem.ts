@@ -277,6 +277,193 @@ export class VfxSystem {
     });
   }
 
+  /** Giant Slow Vertical Long-Line Cleave (Phá Không Trường Trảm — 1 thick, tall, ~13m long vertical beam splitting the ground forward!) */
+  spawnVerticalLongCleave(
+    origin: THREE.Vector3,
+    yaw: number,
+    color: number,
+    length = 13.0,
+    halfWidth = 2.1,
+    duration = 0.82
+  ): void {
+    // 1. Giant standing overhead vertical crescent slicing straight down from sky to earth
+    const overhead = createShaderSlashArc(origin, yaw, color, Math.min(5.2, length * 0.42), Math.PI * 0.49, Math.PI * 1.05, 0.54, 0.32);
+    this.scene.add(overhead.group);
+    this.effects.push({
+      obj: overhead.group,
+      elapsed: 0,
+      duration: overhead.duration,
+      update: overhead.update,
+    });
+
+    const gy = this.groundY(origin.x, origin.z);
+    const dirX = Math.sin(yaw);
+    const dirZ = Math.cos(yaw);
+
+    // Master container aligned cleanly to forward direction (+Z local = forward along yaw)
+    const root = new THREE.Group();
+    root.position.set(origin.x, gy, origin.z);
+    root.rotation.y = yaw;
+
+    // 2. Wide glowing outer ground fissure corridor (thick lane along ground!)
+    const outerWidth = halfWidth * 1.45;
+    const outerGeo = new THREE.PlaneGeometry(outerWidth, length);
+    outerGeo.rotateX(-Math.PI / 2);
+    outerGeo.translate(0, 0.14, length * 0.52);
+    const outerMat = new THREE.MeshBasicMaterial({
+      color,
+      side: THREE.DoubleSide,
+      transparent: true,
+      opacity: 0.88,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    const outerMesh = new THREE.Mesh(outerGeo, outerMat);
+    root.add(outerMesh);
+
+    // 3. Blazing white-hot inner razor fissure core right down the center
+    const coreGeo = new THREE.PlaneGeometry(halfWidth * 0.48, length * 1.02);
+    coreGeo.rotateX(-Math.PI / 2);
+    coreGeo.translate(0, 0.18, length * 0.52);
+    const coreMat = new THREE.MeshBasicMaterial({
+      color: 0xffffff,
+      side: THREE.DoubleSide,
+      transparent: true,
+      opacity: 0.96,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    const coreMesh = new THREE.Mesh(coreGeo, coreMat);
+    root.add(coreMesh);
+
+    // 4. Tall standing vertical sword-ki energy wall slicing vertically through the air along the entire ~13m forward line!
+    const wallHeight = 3.2;
+    const wallGeo = new THREE.PlaneGeometry(length, wallHeight);
+    wallGeo.rotateY(Math.PI / 2);
+    wallGeo.translate(0, wallHeight * 0.48, length * 0.52);
+    const wallMat = new THREE.MeshBasicMaterial({
+      color,
+      side: THREE.DoubleSide,
+      transparent: true,
+      opacity: 0.72,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    const wallMesh = new THREE.Mesh(wallGeo, wallMat);
+    root.add(wallMesh);
+
+    // 5. Inner bright white vertical spine curtain for crisp readability from 3rd-person camera
+    const spineGeo = new THREE.PlaneGeometry(length * 0.98, wallHeight * 0.62);
+    spineGeo.rotateY(Math.PI / 2);
+    spineGeo.translate(0, wallHeight * 0.34, length * 0.52);
+    const spineMat = new THREE.MeshBasicMaterial({
+      color: 0xfff7d6,
+      side: THREE.DoubleSide,
+      transparent: true,
+      opacity: 0.85,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    const spineMesh = new THREE.Mesh(spineGeo, spineMat);
+    root.add(spineMesh);
+
+    this.scene.add(root);
+    this.effects.push({
+      obj: root,
+      elapsed: 0,
+      duration,
+      update: (t) => {
+        // Fast forward tear (0 -> 0.24) then hold & fade out cleanly!
+        const tear = Math.min(1, t / 0.24);
+        const fade = t < 0.35 ? 1 : 1 - (t - 0.35) / 0.65;
+        const widthPulse = 1.0 + Math.sin(t * Math.PI) * 0.28;
+        outerMesh.scale.set(widthPulse, 1, 0.15 + tear * 0.85);
+        coreMesh.scale.set(1.0 - t * 0.42, 1, 0.15 + tear * 0.85);
+        wallMesh.scale.set(1, 0.45 + Math.sin(Math.min(1, t * 1.45) * Math.PI * 0.75) * 0.75, 0.15 + tear * 0.85);
+        spineMesh.scale.set(1, 0.35 + (1 - t * 0.5) * 0.85, 0.15 + tear * 0.85);
+        outerMat.opacity = 0.88 * Math.max(0, fade);
+        coreMat.opacity = 0.96 * Math.max(0, fade);
+        wallMat.opacity = 0.72 * Math.max(0, fade);
+        spineMat.opacity = 0.85 * Math.max(0, fade);
+      },
+    });
+
+    // 6. Staggered ground shockwave eruptions tearing straight forward along the 13m line!
+    const eruptCount = 5;
+    for (let i = 1; i <= eruptCount; i++) {
+      const dist = (length * i) / eruptCount;
+      const pt = new THREE.Vector3(origin.x + dirX * dist, gy, origin.z + dirZ * dist);
+      const localGy = this.groundY(pt.x, pt.z);
+      const ring = createShaderShockwave(pt, localGy, halfWidth * 1.25, color, 0.48 + i * 0.05);
+      ring.group.visible = false;
+      this.scene.add(ring.group);
+      this.effects.push({
+        obj: ring.group,
+        elapsed: -i * 0.035,
+        duration: ring.duration,
+        update: (t) => {
+          if (t < 0) {
+            ring.group.visible = false;
+            return;
+          }
+          ring.group.visible = true;
+          ring.update(t, 0.016);
+        },
+      });
+    }
+  }
+
+  /** Slow, wide, long-reach Horizontal Heavy Cleave (LMB 3rd-hit Combo Finisher!) */
+  spawnHeavyWideSlashArc(
+    origin: THREE.Vector3,
+    yaw: number,
+    color: number,
+    radius = 6.2,
+    arcSpan = Math.PI * 1.32,
+    duration = 0.58
+  ): void {
+    // 1. Primary wide sweeping crescent blade arc
+    const primary = createShaderSlashArc(origin, yaw, color, radius * 1.04, 0.06, arcSpan, duration, 0.34);
+    this.scene.add(primary.group);
+    this.effects.push({
+      obj: primary.group,
+      elapsed: 0,
+      duration: primary.duration,
+      update: primary.update,
+    });
+
+    // 2. Outer luminous shock crescent extending the long reach visually
+    const outerOrigin = origin.clone().add(new THREE.Vector3(0, 0.16, 0));
+    const outer = createShaderSlashArc(
+      outerOrigin,
+      yaw,
+      0xfff3c4,
+      radius * 1.14,
+      -0.05,
+      arcSpan * 0.94,
+      duration * 1.08,
+      0.66
+    );
+    this.scene.add(outer.group);
+    this.effects.push({
+      obj: outer.group,
+      elapsed: 0,
+      duration: outer.duration,
+      update: outer.update,
+    });
+
+    // 3. Expanding ground sweep shockwave matching the long cleave reach
+    const gy = this.groundY(origin.x, origin.z);
+    const wave = createShaderShockwave(origin, gy, radius * 0.96, color, duration * 0.92);
+    this.scene.add(wave.group);
+    this.effects.push({
+      obj: wave.group,
+      elapsed: 0,
+      duration: wave.duration,
+      update: wave.update,
+    });
+  }
+
   /** Naraka-style Vertical Overhead Cleave (Chém Dọc / Phá Không Trảm!) slicing straight down into the ground */
   spawnVerticalSlashArc(origin: THREE.Vector3, yaw: number, color: number, radius = 3.2): void {
     const fx = createShaderSlashArc(origin, yaw, color, radius * 1.05, Math.PI * 0.48);

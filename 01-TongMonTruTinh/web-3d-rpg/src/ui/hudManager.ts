@@ -67,6 +67,7 @@ export interface HudCallbacks {
   onSelectPreviewClass: (id: HeroClassId) => void;
   onStartNewGame: (id: HeroClassId, difficulty: DifficultyId) => void;
   onContinueGame: () => void;
+  onTriggerRmbSlash?: () => void;
   onTriggerSkill: (slot: 1 | 2 | 3) => void;
   onTriggerUltimate: () => void;
   onTriggerExtraSkill: () => void;
@@ -181,8 +182,8 @@ export class HudManager {
       <div id="title-screen" class="title-screen interactive hidden">
         <div class="title-header" style="display:flex;justify-content:space-between;align-items:flex-start;gap:14px">
           <div>
-            <h1 id="title-h1">ĐẠI LỤC THANH VÂN 3D — 6 ĐẠI VÙNG &amp; 40 NHÂN VẬT (37 NỮ · 3 NAM)</h1>
-            <p id="title-sub">37 Nữ Hiệp (Hạ Lam · Hiểu Vũ · Cổ Trang · Kỳ Bào · Tuyết Mai · Bạch Linh · Vampire · Hoodie · Jett) · Tủ Đồ 200 Outfit [O] · Ghép Skill [K]</p>
+            <h1 id="title-h1">ĐẠI LỤC THANH VÂN 3D — 6 ĐẠI VÙNG &amp; 56 NHÂN VẬT (53 NỮ · 3 NAM)</h1>
+            <p id="title-sub">53 Nữ Hiệp Chân Dài (Hinata · Rosalynx · Ravenyth · Aerith · Cyberpunk · Tiểu Lộc · Mitsuri · Cammy) · Katana Sci-Fi 3D · 200 Outfit [O]</p>
           </div>
           <div id="title-lang-switch" class="lang-pill-group">
             <button id="btn-lang-vi" class="lang-pill active">🇻🇳 Tiếng Việt</button>
@@ -195,7 +196,7 @@ export class HudManager {
             <h3>Điều Khiển Naraka × Where Winds Meet</h3>
             <div><span class="kbd">WASD</span> / <span class="kbd">Nhấp</span> <strong>Tự Khóa Camera 360°</strong> · Giữ <span class="kbd">Alt</span> hiện chuột · Chế độ 2 màn hình trong <span class="kbd">☰</span></div>
             <div><span class="kbd">Space</span> <strong>Nhảy 3 Tầng → Bay Khinh Công!</strong> · <span class="kbd">G</span> <strong>Ngự Phong Bay 360°</strong></div>
-            <div><span class="kbd">LMB</span> Chém Ngang · <span class="kbd">RMB</span> <strong>Chém Dọc</strong> · <span class="kbd">F</span> <strong>Đỡ Đòn Xanh</strong> · <span class="kbd">Shift</span> <strong>Né Đòn Đỏ</strong></div>
+            <div><span class="kbd">LMB</span> Combo 5 (Nhát 5 Chém Rộng) · <span class="kbd">RMB</span> <strong>Chém Dọc Đường Dài (CD 3.5s)</strong> · <span class="kbd">F</span> <strong>Đỡ Đòn Xanh</strong> · <span class="kbd">Shift</span> <strong>Né Đòn Đỏ</strong></div>
             <div><span class="kbd">1</span> <span class="kbd">2</span> <span class="kbd">3</span> Skill · <span class="kbd">4</span> <strong>Đại Chiêu 36 Nhân Vật</strong> · <span class="kbd">X</span> <strong>Bí Kíp / Ghép Chiêu!</strong></div>
             <div><span class="kbd">O</span> <strong>Tủ Đồ 200 Outfit (100 Sexy · 100 Tiên Hiệp)</strong> · <span class="kbd">K</span> <strong>Nâng &amp; Ghép Skill</strong></div>
             <div><span class="kbd">F1</span>–<span class="kbd">F4</span> / <span class="kbd">Z</span> <strong>Đổi Đội</strong> · <span class="kbd">U</span> <strong>36 Nhân Vật &amp; .VRM</strong> · <span class="kbd">P</span> <strong>Lưu</strong> · <span class="kbd">H</span> <strong>Ẩn HUD</strong></div>
@@ -530,14 +531,14 @@ export class HudManager {
     const h1 = this.root.querySelector('#title-h1');
     if (h1) {
       h1.textContent = isEn
-        ? 'AZURE CLOUD CONTINENT 3D — 6 REALMS & 40 HEROES (37F · 3M)'
-        : 'ĐẠI LỤC THANH VÂN 3D — 6 ĐẠI VÙNG & 40 NHÂN VẬT (37 NỮ · 3 NAM)';
+        ? 'AZURE CLOUD CONTINENT 3D — 6 REALMS & 56 HEROES (53F · 3M)'
+        : 'ĐẠI LỤC THANH VÂN 3D — 6 ĐẠI VÙNG & 56 NHÂN VẬT (53 NỮ · 3 NAM)';
     }
     const sub = this.root.querySelector('#title-sub');
     if (sub) {
       sub.textContent = isEn
-        ? '37 Heroines (Ha Lam · Ling Xiaoyu · Ancient Immortal · Mai Qipao · Mielsie · Bach Linh · Vampire · Jett) · 200 Outfits [O] · Skill Forge [K]'
-        : '37 Nữ Hiệp (Hạ Lam · Hiểu Vũ · Cổ Trang · Kỳ Bào · Tuyết Mai · Bạch Linh · Vampire · Hoodie · Jett) · Tủ Đồ 200 Outfit [O] · Ghép Skill [K]';
+        ? '53 Heroines (Hinata · Rosalynx · Ravenyth · Aerith · Cyberpunk · Deer Girl · Mitsuri · Cammy) · 3D Sci-Fi Katana · 200 Outfits [O]'
+        : '53 Nữ Hiệp Chân Dài (Hinata · Rosalynx · Ravenyth · Aerith · Cyberpunk · Tiểu Lộc · Mitsuri · Cammy) · Katana Sci-Fi 3D · 200 Outfit [O]';
     }
     const diffHead = this.root.querySelector('#title-diff-heading');
     if (diffHead) diffHead.textContent = isEn ? 'Select Starting Difficulty' : 'Chọn Độ Khó Khởi Đầu';
@@ -685,10 +686,16 @@ export class HudManager {
       : 'Bí Kíp / Hợp Kích (Phím X · Mở [K] để Nâng Cấp & Ghép Skill)';
 
     bar.innerHTML = `
-      <div class="skill-slot" data-slot="basic" title="Chém Ngang Combo 3 (Chuột Trái / J) · Chém Dọc Phá Không Trảm (Chuột Phải)">
-        <span class="skill-key">L/R</span>
+      <div class="skill-slot" data-slot="basic" title="Combo 5 Đòn Chuột Trái / J — Nhát thứ 5 kết liễu chém ngang cực rộng (~220°)!">
+        <span class="skill-key">LMB</span>
         <span class="skill-icon">⚔️</span>
-        <span class="skill-cost">Ngang/Dọc</span>
+        <span class="skill-cost">Combo 5</span>
+      </div>
+      <div class="skill-slot" data-slot="rmb" style="border-color:#f59e0b" title="⚡ Phá Không Trường Trảm (Chuột Phải · CD 3.5s) — Chém chậm 1 phát bổ dọc xẻ 1 đường kiếm khí dài to (~13m) thẳng về trước, sát thương 1.95x!">
+        <span class="skill-key">RMB</span>
+        <span class="skill-icon">🗡️</span>
+        <span class="skill-cost">Chém Dọc</span>
+        <div class="skill-cd-overlay hidden" id="cd-slot-rmb"></div>
       </div>
       ${cls.skills
         .map((s) => {
@@ -762,7 +769,9 @@ export class HudManager {
         return;
       }
       el.addEventListener('click', () => {
-        if (slot === '1' || slot === '2' || slot === '3') {
+        if (slot === 'rmb') {
+          this.cb.onTriggerRmbSlash?.();
+        } else if (slot === '1' || slot === '2' || slot === '3') {
           this.cb.onTriggerSkill(Number(slot) as 1 | 2 | 3);
         } else if (slot === '4') {
           this.cb.onTriggerUltimate();
@@ -783,7 +792,7 @@ export class HudManager {
     player: PlayerState,
     quest: QuestState,
     blueprint: DungeonBlueprint,
-    cooldowns: { s1: number; s2: number; s3: number; ult: number; charge: number; extra?: number; parry?: number; parryActive?: boolean; dash: number },
+    cooldowns: { rmb?: number; s1: number; s2: number; s3: number; ult: number; charge: number; extra?: number; parry?: number; parryActive?: boolean; dash: number },
     interactLabel: string | null,
     boss: EnemyEntity | undefined,
     playerInBossZone: boolean,
@@ -910,6 +919,7 @@ export class HudManager {
         el.classList.add('hidden');
       }
     };
+    setCd('cd-slot-rmb', cooldowns.rmb ?? 0);
     setCd('cd-slot-1', cooldowns.s1);
     setCd('cd-slot-2', cooldowns.s2);
     setCd('cd-slot-3', cooldowns.s3);
