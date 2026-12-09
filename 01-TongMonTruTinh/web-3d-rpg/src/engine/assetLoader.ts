@@ -56,12 +56,9 @@ export type CharacterModelKey =
   | 'SfBlackBikini'
   | 'SfRosalynxPink'
   | 'SfRuffleDress'
-  | 'SfRavenythEmpress'
   | 'SfSexyDressWoman'
   | 'SfAerithDress'
   | 'SfCyberpunkWomen'
-  | 'SfBikiniDeer'
-  | 'SfStylizedWomen'
   | 'SfHinataBikini'
   | 'SfStylizedTpose'
   | 'SfEleganceSimplicity'
@@ -207,12 +204,9 @@ const CHARACTER_PATHS: Record<CharacterModelKey, string> = {
   SfBlackBikini: '/models/sketchfab/sf_black_bikini.glb',
   SfRosalynxPink: '/models/sketchfab/sf_rosalynx_pink.glb',
   SfRuffleDress: '/models/sketchfab/sf_ruffle_dress.glb',
-  SfRavenythEmpress: '/models/sketchfab/sf_ravenyth_empress.glb',
   SfSexyDressWoman: '/models/sketchfab/sf_sexy_dress_woman.glb',
   SfAerithDress: '/models/sketchfab/sf_aerith_dress.glb',
   SfCyberpunkWomen: '/models/sketchfab/sf_cyberpunk_women.glb',
-  SfBikiniDeer: '/models/sketchfab/sf_bikini_deer.glb',
-  SfStylizedWomen: '/models/sketchfab/sf_stylized_women.glb',
   SfHinataBikini: '/models/sketchfab/sf_hinata_bikini.glb',
   SfStylizedTpose: '/models/sketchfab/sf_stylized_tpose.glb',
   SfEleganceSimplicity: '/models/sketchfab/sf_elegance_simplicity.glb',
@@ -715,7 +709,8 @@ const LIMB_OFFSET_PARENT: Record<string, string> = {
  */
 export function extractBindPoseOffsets(
   modelRoot: THREE.Object3D,
-  includeArms: boolean | 'leftOnly' | 'rightOnly' = true
+  includeArms: boolean | 'leftOnly' | 'rightOnly' = true,
+  includeLegs = true
 ): Map<string, THREE.Quaternion> {
   modelRoot.updateMatrixWorld(true);
   const byNorm = new Map<string, THREE.Object3D>();
@@ -737,6 +732,8 @@ export function extractBindPoseOffsets(
       if (includeArms === false) continue;
       if (includeArms === 'leftOnly' && !boneKey.startsWith('left')) continue;
       if (includeArms === 'rightOnly' && !boneKey.startsWith('right')) continue;
+    } else if (!includeLegs) {
+      continue;
     }
     const boneObj = byNorm.get(boneKey);
     const childObj = byNorm.get(spec.child);
@@ -1727,37 +1724,14 @@ export class AssetLibrary {
         'SfSexyDressWoman',
         'SfAerithDress',
         'SfCyberpunkWomen',
-        'SfBikiniDeer',
-        'SfStylizedWomen',
         'SfHinataBikini',
         'SfStylizedTpose',
         'SfEleganceSimplicity',
       ]);
-      if (key === 'SfRavenythEmpress') {
+      if (freeArmKeys.has(key)) {
+        // All active Sketchfab heroines (including DQS-normalized Hinata, Aerith, Thanh Nha, Hac Ngoc, Hong Diep, Rosalynx) -> 100% free-arm & full-stride!
         retargetOpts = {
-          bindPoseOffsets: extractBindPoseOffsets(cloned, false),
-          leftArmDeltaBlend: 0.04,
-          rightArmDeltaBlend: 0.22,
-          legDeltaBlend: 0.16,
-        };
-      } else if (key === 'SfSexyDressWoman') {
-        // A-pose arms need bindPoseOffsets(true) so arms hang cleanly at sides & swing freely (never bent behind back!),
-        // while front-back stiletto heels use gentle legDeltaBlend so heels never stretch!
-        retargetOpts = {
-          bindPoseOffsets: extractBindPoseOffsets(cloned, true),
-          armDeltaBlend: 1.0,
-          legDeltaBlend: 0.22,
-        };
-      } else if (key === 'SfBikiniDeer' || key === 'SfStylizedWomen' || key === 'SfRosalynxPink') {
-        // Close-arms / tucked-back-arms / runway-stride sculpts: smooth breathing & stride with ZERO hip-arm or knee twist!
-        retargetOpts = {
-          bindPoseOffsets: extractBindPoseOffsets(cloned, false),
-          armDeltaBlend: key === 'SfRosalynxPink' ? 0.28 : 0.16,
-          legDeltaBlend: key === 'SfRosalynxPink' ? 0.26 : 0.22,
-        };
-      } else if (freeArmKeys.has(key)) {
-        retargetOpts = {
-          bindPoseOffsets: extractBindPoseOffsets(cloned, true),
+          bindPoseOffsets: extractBindPoseOffsets(cloned, true, true),
           armDeltaBlend: 1.0,
           legDeltaBlend: 1.0,
         };

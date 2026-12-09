@@ -25,6 +25,9 @@ const LEGACY_HERO_ID_MIGRATION: Record<string, HeroClassId> = {
   BongChuyenHaNhat: 'BongChuyenHaNhatV2',
   CuuViBachHo: 'KiemTu',
   HaiLamBikini: 'HaiYenHaNhat',
+  NuHoangRavenyth: 'HacNgocDaHoi',
+  TieuLocBikini: 'HaiYenHaNhat',
+  MyNhanHaiDao: 'AnhKimHaiDao',
 };
 
 /** Maps retired Sketchfab hero IDs onto their preserved VRM Nguyên Khối equivalents (or KiemTu fallback). */

@@ -972,7 +972,7 @@ describe('Thanh Van Bi Canh 3D - Core RPG Engine & Transforming Hengdao', () => 
   it('manages 40-Hero Genshin Quick-Swap Party state, off-field cooldowns, energy orb sharing & zone grass palettes', () => {
     const p = createInitialPlayerState('KiemTu', 'tu_la');
     const roster = createPartyRoster(p);
-    expect(Object.keys(roster).length).toBe(56);
+    expect(Object.keys(roster).length).toBe(53);
     expect(Object.keys(roster).sort()).toEqual([...ALL_HERO_IDS].sort());
 
     const activeCds: { skillCds: [number, number, number]; ultCd: number; chargeCd: number } = {
@@ -1054,10 +1054,10 @@ describe('Thanh Van Bi Canh 3D - Core RPG Engine & Transforming Hengdao', () => 
     expect(() => audio.updateBgm(0.016, true, true)).not.toThrow();
   });
 
-  it('defines 56 unique Playable Heroes (53 Female + 3 Male with 29 Custom/Sketchfab + 3 VRM Originals sorted first), 36 unique Ultimates & 4 Water Reactions', () => {
-    expect(ALL_HERO_IDS.length).toBe(56);
-    // First 32 slots are the 29 Custom/Sketchfab heroines + 3 VRM Nguyên Khối Originals paired up front!
-    for (let i = 0; i < 32; i++) {
+  it('defines 53 unique Playable Heroes (50 Female + 3 Male with 26 Custom/Sketchfab + 3 VRM Originals sorted first), 36 unique Ultimates & 4 Water Reactions', () => {
+    expect(ALL_HERO_IDS.length).toBe(53);
+    // First 29 slots are the 26 Custom/Sketchfab heroines + 3 VRM Nguyên Khối Originals paired up front!
+    for (let i = 0; i < 29; i++) {
       const mk = HERO_CLASSES[ALL_HERO_IDS[i]].modelKey;
       expect(mk.startsWith('Sf') || mk.startsWith('VrmReview')).toBe(true);
     }
@@ -1075,9 +1075,9 @@ describe('Thanh Van Bi Canh 3D - Core RPG Engine & Transforming Hengdao', () => 
       modelKeys.add(hero.modelKey);
       ultKinds.add(hero.ultimate.kind);
     }
-    expect(femaleCount).toBe(53);
+    expect(femaleCount).toBe(50);
     expect(maleCount).toBe(3);
-    expect(modelKeys.size).toBe(56);
+    expect(modelKeys.size).toBe(53);
     expect(ultKinds.size).toBe(36);
 
     const squad = buildDefaultSquadFor('ThuyTien');
@@ -1666,18 +1666,15 @@ describe('Thanh Van Bi Canh 3D - Core RPG Engine & Transforming Hengdao', () => 
     expect(() => fx.update(0.5, 0.016)).not.toThrow();
   });
 
-  it('registers all 16 new long-legged Sketchfab heroines (11 Batch-4 + 5 Batch-3) at the front of the 56-hero roster with unique model keys', () => {
+  it('registers all 13 active long-legged Sketchfab heroines (8 Batch-4 + 5 Batch-3) at the front of the 53-hero roster and migrates retired IDs safely', () => {
     const expectedIds = [
       'HinataBikini',
       'RosalynxNuTuong',
-      'NuHoangRavenyth',
       'HongDiepDaHoi',
       'AerithHongY',
       'CyberpunkHongAnh',
-      'TieuLocBikini',
       'NgocDaoTienCo',
       'ThanhNhaDuoiNgua',
-      'MyNhanHaiDao',
       'HacNgocDaHoi',
       'LuyenTruMitsuri',
       'NuChienBinhCammy',
@@ -1685,7 +1682,7 @@ describe('Thanh Van Bi Canh 3D - Core RPG Engine & Transforming Hengdao', () => 
       'AnhKimHaiDao',
       'HacSaBiAn',
     ] as const;
-    expect(ALL_HERO_IDS.slice(0, 16)).toEqual(expectedIds);
+    expect(ALL_HERO_IDS.slice(0, 13)).toEqual(expectedIds);
     for (const id of expectedIds) {
       const def = HERO_CLASSES[id];
       expect(def).toBeDefined();
@@ -1693,5 +1690,8 @@ describe('Thanh Van Bi Canh 3D - Core RPG Engine & Transforming Hengdao', () => 
       expect(def.modelKey.startsWith('Sf')).toBe(true);
       expect(def.skills.length).toBeGreaterThanOrEqual(3);
     }
+    expect(migrateLegacyHeroClassId('NuHoangRavenyth')).toBe('HacNgocDaHoi');
+    expect(migrateLegacyHeroClassId('TieuLocBikini')).toBe('HaiYenHaNhat');
+    expect(migrateLegacyHeroClassId('MyNhanHaiDao')).toBe('AnhKimHaiDao');
   });
 });

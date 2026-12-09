@@ -7,7 +7,7 @@ Tài liệu này liệt kê đầy đủ toàn bộ model 3D, animation, texture
 
 ---
 
-## 1. 40 Nhân Vật Chơi Được (`HERO_CLASSES`)
+## 1. 53 Nhân Vật Chơi Được (`HERO_CLASSES`)
 
 ### 1.1. 4 Nhân Vật Mới & Custom (Sketchfab có link + `asset_store/woman_01/`)
 
@@ -30,44 +30,70 @@ Tài liệu này liệt kê đầy đủ toàn bộ model 3D, animation, texture
 | 10 | `ThieuNuPunk` | **Lam Yên** | `sketchfab/sf_punk_girl.glb` | [`asset_store/sketchfab_originals/sf_punk_girl.glb`](./asset_store/sketchfab_originals/sf_punk_girl.glb) | Chuẩn hóa hình thể & chân dài VRM-body |
 | 11 | `DaMiHoangHon` | **Hồng Diệp** | `sketchfab/sf_sexy_girl.glb` | [`asset_store/sketchfab_originals/sf_sexy_girl.glb`](./asset_store/sketchfab_originals/sf_sexy_girl.glb) | Chuẩn hóa hình thể & bodysuit VRM-body |
 | 12 | `VuNuLeggings` | **Tử Hồng** | `sketchfab/sf_leggings_girl.glb` | [`asset_store/sketchfab_originals/sf_leggings_girl.glb`](./asset_store/sketchfab_originals/sf_leggings_girl.glb) | Chuẩn hóa hình thể VRM-body |
-| 13 | `CoBeKeoNgot` | **Mộng Vi** | `sketchfab/sf_just_a_girl.glb` | [`asset_store/sketchfab_originals/sf_just_a_girl.glb`](./asset_store/sketchfab_originals/sf_just_a_girl.glb) | Chuẩn hóa hình thể VRM-body |
+| 13 | `CoBeKeoNgot` | **Mộng Vi** | `sketchfab/sf_just_a_girl.glb` | [`asset_store/sketchfab_originals/sf_just_a_girl.glb`](./asset_store/sketchfab_originals/sf_just_a_girl.glb) | Chuẩn hóa hình thể & chân dài VRM-body |
 
-### 1.3. 3 Nhân Vật VRM Nguyên Khối (Không có URL trong script → Lưu nguyên bản trong `asset_store/vrm_originals/`)
+### 1.3. 13 Nữ Hiệp Sketchfab Chân Dài Đợt 2 (Đang Hoạt Động — Lưu bản `.glb` trong `asset_store/sketchfab_originals/`)
+
+| # | Hero ID | Tên Nhân Vật | File Trong Game (`public/models/`) | Kho Lưu Trữ Bản Lưu | Ghi Chú (`scripts/fix-new-sketchfab-models.mjs`) |
+|---:|---|---|---|---|---|
+| 14 | `LuyenTruMitsuri` | **Mitsuri · Luyến Trụ** | `sketchfab/sf_mitsuri_bikini.glb` | [`asset_store/sketchfab_originals/sf_mitsuri_bikini.glb`](./asset_store/sketchfab_originals/sf_mitsuri_bikini.glb) | Free-arm rig chuẩn, 4.84 MiB |
+| 15 | `NuChienBinhCammy` | **Cammy · Đặc Nhiệm Xoáy Tiễn** | `sketchfab/sf_cammy_bikini.glb` | [`asset_store/sketchfab_originals/sf_cammy_bikini.glb`](./asset_store/sketchfab_originals/sf_cammy_bikini.glb) | DQS T-pose→A-pose -52° + sửa vai/nách mượt & khóa cằm Head, 2.10 MiB |
+| 16 | `HaiYenHaNhat` | **Hải Yến · Vũ Cơ Biển Xanh** | `sketchfab/sf_bikini_summer2.glb` | [`asset_store/sketchfab_originals/sf_bikini_summer2.glb`](./asset_store/sketchfab_originals/sf_bikini_summer2.glb) | Free-arm rig chuẩn, 1.49 MiB |
+| 17 | `AnhKimHaiDao` | **Ánh Kim · Nữ Thần Nắng Vàng** | `sketchfab/sf_blonde_bikini.glb` | [`asset_store/sketchfab_originals/sf_blonde_bikini.glb`](./asset_store/sketchfab_originals/sf_blonde_bikini.glb) | DQS T-pose→A-pose -52° + sửa vai/nách mượt & cắt viền vai thừa Prim[1], 1.75 MiB |
+| 18 | `HacSaBiAn` | **Hắc Sa · Ảnh Kiếm Bịt Mắt** | `sketchfab/sf_black_bikini.glb` | [`asset_store/sketchfab_originals/sf_black_bikini.glb`](./asset_store/sketchfab_originals/sf_black_bikini.glb) | DQS T-pose→A-pose -52° + sửa vai/nách mượt & cắt viền vai thừa Prim[1], 1.59 MiB |
+| 19 | `RosalynxNuTuong` | **Rosalynx · Hồng Bạo Nữ Tướng** | `sketchfab/sf_rosalynx_pink.glb` | [`asset_store/sketchfab_originals/sf_rosalynx_pink.glb`](./asset_store/sketchfab_originals/sf_rosalynx_pink.glb) | DQS mở dáng bước chéo + tách sạch tóc hồng + xóa dải ren thừa sau đùi |
+| 20 | `HacNgocDaHoi` | **Hắc Ngọc · Dạ Hội Siêu Mẫu** | `sketchfab/sf_ruffle_dress.glb` | [`asset_store/sketchfab_originals/sf_ruffle_dress.glb`](./asset_store/sketchfab_originals/sf_ruffle_dress.glb) | DQS khép chân 29cm→15cm (hết đi 2 hàng) + tách váy bèo |
+| 21 | `HongDiepDaHoi` | **Hồng Điệp · Váy Đỏ Dạ Vũ** | `sketchfab/sf_sexy_dress_woman.glb` | [`asset_store/sketchfab_originals/sf_sexy_dress_woman.glb`](./asset_store/sketchfab_originals/sf_sexy_dress_woman.glb) | DQS mở chân bước chéo + chuẩn hóa tay & váy đỏ |
+| 22 | `AerithHongY` | **Aerith · Hồng Y Thánh Nữ** | `sketchfab/sf_aerith_dress.glb` | [`asset_store/sketchfab_originals/sf_aerith_dress.glb`](./asset_store/sketchfab_originals/sf_aerith_dress.glb) | Giữ nguyên 9 primitive/material, sửa xương tay A-pose & khóa váy đỏ |
+| 23 | `CyberpunkHongAnh` | **Hồng Ảnh · Sát Thủ Cyberpunk** | `sketchfab/sf_cyberpunk_women.glb` | [`asset_store/sketchfab_originals/sf_cyberpunk_women.glb`](./asset_store/sketchfab_originals/sf_cyberpunk_women.glb) | Free-arm rig chuẩn, 1.64 MiB |
+| 24 | `HinataBikini` | **Hinata · Bạch Nhãn Nhu Quyền** | `sketchfab/sf_hinata_bikini.glb` | [`asset_store/sketchfab_originals/sf_hinata_bikini.glb`](./asset_store/sketchfab_originals/sf_hinata_bikini.glb) | Cân tỉ lệ chân 50.5% + sửa vai cầu tròn & DQS hạ tay A-pose |
+| 25 | `NgocDaoTienCo` | **Ngọc Đào · Kim Quang Tiên Cơ** | `sketchfab/sf_stylized_tpose.glb` | [`asset_store/sketchfab_originals/sf_stylized_tpose.glb`](./asset_store/sketchfab_originals/sf_stylized_tpose.glb) | Re-weight giải phẫu 2 nách/vai mượt + khóa ngực bikini & tóc hồng sau lưng, 1.43 MiB |
+| 26 | `ThanhNhaDuoiNgua` | **Thanh Nhã · Kiếm Vũ Thanh Lịch** | `sketchfab/sf_elegance_simplicity.glb` | [`asset_store/sketchfab_originals/sf_elegance_simplicity.glb`](./asset_store/sketchfab_originals/sf_elegance_simplicity.glb) | Topological arm flood-fill + DQS duỗi tay & khép chân trái |
+
+### 1.4. 3 Nhân Vật VRM Nguyên Khối (Không có URL trong script → Lưu nguyên bản trong `asset_store/vrm_originals/`)
 
 | # | Hero ID | Tên Nhân Vật | File Trong Game (`public/models/`) | Kho Lưu Trữ Bản Gốc | Metadata Nhúng (Title / Author) |
 |---:|---|---|---|---|---|
-| 14 | `ChienCoAnhDaoV2` | **Anh Đào (Nguyên Khối)** | `vrm/vrm_review_anhdao.vrm` | [`asset_store/vrm_originals/vrm_review_anhdao.vrm`](./asset_store/vrm_originals/vrm_review_anhdao.vrm) | `AvatarSample_B` · VRoid |
-| 15 | `BongChuyenHaNhatV2` | **Hạ Vũ (Nguyên Khối)** | `vrm/vrm_review_havu.vrm` | [`asset_store/vrm_originals/vrm_review_havu.vrm`](./asset_store/vrm_originals/vrm_review_havu.vrm) | `AvatarSample_A` · VRoid |
-| 16 | `TuyetMaiMielsieV2` | **Tuyết Mai (Nguyên Khối)** | `vrm/vrm_review_tuyetmai.vrm` | [`asset_store/vrm_originals/vrm_review_tuyetmai.vrm`](./asset_store/vrm_originals/vrm_review_tuyetmai.vrm) | `alice` · ailm32442 |
+| 27 | `ChienCoAnhDaoV2` | **Anh Đào (Nguyên Khối)** | `vrm/vrm_review_anhdao.vrm` | [`asset_store/vrm_originals/vrm_review_anhdao.vrm`](./asset_store/vrm_originals/vrm_review_anhdao.vrm) | `AvatarSample_B` · VRoid |
+| 28 | `BongChuyenHaNhatV2` | **Hạ Vũ (Nguyên Khối)** | `vrm/vrm_review_havu.vrm` | [`asset_store/vrm_originals/vrm_review_havu.vrm`](./asset_store/vrm_originals/vrm_review_havu.vrm) | `AvatarSample_A` · VRoid |
+| 29 | `TuyetMaiMielsieV2` | **Tuyết Mai (Nguyên Khối)** | `vrm/vrm_review_tuyetmai.vrm` | [`asset_store/vrm_originals/vrm_review_tuyetmai.vrm`](./asset_store/vrm_originals/vrm_review_tuyetmai.vrm) | `alice` · ailm32442 |
 
-### 1.4. 24 Nhân Vật VRM Gốc Thanh Vân Bí Cảnh (Có đầy đủ link tải trực tiếp từ HuggingFace)
+### 1.5. 24 Nhân Vật VRM Gốc Thanh Vân Bí Cảnh (Có đầy đủ link tải trực tiếp từ HuggingFace)
 
 | # | Hero ID | Tên Nhân Vật | File Trong Game (`public/models/`) | Link Tải Trực Tiếp | Tác Giả (VRM Meta) |
 |---:|---|---|---|---|---|
-| 17 | `KiemTu` | **Bạch Tuyết Nhi** | `vrm/jk_black_long.vrm` | https://huggingface.co/datasets/ayyappanallamothu4/vrm-premium-models/resolve/main/22.vrm | 水銀メイド |
-| 18 | `AnhTu` | **Tô Mộc Tuyết** | `vrm/jk_black_bob.vrm` | https://huggingface.co/datasets/ayyappanallamothu4/vrm-premium-models/resolve/main/8.vrm | 水銀メイド |
-| 19 | `PhapTu` | **Lâm Thanh Nguyệt** | `vrm/vrm_flame_girl.vrm` | https://huggingface.co/datasets/ayyappanallamothu4/vrm-premium-models/resolve/main/18.vrm | 水銀メイド |
-| 20 | `LoiCo` | **Lôi Thanh Dao** | `vrm/vrm_thunder_girl.vrm` | https://huggingface.co/datasets/ayyappanallamothu4/vrm-premium-models/resolve/main/33.vrm | AnimeFreak |
-| 21 | `ThuyTien` | **Thẩm Thủy Liên** | `vrm/vrm_water_girl.vrm` | https://huggingface.co/datasets/shuaishuaicdp/VRM/resolve/main/6231013805233726257.vrm | とまこ |
-| 22 | `HuyetAnh` | **Sở Hồng Loan** | `vrm/vrm_blood_girl.vrm` | https://huggingface.co/datasets/ayyappanallamothu4/vrm-premium-models/resolve/main/27.vrm | animefreak |
-| 23 | `NhamSu` | **Mộ Dung Cẩm** | `vrm/vrm_hanfu_red.vrm` | https://huggingface.co/datasets/ayyappanallamothu4/vrm-premium-models/resolve/main/32.vrm | VRoid Hub |
-| 24 | `TinhHa` | **Hạ Tinh Hà** | `vrm/vrm_starlight.vrm` | https://huggingface.co/datasets/ayyappanallamothu4/vrm-premium-models/resolve/main/6.vrm | Anime freak |
-| 25 | `MieuTien` | **Bạch Linh Miêu** | `vrm/vrm_cat_qipao.vrm` | https://huggingface.co/datasets/ayyappanallamothu4/vrm-premium-models/resolve/main/21.vrm | Rurune |
-| 26 | `HaNhatDao` | **Hạ Nhật Dao** | `vrm/vrm_summer_mini.vrm` | https://huggingface.co/datasets/ayyappanallamothu4/vrm-premium-models/resolve/main/12.vrm | animefreak |
-| 27 | `LinhSanNhi` | **Linh San Nhi** | `vrm/vrm_summer_short.vrm` | https://huggingface.co/datasets/ayyappanallamothu4/vrm-premium-models/resolve/main/13.vrm | AnimeFreak |
-| 28 | `CuuViHo` | **Tô Cửu Vĩ** | `vrm/vrm_fox_fairy.vrm` | https://huggingface.co/datasets/ayyappanallamothu4/vrm-premium-models/resolve/main/20.vrm | AnimeFreak |
-| 29 | `MongDiep` | **Hoa Mộng Điệp** | `vrm/vrm_odango_girl.vrm` | https://huggingface.co/datasets/shuaishuaicdp/VRM/resolve/main/7759704671414503471.vrm | とまこ |
-| 30 | `DaoNguyetLy` | **Đào Nguyệt Ly** | `vrm/vrm_flower_girl.vrm` | https://huggingface.co/datasets/shuaishuaicdp/VRM/resolve/main/7059432225102797152.vrm | とまこ |
-| 31 | `MacDiepYen` | **Mặc Điệp Yến** | `vrm/vrm_midriff_shorts.vrm` | https://huggingface.co/datasets/chienngoc2/immergo-vrm-assets/resolve/main/Erika_Outfit2.vrm | pixiv VRoid Project |
-| 32 | `MieuHaSan` | **Miêu Hạ San** | `vrm/vrm_beach_bikini.vrm` | https://huggingface.co/datasets/chienngoc2/immergo-vrm-assets/resolve/main/YumiOurfit2.vrm | pixiv VRoid Project |
-| 33 | `DaMieuLinh` | **Dạ Miêu Linh** | `vrm/vrm_goth_cat_mini.vrm` | https://huggingface.co/camenduru/vrm/resolve/main/1523055959633311930.vrm | Lucky |
-| 34 | `LamDaoTien` | **Lâm Đào Tiên** | `vrm/vrm_pink_strapless.vrm` | https://huggingface.co/camenduru/vrm/resolve/main/394038051522433296.vrm | Dahlia // Reira |
-| 35 | `TuViNhi` | **Tử Vi Nhi** | `vrm/vrm_violet_fantasy.vrm` | https://huggingface.co/datasets/sp2772/VIVIAN_VRM/resolve/main/vivian.vrm | moHoYo (fan VRM) |
-| 36 | `PhuongKimHoang` | **Phượng Kim Hoàng** | `vrm/vrm_phoenix_goddess.vrm` | https://huggingface.co/datasets/chienngoc2/immergo-vrm-assets/resolve/main/phuongkimhoang.vrm | SP |
-| 37 | `BachNgungBang` | **Bạch Ngưng Băng** | `vrm/vrm_abyss_empress.vrm` | https://huggingface.co/datasets/chienngoc2/immergo-vrm-assets/resolve/main/bainingning.vrm | 魔白ごしっく |
-| 38 | `KimonoKiem` | **Lý Thanh Phong** *(Nam)* | `vrm/savi_xianyi.vrm` | https://huggingface.co/datasets/ayyappanallamothu4/vrm-premium-models/resolve/main/29.vrm | siroihakumai |
-| 39 | `HanPhucDao` | **Triệu Vô Cực** *(Nam)* | `vrm/savi_china.vrm` | https://huggingface.co/datasets/ayyappanallamothu4/vrm-premium-models/resolve/main/10.vrm | siroihakumai |
-| 40 | `ChienGiapMa` | **Lục Hắc Uyên** *(Nam)* | `vrm/savi_battle.vrm` | https://huggingface.co/datasets/ayyappanallamothu4/vrm-premium-models/resolve/main/25.vrm | siroihakumai |
+| 30 | `KiemTu` | **Bạch Tuyết Nhi** | `vrm/jk_black_long.vrm` | https://huggingface.co/datasets/ayyappanallamothu4/vrm-premium-models/resolve/main/22.vrm | 水銀メイド |
+| 31 | `AnhTu` | **Tô Mộc Tuyết** | `vrm/jk_black_bob.vrm` | https://huggingface.co/datasets/ayyappanallamothu4/vrm-premium-models/resolve/main/8.vrm | 水銀メイド |
+| 32 | `PhapTu` | **Lâm Thanh Nguyệt** | `vrm/vrm_flame_girl.vrm` | https://huggingface.co/datasets/ayyappanallamothu4/vrm-premium-models/resolve/main/18.vrm | 水銀メイド |
+| 33 | `LoiCo` | **Lôi Thanh Dao** | `vrm/vrm_thunder_girl.vrm` | https://huggingface.co/datasets/ayyappanallamothu4/vrm-premium-models/resolve/main/33.vrm | AnimeFreak |
+| 34 | `ThuyTien` | **Thẩm Thủy Liên** | `vrm/vrm_water_girl.vrm` | https://huggingface.co/datasets/shuaishuaicdp/VRM/resolve/main/6231013805233726257.vrm | とまこ |
+| 35 | `HuyetAnh` | **Sở Hồng Loan** | `vrm/vrm_blood_girl.vrm` | https://huggingface.co/datasets/ayyappanallamothu4/vrm-premium-models/resolve/main/27.vrm | animefreak |
+| 36 | `NhamSu` | **Mộ Dung Cẩm** | `vrm/vrm_hanfu_red.vrm` | https://huggingface.co/datasets/ayyappanallamothu4/vrm-premium-models/resolve/main/32.vrm | VRoid Hub |
+| 37 | `TinhHa` | **Hạ Tinh Hà** | `vrm/vrm_starlight.vrm` | https://huggingface.co/datasets/ayyappanallamothu4/vrm-premium-models/resolve/main/6.vrm | Anime freak |
+| 38 | `MieuTien` | **Bạch Linh Miêu** | `vrm/vrm_cat_qipao.vrm` | https://huggingface.co/datasets/ayyappanallamothu4/vrm-premium-models/resolve/main/21.vrm | Rurune |
+| 39 | `HaNhatDao` | **Hạ Nhật Dao** | `vrm/vrm_summer_mini.vrm` | https://huggingface.co/datasets/ayyappanallamothu4/vrm-premium-models/resolve/main/12.vrm | animefreak |
+| 40 | `LinhSanNhi` | **Linh San Nhi** | `vrm/vrm_summer_short.vrm` | https://huggingface.co/datasets/ayyappanallamothu4/vrm-premium-models/resolve/main/13.vrm | AnimeFreak |
+| 41 | `CuuViHo` | **Tô Cửu Vĩ** | `vrm/vrm_fox_fairy.vrm` | https://huggingface.co/datasets/ayyappanallamothu4/vrm-premium-models/resolve/main/20.vrm | AnimeFreak |
+| 42 | `MongDiep` | **Hoa Mộng Điệp** | `vrm/vrm_odango_girl.vrm` | https://huggingface.co/datasets/shuaishuaicdp/VRM/resolve/main/7759704671414503471.vrm | とまこ |
+| 43 | `DaoNguyetLy` | **Đào Nguyệt Ly** | `vrm/vrm_flower_girl.vrm` | https://huggingface.co/datasets/shuaishuaicdp/VRM/resolve/main/7059432225102797152.vrm | とまこ |
+| 44 | `MacDiepYen` | **Mặc Điệp Yến** | `vrm/vrm_midriff_shorts.vrm` | https://huggingface.co/datasets/chienngoc2/immergo-vrm-assets/resolve/main/Erika_Outfit2.vrm | pixiv VRoid Project |
+| 45 | `MieuHaSan` | **Miêu Hạ San** | `vrm/vrm_beach_bikini.vrm` | https://huggingface.co/datasets/chienngoc2/immergo-vrm-assets/resolve/main/YumiOurfit2.vrm | pixiv VRoid Project |
+| 46 | `DaMieuLinh` | **Dạ Miêu Linh** | `vrm/vrm_goth_cat_mini.vrm` | https://huggingface.co/camenduru/vrm/resolve/main/1523055959633311930.vrm | Lucky |
+| 47 | `LamDaoTien` | **Lâm Đào Tiên** | `vrm/vrm_pink_strapless.vrm` | https://huggingface.co/camenduru/vrm/resolve/main/394038051522433296.vrm | Dahlia // Reira |
+| 48 | `TuViNhi` | **Tử Vi Nhi** | `vrm/vrm_violet_fantasy.vrm` | https://huggingface.co/datasets/sp2772/VIVIAN_VRM/resolve/main/vivian.vrm | moHoYo (fan VRM) |
+| 49 | `PhuongKimHoang` | **Phượng Kim Hoàng** | `vrm/vrm_phoenix_goddess.vrm` | https://huggingface.co/datasets/chienngoc2/immergo-vrm-assets/resolve/main/phuongkimhoang.vrm | SP |
+| 50 | `BachNgungBang` | **Bạch Ngưng Băng** | `vrm/vrm_abyss_empress.vrm` | https://huggingface.co/datasets/chienngoc2/immergo-vrm-assets/resolve/main/bainingning.vrm | 魔白ごしっく |
+| 51 | `KimonoKiem` | **Lý Thanh Phong** *(Nam)* | `vrm/savi_xianyi.vrm` | https://huggingface.co/datasets/ayyappanallamothu4/vrm-premium-models/resolve/main/29.vrm | siroihakumai |
+| 52 | `HanPhucDao` | **Triệu Vô Cực** *(Nam)* | `vrm/savi_china.vrm` | https://huggingface.co/datasets/ayyappanallamothu4/vrm-premium-models/resolve/main/10.vrm | siroihakumai |
+| 53 | `ChienGiapMa` | **Lục Hắc Uyên** *(Nam)* | `vrm/savi_battle.vrm` | https://huggingface.co/datasets/ayyappanallamothu4/vrm-premium-models/resolve/main/25.vrm | siroihakumai |
+
+### 1.6. 3 Asset Lưu Trữ Tạm Gỡ Khỏi Roster (Giữ nguyên file trong `asset_store/` để chỉnh sau)
+
+| Tên Nhân Vật (Tạm Gỡ) | Kho Lưu Trữ (`asset_store/`) | Lý Do Tạm Gỡ / Migration Save |
+|---|---|---|
+| **Ravenyth · Nữ Hoàng Đêm** | [`asset_store/sketchfab_originals/sf_ravenyth_empress.glb`](./asset_store/sketchfab_originals/sf_ravenyth_empress.glb) | Áo choàng & tay dính liền nguyên khối (save cũ tự chuyển sang `HacNgocDaHoi`) |
+| **Tiểu Lộc · Linh Lộc Rừng Xanh** | [`asset_store/sketchfab_originals/sf_bikini_deer.glb`](./asset_store/sketchfab_originals/sf_bikini_deer.glb) | Tay phải chống sát hông + tóc phủ vai (save cũ tự chuyển sang `HaiYenHaNhat`) |
+| **Mỹ Nhân · Nữ Thần Đảo Ngọc** | [`asset_store/sketchfab_originals/sf_stylized_women.glb`](./asset_store/sketchfab_originals/sf_stylized_women.glb) | 2 bàn tay dính liền đùi/hông trên tượng Tripo 1 khối (save cũ tự chuyển sang `AnhKimHaiDao`) |
 
 *(Ghi chú: `vrm/vrm_elder_female.vrm` dùng cho NPC Trưởng Lão — tải từ `https://huggingface.co/datasets/ayyappanallamothu4/vrm-premium-models/resolve/main/30.vrm`.)*
 
@@ -98,6 +124,7 @@ Tài liệu này liệt kê đầy đủ toàn bộ model 3D, animation, texture
 | `public/models/nature/` (23 GLB: `Bamboo_1–3`, `PineTree_*`, `Willow_*`, `CommonTree_*`, `Rock_*`, `Bush_1`, `Flowers`, `Grass`, `Gazebo`, `Bonfire_Lit`) | 23 | https://github.com/trebeljahr/quaternius-showcase (Quaternius Packs) | CC0 |
 | `public/models/dungeon/` (23 GLB: `floor_tile_*`, `wall_*`, `pillar*`, `torch_*`, `chest*`, `table_*`, `barrel_*`, `crates_*`, `banner_*`, `coin_*`, `bottle_*`, `key`) | 23 | https://github.com/KayKit-Game-Assets/KayKit-Dungeon-Remastered-1.0 | CC0 |
 | `public/models/characters/` (4 GLB), `enemies/` (4 GLB), `weapons/` (3 GLTF + textures) | 17 | https://kaylousberg.itch.io/ (KayKit Character / Adventurers / Skeletons / Dungeon Packs) | CC0 |
+| `public/models/weapons/katana_scifi.glb` (Vũ khí 3D Sci-Fi Katana dùng trong `hengdaoWeapon.ts`) | 1 | Local Archive: [`asset_store/weapons_originals/katana_scifi.glb`](./asset_store/weapons_originals/katana_scifi.glb) (bản lưu từ commit `e343d99` / `7883bb5`, không lưu URL gốc) | Custom Local |
 
 ---
 

@@ -10,17 +10,14 @@ import {
 } from './types';
 
 export const ALL_HERO_IDS: readonly HeroClassId[] = [
-  // ✨ 11 Nữ Hiệp Siêu Mẫu Chân Dài Mới Nhất (Batch 4) xếp ngay đầu!
+  // ✨ 8 Nữ Hiệp Siêu Mẫu Chân Dài Mới Nhất (Batch 4 tinh tuyển) xếp ngay đầu!
   'HinataBikini',
   'RosalynxNuTuong',
-  'NuHoangRavenyth',
   'HongDiepDaHoi',
   'AerithHongY',
   'CyberpunkHongAnh',
-  'TieuLocBikini',
   'NgocDaoTienCo',
   'ThanhNhaDuoiNgua',
-  'MyNhanHaiDao',
   'HacNgocDaHoi',
   // ✨ 5 Nữ Hiệp Bikini & Chiến Binh Chân Dài (Mitsuri · Cammy · Hải Yến · Ánh Kim · Hắc Sa)
   'LuyenTruMitsuri',

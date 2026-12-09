@@ -51,12 +51,9 @@ export type HeroClassId =
   | 'HacSaBiAn'
   | 'RosalynxNuTuong'
   | 'HacNgocDaHoi'
-  | 'NuHoangRavenyth'
   | 'HongDiepDaHoi'
   | 'AerithHongY'
   | 'CyberpunkHongAnh'
-  | 'TieuLocBikini'
-  | 'MyNhanHaiDao'
   | 'HinataBikini'
   | 'NgocDaoTienCo'
   | 'ThanhNhaDuoiNgua';
@@ -132,12 +129,9 @@ export type HeroModelKey =
   | 'SfBlackBikini'
   | 'SfRosalynxPink'
   | 'SfRuffleDress'
-  | 'SfRavenythEmpress'
   | 'SfSexyDressWoman'
   | 'SfAerithDress'
   | 'SfCyberpunkWomen'
-  | 'SfBikiniDeer'
-  | 'SfStylizedWomen'
   | 'SfHinataBikini'
   | 'SfStylizedTpose'
   | 'SfEleganceSimplicity'
@@ -4257,32 +4251,6 @@ export const HERO_CLASSES: Record<HeroClassId, HeroClassDefinition> = {
     ],
     ultimate: { id: 'hacngoc-velvet-storm', name: 'Dạ Hội Huyền Nguyệt · Hắc Sa Bão Kiếm', shortName: 'Huyền Nguyệt Vực', description: 'Khai mở kiếm vực dạ hội 10.4m càn quét toàn bộ kẻ địch!', element: 'Ma', mpCost: 40, cooldown: 13.0, damageMultiplier: 5.25, radius: 10.4, kind: 'shadow_velvet_storm', colorHex: 0xc084fc, colorCss: '#e9d5ff', icon: '🖤' },
   },
-  NuHoangRavenyth: {
-    id: 'NuHoangRavenyth',
-    gender: 'female',
-    styleTag: 'Mới · Nữ Hoàng Đêm Hoàng Kim',
-    title: 'Ravenyth · Nữ Hoàng Đêm',
-    heroName: 'Ravenyth',
-    element: 'Ma',
-    modelKey: 'SfRavenythEmpress',
-    roleSummary: 'Nữ hoàng đội vương miện hoàng kim, khoác áo choàng lông quạ đen uy nghi — triệu hồi hắc lôi, ma kiếm chấn thiên & ngự trị tuyệt đối!',
-    baseHp: 226,
-    baseMp: 130,
-    baseAttack: 39,
-    baseDefense: 15,
-    moveSpeed: 8.4,
-    critChance: 0.39,
-    basicAttackRange: 3.75,
-    basicAttackIsRanged: false,
-    basicAttackCooldown: 0.25,
-    accentColor: '#eab308',
-    skills: [
-      { slot: 1, id: 'raven-crown-dash', name: 'Hoàng Quyền Phá Không', description: 'Lướt 9.0m tung kiếm khí đen–vàng xuyên giáp mọi mục tiêu.', element: 'Ma', mpCost: 17, cooldown: 3.1, damageMultiplier: 2.85, range: 9.0, radius: 3.8, kind: 'dash_slash', colorHex: 0xeab308, icon: '👑' },
-      { slot: 2, id: 'raven-gilded-thunder', name: 'Hắc Quạ Thiên Lôi', description: 'Giáng sét vàng đen từ bầu trời thiêu rụi kẻ địch tầm xa.', element: 'Loi', mpCost: 22, cooldown: 4.6, damageMultiplier: 2.95, range: 14.5, radius: 5.0, kind: 'lightning_strike', colorHex: 0xfacc15, icon: '⚡' },
-      { slot: 3, id: 'raven-cloak-vortex', name: 'Vũ Dực Phệ Hồn', description: 'Áo choàng lông quạ xoay cuồng 6.0m hút sinh lực & gây sát thương ma cực lớn.', element: 'Ma', mpCost: 24, cooldown: 5.2, damageMultiplier: 2.9, range: 6.0, radius: 6.0, kind: 'blood_vortex', colorHex: 0xa855f7, icon: '🪶' },
-    ],
-    ultimate: { id: 'raven-night-empress', name: 'Dạ Hoàng Giáng Lâm · Cửu Thiên Ma Vực', shortName: 'Dạ Hoàng Vực', description: 'Mở vương vực Nữ Hoàng Đêm 10.8m nghiền nát toàn bộ yêu ma!', element: 'Ma', mpCost: 40, cooldown: 13.5, damageMultiplier: 5.45, radius: 10.8, kind: 'abyssal_empress_domain', colorHex: 0xeab308, colorCss: '#fde047', icon: '👑' },
-  },
   HongDiepDaHoi: {
     id: 'HongDiepDaHoi',
     gender: 'female',
@@ -4360,58 +4328,6 @@ export const HERO_CLASSES: Record<HeroClassId, HeroClassDefinition> = {
       { slot: 3, id: 'cyber-emp-shield', name: 'Khiên Từ Trường Neon', description: 'Bật giáp điện từ giảm sát thương & tăng tốc chiến đấu.', element: 'Loi', mpCost: 22, cooldown: 5.5, damageMultiplier: 2.25, range: 5.2, radius: 5.2, kind: 'shield_buff', colorHex: 0x22d3ee, icon: '🛡️' },
     ],
     ultimate: { id: 'cyber-punk-nova', name: 'Quá Tải Neon · Xung Điện Phá Không', shortName: 'Neon Xung Kích', description: 'Kích nổ siêu xung điện Cyberpunk 10.6m làm choáng & diệt sạch địch!', element: 'Loi', mpCost: 40, cooldown: 13.0, damageMultiplier: 5.35, radius: 10.6, kind: 'neon_punk_shockwave', colorHex: 0x06b6d4, colorCss: '#67e8f9', icon: '💠' },
-  },
-  TieuLocBikini: {
-    id: 'TieuLocBikini',
-    gender: 'female',
-    styleTag: 'Mới · Tiểu Lộc Bikini',
-    title: 'Tiểu Lộc · Linh Lộc Rừng Xanh',
-    heroName: 'Tiểu Lộc',
-    element: 'Moc',
-    modelKey: 'SfBikiniDeer',
-    roleSummary: 'Linh nữ sừng hươu tóc nâu dài diện bikini đen & boot chiến binh — thân pháp nhanh nhẹn như linh lộc, vừa tấn công sắc bén vừa hồi linh bền bỉ!',
-    baseHp: 212,
-    baseMp: 126,
-    baseAttack: 36,
-    baseDefense: 13,
-    moveSpeed: 8.7,
-    critChance: 0.36,
-    basicAttackRange: 3.6,
-    basicAttackIsRanged: false,
-    basicAttackCooldown: 0.24,
-    accentColor: '#10b981',
-    skills: [
-      { slot: 1, id: 'deer-forest-dash', name: 'Linh Lộc Xung Phong', description: 'Lao vút 9.0m chém kiếm khí rừng xanh quét ngang địch.', element: 'Moc', mpCost: 16, cooldown: 3.0, damageMultiplier: 2.7, range: 9.0, radius: 3.6, kind: 'dash_slash', colorHex: 0x10b981, icon: '🦌' },
-      { slot: 2, id: 'deer-leaf-bolts', name: 'Lục Diệp Phi Tiễn', description: 'Phóng 5 mũi linh tiễn xanh ngọc xuyên thủng mục tiêu tầm xa.', element: 'Moc', mpCost: 20, cooldown: 4.2, damageMultiplier: 2.65, range: 14.0, radius: 4.2, kind: 'fan_projectiles', colorHex: 0x34d399, icon: '🌿' },
-      { slot: 3, id: 'deer-grove-heal', name: 'Linh Lộc Hồi Xuân', description: 'Triệu hồi ánh sáng rừng thiêng hồi máu & tăng sức bền.', element: 'Moc', mpCost: 23, cooldown: 5.4, damageMultiplier: 2.2, range: 5.5, radius: 5.5, kind: 'heal_buff', colorHex: 0x22c55e, icon: '✨' },
-    ],
-    ultimate: { id: 'deer-butterfly-storm', name: 'Linh Lộc Thánh Lâm · Bão Bướm Rừng Xanh', shortName: 'Linh Lộc Vực', description: 'Triệu hồi bão linh điệp 10.4m quét sạch mọi yêu ma trong tầm!', element: 'Moc', mpCost: 40, cooldown: 13.0, damageMultiplier: 5.25, radius: 10.4, kind: 'dream_butterfly_storm', colorHex: 0x10b981, colorCss: '#6ee7b7', icon: '🦌' },
-  },
-  MyNhanHaiDao: {
-    id: 'MyNhanHaiDao',
-    gender: 'female',
-    styleTag: 'Mới · Tóc Hồng Bikini Xanh',
-    title: 'Mỹ Nhân · Nữ Thần Đảo Ngọc',
-    heroName: 'Mỹ Nhân Đảo',
-    element: 'Thuy',
-    modelKey: 'SfStylizedWomen',
-    roleSummary: 'Mỹ nhân tóc hồng quyến rũ diện bikini xanh navy viền vàng tôn dáng siêu mẫu — làm chủ sóng thần đại dương & liên trảm mượt mà!',
-    baseHp: 212,
-    baseMp: 124,
-    baseAttack: 36,
-    baseDefense: 13,
-    moveSpeed: 8.6,
-    critChance: 0.36,
-    basicAttackRange: 3.6,
-    basicAttackIsRanged: false,
-    basicAttackCooldown: 0.25,
-    accentColor: '#3b82f6',
-    skills: [
-      { slot: 1, id: 'mynhan-wave-dash', name: 'Lam Triều Đột Kích', description: 'Lướt sóng 8.8m tung nhát chém thủy quang sắc bén.', element: 'Thuy', mpCost: 16, cooldown: 3.0, damageMultiplier: 2.7, range: 8.8, radius: 3.6, kind: 'dash_slash', colorHex: 0x3b82f6, icon: '🌊' },
-      { slot: 2, id: 'mynhan-water-surge', name: 'Hải Long Cuộn Sóng', description: 'Dâng cột sóng xanh biếc 6.0m hất tung kẻ địch xung quanh.', element: 'Thuy', mpCost: 22, cooldown: 4.5, damageMultiplier: 2.8, range: 6.0, radius: 6.0, kind: 'water_surge', colorHex: 0x0ea5e9, icon: '💧' },
-      { slot: 3, id: 'mynhan-sea-shield', name: 'Thủy Giáp Đảo Ngọc', description: 'Khoác hộ giáp sóng biển giảm sát thương & phản chấn.', element: 'Thuy', mpCost: 22, cooldown: 5.5, damageMultiplier: 2.2, range: 5.2, radius: 5.2, kind: 'shield_buff', colorHex: 0x38bdf8, icon: '🛡️' },
-    ],
-    ultimate: { id: 'mynhan-tropical-wave', name: 'Đảo Ngọc Sóng Thần · Bích Hải Diệt Yêu', shortName: 'Đảo Ngọc Triều', description: 'Gọi đại sóng nhiệt đới 10.5m cuốn phăng toàn bộ kẻ thù!', element: 'Thuy', mpCost: 40, cooldown: 13.0, damageMultiplier: 5.25, radius: 10.5, kind: 'tropical_wave', colorHex: 0x3b82f6, colorCss: '#93c5fd', icon: '🌊' },
   },
   HinataBikini: {
     id: 'HinataBikini',
