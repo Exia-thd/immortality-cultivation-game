@@ -1737,15 +1737,23 @@ export class AssetLibrary {
         retargetOpts = {
           bindPoseOffsets: extractBindPoseOffsets(cloned, false),
           leftArmDeltaBlend: 0.04,
-          rightArmDeltaBlend: 0.25,
+          rightArmDeltaBlend: 0.22,
+          legDeltaBlend: 0.16,
+        };
+      } else if (key === 'SfSexyDressWoman') {
+        // A-pose arms need bindPoseOffsets(true) so arms hang cleanly at sides & swing freely (never bent behind back!),
+        // while front-back stiletto heels use gentle legDeltaBlend so heels never stretch!
+        retargetOpts = {
+          bindPoseOffsets: extractBindPoseOffsets(cloned, true),
+          armDeltaBlend: 1.0,
           legDeltaBlend: 0.22,
         };
-      } else if (key === 'SfSexyDressWoman' || key === 'SfBikiniDeer') {
-        // Crossed/touching heels & close arms in source sculpt: disable bindPose leg/arm offset snap so boots & thighs stay 100% crisp!
+      } else if (key === 'SfBikiniDeer' || key === 'SfStylizedWomen' || key === 'SfRosalynxPink') {
+        // Close-arms / tucked-back-arms / runway-stride sculpts: smooth breathing & stride with ZERO hip-arm or knee twist!
         retargetOpts = {
           bindPoseOffsets: extractBindPoseOffsets(cloned, false),
-          armDeltaBlend: key === 'SfBikiniDeer' ? 0.25 : 0.65,
-          legDeltaBlend: 0.22,
+          armDeltaBlend: key === 'SfRosalynxPink' ? 0.28 : 0.16,
+          legDeltaBlend: key === 'SfRosalynxPink' ? 0.26 : 0.22,
         };
       } else if (freeArmKeys.has(key)) {
         retargetOpts = {
