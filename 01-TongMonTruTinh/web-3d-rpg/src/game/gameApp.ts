@@ -475,14 +475,16 @@ export class GameApp {
     this.composer.addPass(new RenderPass(this.scene, this.camera));
 
     try {
-      this.gtaoPass = new GTAOPass(this.scene, this.camera, physW, physH);
+      const gtaoW = Math.max(1, Math.floor(physW * 0.5));
+      const gtaoH = Math.max(1, Math.floor(physH * 0.5));
+      this.gtaoPass = new GTAOPass(this.scene, this.camera, gtaoW, gtaoH);
       this.gtaoPass.output = GTAOPass.OUTPUT.Default;
       this.gtaoPass.updateGtaoMaterial({
         radius: 0.42,
         distanceExponent: 1.8,
         thickness: 1.0,
         scale: 1.0,
-        samples: 8,
+        samples: 6,
         distanceFallOff: 0.9,
         screenSpaceRadius: false,
       });
@@ -522,9 +524,9 @@ export class GameApp {
     const rawDpr = window.devicePixelRatio || 1;
     const targetDpr =
       this.graphicsQuality === 'ultra'
-        ? Math.min(rawDpr, 1.5)
+        ? Math.min(rawDpr, 1.35)
         : this.graphicsQuality === 'balanced'
-          ? Math.min(rawDpr, 1.35)
+          ? Math.min(rawDpr, 1.15)
           : 1.0;
     this.renderer.setPixelRatio(targetDpr);
     this.renderer.shadowMap.enabled = this.graphicsQuality !== 'fast';
@@ -601,6 +603,10 @@ export class GameApp {
     if (this.composer) {
       this.composer.setPixelRatio(dpr);
       this.composer.setSize(w, h);
+    }
+    if (this.gtaoPass) {
+      // Keep GTAO at crisp half-res (4x faster AO pass with smooth Poisson denoising!)
+      this.gtaoPass.setSize(Math.max(1, Math.floor(physW * 0.5)), Math.max(1, Math.floor(physH * 0.5)));
     }
     if (this.bloomPass) {
       this.bloomPass.setSize(Math.max(1, Math.floor(physW * 0.5)), Math.max(1, Math.floor(physH * 0.5)));

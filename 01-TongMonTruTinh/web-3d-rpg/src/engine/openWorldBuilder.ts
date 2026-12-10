@@ -1746,7 +1746,7 @@ export function buildOpenZone(
       const nk = rawKey.slice('nature:'.length) as NatureModelKey;
       return assets.cloneNature(nk, false);
     },
-    500
+    160
   );
   worldGroup.add(instancedFlora.group);
   disposables.push(instancedFlora);
@@ -1924,9 +1924,10 @@ export function buildOpenZone(
     updateVisuals,
     setGraphicsQuality: (quality: GraphicsQualityPreset) => {
       grassField.setQuality(quality);
-      // Only cast shadows from 1,250 distant trees in Ultra mode; Balanced/Fast keep crisp shadows on Hero, Enemies & Landmarks!
+      instancedFlora.setViewDistance(quality === 'fast' ? 280 : quality === 'balanced' ? 440 : 620);
+      // Only cast shadows from nearby trees (< 145m) in Ultra mode; Balanced/Fast keep crisp shadows on Hero, Enemies & Landmarks!
       instancedFlora.setShadowsEnabled(quality === 'ultra');
-      const targetSize = quality === 'fast' ? 1024 : 2048;
+      const targetSize = quality === 'fast' ? 1024 : quality === 'balanced' ? 1536 : 2048;
       if (sunLight.shadow.mapSize.x !== targetSize) {
         sunLight.shadow.mapSize.set(targetSize, targetSize);
         if (sunLight.shadow.map) {
