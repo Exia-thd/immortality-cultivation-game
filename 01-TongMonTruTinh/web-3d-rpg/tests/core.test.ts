@@ -35,6 +35,7 @@ import {
   createThunderDomain,
 } from '../src/engine/thunderVfx';
 import { createAnimatedLiquidMaterial } from '../src/engine/waterShader';
+import { createAquaticFishSchools } from '../src/engine/aquaticLife';
 import { BGM_PATHS, SFX_PATHS, SynthAudio } from '../src/engine/audioSystem';
 import { buildInstancedFlora } from '../src/engine/instancedFlora';
 import { getZoneGrassPalette } from '../src/engine/instancedGrass';
@@ -110,6 +111,7 @@ import {
   getWalkableSurfaceHeight,
   getZoneBridges,
   getZoneFloatingIslands,
+  getZoneRiverDistance,
   getZoneTerrainHeight,
   OPEN_WORLD_REGIONS,
   OPEN_ZONE_HALF_SIZE,
@@ -141,7 +143,12 @@ import {
   tickBladeSpirit,
   useHealingPill,
 } from '../src/core/combatMath';
-import { isPointBlocked, raycastColliders2D, resolveCircleCollisions } from '../src/core/collision';
+import {
+  getSolidColliderSurfaceHeight,
+  isPointBlocked,
+  raycastColliders2D,
+  resolveCircleCollisions,
+} from '../src/core/collision';
 import {
   createInitialQuestState,
   getQuestObjective,
@@ -780,7 +787,10 @@ describe('Thanh Van Bi Canh 3D - Core RPG Engine & Transforming Hengdao', () => 
       const scenery = getZoneSceneryKeys(region.id);
       expect(scenery).toContain('Portal');
       expect(scenery).toContain('PhMountainside');
-      expect(scenery).toContain('PhRockFace01');
+      expect(scenery).toContain('PhBoulder01');
+      expect(scenery).toContain('ArtRock01');
+      expect(scenery).not.toContain('PhRockFace01');
+      expect(scenery).not.toContain('PhCliff01');
       expect(scenery).toContain('PhRockMoss01');
       expect(scenery).toContain('OutterLamp');
     }
@@ -874,6 +884,42 @@ describe('Thanh Van Bi Canh 3D - Core RPG Engine & Transforming Hengdao', () => 
     });
     expect(dungeonStep.nextY).toBeLessThanOrEqual(7.5);
 
+    // Stepping off a 35m Floating Sky Island MUST NOT snap to groundY=0 — smoothly enters gentle feather-glide!
+    const qIsland = createInitialQinggongState();
+    const offLedge = stepQinggongPhysics(qIsland, {
+      dt: 0.05,
+      currentY: 35.0,
+      groundY: 0.5,
+      isOpenWorld: true,
+      moveLen: 1,
+      cameraPitch: 0,
+      ascendHeld: false,
+      descendHeld: false,
+      boostHeld: false,
+    });
+    expect(qIsland.mode).toBe('air');
+    expect(qIsland.glideActive).toBe(true);
+    expect(offLedge.nextY).toBeGreaterThan(34.5);
+    // Sustained descent stays capped around gentle -4.8 m/s (taking seconds, never snapping!)
+    let glideY = offLedge.nextY;
+    for (let i = 0; i < 20; i++) {
+      const s = stepQinggongPhysics(qIsland, {
+        dt: 0.05,
+        currentY: glideY,
+        groundY: 0.5,
+        isOpenWorld: true,
+        moveLen: 1,
+        cameraPitch: 0,
+        ascendHeld: false,
+        descendHeld: false,
+        boostHeld: false,
+      });
+      glideY = s.nextY;
+    }
+    expect(qIsland.mode).toBe('air');
+    expect(glideY).toBeGreaterThan(28.0);
+    expect(glideY).toBeLessThan(34.0);
+
     // Verify Animator maps graceful Floating (not sideways Flying) for aerial flight & upright locomotion
     const dummy = new THREE.Group();
     const makeClip = (name: string) => new THREE.AnimationClip(name, 1, []);
@@ -898,6 +944,165 @@ describe('Thanh Van Bi Canh 3D - Core RPG Engine & Transforming Hengdao', () => 
     expect(anim.getResolvedClipName('hover')).toBe('Floating');
     expect(anim.getResolvedClipName('fall')).toBe('Falling_Idle');
     expect(anim.getResolvedClipName('plunge')).toBe('Great_Sword_Jump_Attack');
+    expect(anim.getResolvedClipName('swimIdle')).toBe('Floating');
+    expect(anim.getResolvedClipName('swimMove')).toBe('Floating');
+    expect(anim.getResolvedClipName('waterRun')).toBe('Jogging');
+  });
+
+  it('handles water buoyancy, shallow wading, deep swimming, Wuxia Lăng Ba Vi Bộ water-running, water-leap, frozen ice & magma', () => {
+    const waterY = -1.2;
+    const deepBedY = -3.5;
+
+    // 1) Shallow water wading (depth = 0.45m)
+    const q = createInitialQinggongState();
+    const wadeStep = stepQinggongPhysics(q, {
+      dt: 0.05,
+      currentY: -1.65,
+      groundY: -1.65,
+      isOpenWorld: true,
+      moveLen: 1,
+      cameraPitch: 0,
+      ascendHeld: false,
+      descendHeld: false,
+      boostHeld: false,
+      waterLevel: waterY,
+      liquidStyle: 'water',
+    });
+    expect(q.mode).toBe('ground');
+    expect(q.isWading).toBe(true);
+    expect(wadeStep.enteredWater).toBe(true);
+
+    // 2) Falling from height (y=4.0) into deep river -> splash entry + buoyant swim level!
+    q.mode = 'air';
+    q.vy = -8.0;
+    let y = 2.0;
+    let splashed = false;
+    let splashStr = 0;
+    for (let i = 0; i < 60; i++) {
+      const s = stepQinggongPhysics(q, {
+        dt: 0.04,
+        currentY: y,
+        groundY: deepBedY,
+        isOpenWorld: true,
+        moveLen: 0,
+        cameraPitch: 0,
+        ascendHeld: false,
+        descendHeld: false,
+        boostHeld: false,
+        waterLevel: waterY,
+        liquidStyle: 'water',
+      });
+      y = s.nextY;
+      if (s.enteredWater) {
+        splashed = true;
+        splashStr = s.splashStrength;
+      }
+    }
+    expect(splashed).toBe(true);
+    expect(splashStr).toBeGreaterThan(0.35);
+    expect(q.mode).toBe('swim');
+    // Buoyancy settles hero chest-deep near waterY - 1.12 (well above riverbed -3.5!)
+    expect(y).toBeGreaterThan(waterY - 1.4);
+    expect(y).toBeLessThan(waterY - 0.8);
+
+    // 3) Holding Shift + moving while swimming bursts onto surface -> Lăng Ba Vi Bộ (water_run)!
+    const startWaterRun = stepQinggongPhysics(q, {
+      dt: 0.05,
+      currentY: y,
+      groundY: deepBedY,
+      isOpenWorld: true,
+      moveLen: 1,
+      cameraPitch: 0,
+      ascendHeld: false,
+      descendHeld: false,
+      boostHeld: true,
+      waterLevel: waterY,
+      liquidStyle: 'water',
+    });
+    expect(q.mode).toBe('water_run');
+    expect(startWaterRun.waterRunStarted).toBe(true);
+    expect(startWaterRun.nextY).toBeGreaterThanOrEqual(waterY);
+
+    // Sustaining water-run skims on surface and drains stamina
+    const stamBefore = q.stamina;
+    let runY = startWaterRun.nextY;
+    for (let i = 0; i < 15; i++) {
+      const r = stepQinggongPhysics(q, {
+        dt: 0.05,
+        currentY: runY,
+        groundY: deepBedY,
+        isOpenWorld: true,
+        moveLen: 1,
+        cameraPitch: 0,
+        ascendHeld: false,
+        descendHeld: false,
+        boostHeld: true,
+        waterLevel: waterY,
+        liquidStyle: 'water',
+      });
+      runY = r.nextY;
+    }
+    expect(q.mode).toBe('water_run');
+    expect(runY).toBeGreaterThanOrEqual(waterY - 0.02);
+    expect(q.stamina).toBeLessThan(stamBefore);
+
+    // 4) Pressing [Space] from water_run launches Water-Surface Qinggong Leap!
+    const leap = triggerJumpOrSoar(q);
+    expect(leap.action).toBe('water_leap');
+    expect(q.mode).toBe('air');
+    expect(q.vy).toBeGreaterThan(10);
+
+    // 5) Frozen ice river in Snow Peaks stays solid at waterLevel
+    const qIce = createInitialQinggongState();
+    const iceStep = stepQinggongPhysics(qIce, {
+      dt: 0.05,
+      currentY: waterY,
+      groundY: deepBedY,
+      isOpenWorld: true,
+      moveLen: 1,
+      cameraPitch: 0,
+      ascendHeld: false,
+      descendHeld: false,
+      boostHeld: false,
+      waterLevel: waterY,
+      liquidStyle: 'ice',
+    });
+    expect(qIce.mode).toBe('ground');
+    expect(iceStep.nextY).toBeCloseTo(waterY, 3);
+
+    // 6) Volcanic magma burns without Lăng Ba Vi Bộ, but Shift lets you skim safely!
+    const qLava = createInitialQinggongState();
+    const burnStep = stepQinggongPhysics(qLava, {
+      dt: 0.05,
+      currentY: -2.0,
+      groundY: -2.0,
+      isOpenWorld: true,
+      moveLen: 0,
+      cameraPitch: 0,
+      ascendHeld: false,
+      descendHeld: false,
+      boostHeld: false,
+      waterLevel: waterY,
+      liquidStyle: 'lava',
+    });
+    expect(burnStep.lavaBurned).toBe(true);
+
+    const safeLavaRun = stepQinggongPhysics(qLava, {
+      dt: 0.05,
+      currentY: -2.0,
+      groundY: -2.0,
+      isOpenWorld: true,
+      moveLen: 1,
+      cameraPitch: 0,
+      ascendHeld: false,
+      descendHeld: false,
+      boostHeld: true,
+      waterLevel: waterY,
+      liquidStyle: 'lava',
+    });
+    expect(qLava.mode).toBe('water_run');
+    expect(safeLavaRun.lavaBurned).toBe(false);
+    expect(safeLavaRun.nextY).toBeGreaterThanOrEqual(waterY);
   });
 
   it('builds jagged 3D branching Lôi Tổ lightning paths, sky thunder strikes, chain lightning, and thunder storm domains cleanly', () => {
@@ -1820,5 +2025,112 @@ describe('Thanh Van Bi Canh 3D - Core RPG Engine & Transforming Hengdao', () => 
     expect(bonuses.executionExplodesAoe).toBe(true);
     expect(bonuses.lifesteal).toBeCloseTo(0.1, 3);
     expect(bonuses.postureMult).toBeGreaterThan(1.9);
+  });
+
+  it('enforces 3D height-aware spatial-hashed collisions for boulders, tall cliffs, walkable tops, and breakable crates', () => {
+    const boxes: Array<{
+      id: string;
+      minX: number;
+      maxX: number;
+      minZ: number;
+      maxZ: number;
+      minY?: number;
+      maxY?: number;
+      active: boolean;
+      walkableTop?: boolean;
+      ignoreCamera?: boolean;
+    }> = [];
+
+    // Populate >100 boxes so the 24m spatial hash grid path is actively exercised!
+    for (let i = 0; i < 120; i++) {
+      const gx = 120 + (i % 12) * 30;
+      const gz = 120 + Math.floor(i / 12) * 30;
+      boxes.push({ id: `tree-${i}`, minX: gx - 0.8, maxX: gx + 0.8, minZ: gz - 0.8, maxZ: gz + 0.8, minY: -0.5, maxY: 11, active: true, ignoreCamera: true });
+    }
+
+    // 2.5m walkable mossy boulder at (10, 0)
+    boxes.push({ id: 'boulder-1', minX: 8, maxX: 12, minZ: -2, maxZ: 2, minY: -0.5, maxY: 2.5, active: true, walkableTop: true });
+    // 14m tall cliff wall at (-20, 0)
+    boxes.push({ id: 'cliff-1', minX: -24, maxX: -16, minZ: -4, maxZ: 4, minY: -1, maxY: 14, active: true, walkableTop: true });
+    // Breakable crate at (30, 0)
+    const crate = { id: 'crate-1', minX: 29.4, maxX: 30.6, minZ: -0.6, maxZ: 0.6, minY: -0.4, maxY: 1.2, active: true, walkableTop: true, ignoreCamera: true };
+    boxes.push(crate);
+
+    // 1. Ground hero cannot walk through boulder
+    const hitBoulder = resolveCircleCollisions(8.1, 0, 0.55, boxes, 0);
+    expect(hitBoulder.x).toBeLessThanOrEqual(7.46);
+
+    // 2. Flying hero at y=5.0 soars cleanly OVER 2.5m boulder, yet STILL hits 14m tall cliff wall!
+    const overBoulder = resolveCircleCollisions(10, 0, 0.55, boxes, 5.0);
+    expect(overBoulder.x).toBeCloseTo(10, 3);
+    const hitCliffInAir = resolveCircleCollisions(-16.1, 0, 0.55, boxes, 5.0);
+    expect(hitCliffInAir.x).toBeGreaterThanOrEqual(-15.46);
+
+    // 3. Walkable boulder top lets hero stand solidly at y=2.5 (never snapping up from y=0!)
+    expect(getSolidColliderSurfaceHeight(10, 0, 0, boxes, 0)).toBe(0);
+    expect(getSolidColliderSurfaceHeight(10, 0, 2.2, boxes, 0)).toBeCloseTo(2.5, 3);
+
+    // 4. Camera raycast ignores thin crates/trees when forCamera=true, yet hits tall cliffs!
+    expect(raycastColliders2D(26, 0, 34, 0, boxes, 0.2, 1.0, true)).toBeNull();
+    expect(raycastColliders2D(-12, 0, -20, 0, boxes, 0.2, 2.0, true)).not.toBeNull();
+
+    // 5. Breaking crate immediately clears its collision
+    expect(isPointBlocked(30, 0, boxes, 0.1, 0.5)).toBe(true);
+    crate.active = false;
+    expect(isPointBlocked(30, 0, boxes, 0.1, 0.5)).toBe(false);
+  });
+
+  it('guarantees ZERO chests, destructibles, shrines, altars, waypoints, hazards or monsters spawn underwater, while 3D Koi fish swim strictly inside deep water', () => {
+    for (const region of OPEN_WORLD_REGIONS) {
+      const bp = generateOpenZoneBlueprint(region.id, 'tu_la');
+      if (region.liquidStyle !== 'none') {
+        const minDryY = WATER_LEVEL + 0.55;
+        for (const ch of bp.chests) {
+          const isSky = bp.floatingIslands.some((isl) => Math.hypot(ch.x - isl.x, ch.z - isl.z) < 4);
+          if (isSky) continue;
+          expect(getZoneTerrainHeight(region.id, ch.x, ch.z)).toBeGreaterThanOrEqual(minDryY);
+          expect(getZoneRiverDistance(region.id, ch.x, ch.z)).toBeGreaterThanOrEqual(20);
+        }
+        for (const ds of bp.destructibles) {
+          expect(getZoneTerrainHeight(region.id, ds.x, ds.z)).toBeGreaterThanOrEqual(minDryY);
+          expect(getZoneRiverDistance(region.id, ds.x, ds.z)).toBeGreaterThanOrEqual(20);
+        }
+        for (const sh of bp.shrines) {
+          expect(getZoneTerrainHeight(region.id, sh.x, sh.z)).toBeGreaterThanOrEqual(minDryY);
+          expect(getZoneRiverDistance(region.id, sh.x, sh.z)).toBeGreaterThanOrEqual(20);
+        }
+        for (const al of bp.altars) {
+          expect(getZoneTerrainHeight(region.id, al.x, al.z)).toBeGreaterThanOrEqual(minDryY);
+          expect(getZoneRiverDistance(region.id, al.x, al.z)).toBeGreaterThanOrEqual(20);
+        }
+        for (const wp of bp.waypoints) {
+          expect(getZoneTerrainHeight(region.id, wp.x, wp.z)).toBeGreaterThanOrEqual(minDryY);
+        }
+        for (const hz of bp.hazards) {
+          expect(getZoneTerrainHeight(region.id, hz.x, hz.z)).toBeGreaterThanOrEqual(minDryY);
+          expect(getZoneRiverDistance(region.id, hz.x, hz.z)).toBeGreaterThanOrEqual(20);
+        }
+        for (const en of bp.enemySpawns) {
+          expect(getZoneTerrainHeight(region.id, en.x, en.z)).toBeGreaterThanOrEqual(minDryY);
+        }
+      }
+
+      if (region.liquidStyle === 'water') {
+        const fishSys = createAquaticFishSchools({
+          seed: bp.seed,
+          bridges: bp.bridges,
+          getGroundHeight: (x, z) => getZoneTerrainHeight(region.id, x, z),
+          waterLevel: WATER_LEVEL,
+          targetCount: 40,
+        });
+        expect(fishSys.fishCount).toBeGreaterThan(20);
+        expect(() => fishSys.update(0.03, 1.0, new THREE.Vector3(118, WATER_LEVEL, 20))).not.toThrow();
+        for (const child of fishSys.group.children) {
+          expect(child.position.y).toBeLessThan(WATER_LEVEL);
+          expect(getZoneTerrainHeight(region.id, child.position.x, child.position.z)).toBeLessThan(WATER_LEVEL - 0.5);
+        }
+        fishSys.dispose();
+      }
+    }
   });
 });

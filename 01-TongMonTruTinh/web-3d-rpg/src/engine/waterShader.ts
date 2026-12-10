@@ -139,6 +139,13 @@ export function createAnimatedLiquidMaterial(style: LiquidStyle): AnimatedLiquid
       vec3 col = mix(waterBody, skyRefl, clamp(fresnel * 0.82, 0.0, 0.88));
       col += uAccentColor * (caustic * 0.14 + specWide + specTight * 2.1);
 
+      if (!gl_FrontFacing) {
+        // Soft underwater turquoise sheen if camera ever grazes right under a wave crest
+        col = mix(uDeepColor, uShallowColor, 0.42) + uAccentColor * caustic * 0.18;
+        gl_FragColor = vec4(col, 0.72);
+        return;
+      }
+
       gl_FragColor = vec4(col, clamp(0.78 + fresnel * 0.2, 0.78, 0.96));
     }
   `;
@@ -147,6 +154,7 @@ export function createAnimatedLiquidMaterial(style: LiquidStyle): AnimatedLiquid
     uniforms,
     vertexShader,
     fragmentShader,
+    side: THREE.DoubleSide,
     transparent: style !== 'lava',
     depthWrite: style === 'lava',
   });

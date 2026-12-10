@@ -263,14 +263,16 @@ export function createProgressiveChunkedFlora(
     };
   };
 
-  const STREAM_IN_DIST_SQ = 700 * 700;
-  const VISIBLE_DIST_SQ = 780 * 780;
+  const STREAM_IN_DIST_SQ = 820 * 820;
+  const VISIBLE_DIST_SQ = 920 * 920;
+  const IMMEDIATE_DIST_SQ = 560 * 560;
 
   return {
     group: rootGroup,
     update: (playerPos: THREE.Vector3) => {
       if (disposed) return;
-      // 1. Find closest unbuilt chunk within streaming radius (build at most 1 chunk per frame!)
+      // 1. Immediately build any chunk directly surrounding the player (< 560m) so NO nearby rock/tree collider
+      //    can EVER exist without its visible 3D mesh, then stream outer chunks 1-per-frame!
       let bestToBuild: FloraChunkRecord | null = null;
       let bestDistSq = Infinity;
 
@@ -281,8 +283,9 @@ export function createProgressiveChunkedFlora(
         const dSq = c.isHorizon ? 0 : dx * dx + dz * dz;
 
         if (!c.built) {
-          if (c.isHorizon || dSq <= STREAM_IN_DIST_SQ) {
-            // Prioritize player's immediate chunk BEFORE horizon mountains
+          if (!c.isHorizon && dSq <= IMMEDIATE_DIST_SQ) {
+            buildChunk(c);
+          } else if (c.isHorizon || dSq <= STREAM_IN_DIST_SQ) {
             const priority = c.isHorizon ? 120 * 120 : dSq;
             if (priority < bestDistSq) {
               bestDistSq = priority;

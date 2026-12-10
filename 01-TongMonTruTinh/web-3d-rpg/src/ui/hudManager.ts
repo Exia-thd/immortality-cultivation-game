@@ -6,7 +6,21 @@ import {
 } from '../core/combatMath';
 import { DungeonBlueprint, EnemySpawnBlueprint, findNextMapByEnvironment, MAX_MAP_ID } from '../core/dungeonGenerator';
 import { ALL_HERO_IDS, ELEMENT_BADGES } from '../core/genshinMechanics';
-import { OPEN_WORLD_REGIONS, OPEN_ZONE_PLAYABLE_RADIUS, OpenWorldRegionId } from '../core/openWorldGenerator';
+import {
+  getOpenWorldRegion,
+  getZonePlateaus,
+  OPEN_WORLD_REGIONS,
+  OPEN_ZONE_PLAYABLE_RADIUS,
+  OpenWorldRegionId,
+} from '../core/openWorldGenerator';
+import {
+  MapHitTarget,
+  renderContinentWorldMap,
+  renderRegionDetailedMap,
+  WorldMapFilterState,
+  WorldMapRadarData,
+  WorldMapViewLevel,
+} from './worldMapRenderer';
 import { QinggongMode } from '../core/qinggongPhysics';
 import { getQuestObjective } from '../core/questSystem';
 import {
@@ -122,6 +136,8 @@ export interface HudCallbacks {
   onCloseModal: () => void;
   onRespawn: () => void;
   onReturnTitle: () => void;
+  onConfirmInPlaceHeroSwitch?: (classId: HeroClassId) => void;
+  onCancelInPlaceHeroSwitch?: () => void;
 }
 
 interface FloatingText {
@@ -222,6 +238,8 @@ export class HudManager {
           </div>
         </div>
         <div class="title-footer">
+          <button id="btn-apply-hero-inplace" class="btn-primary hidden">✨ Đổi Sang Nhân Vật Này (Tại Chỗ)</button>
+          <button id="btn-cancel-hero-inplace" class="btn-secondary hidden">↩️ Quay Lại (Giữ Nguyên)</button>
           <button id="btn-start" class="btn-primary">🌍 Khám Phá 6 Đại Vùng Thanh Vân</button>
           <button id="btn-continue" class="btn-secondary hidden">Tiếp Tục Hành Trình Đã Lưu</button>
           <button id="btn-title-saves" class="btn-secondary">💾 Quản Lý 3 Ô Lưu</button>
@@ -310,13 +328,15 @@ export class HudManager {
           </div>
           <div class="hud-minimal-controls">
             <div class="hud-quick-icons">
-              <button id="btn-map-compass" class="icon-btn" title="Bản Đồ 6 Vùng & 9,999 Bí Cảnh (Phím N)">🗺️</button>
-              <button id="btn-squad" class="icon-btn" title="Đội Hình 36 Nhân Vật & Nạp .VRM (Phím U)">👥</button>
+              <button id="btn-map-compass" class="icon-btn" title="Bản Đồ Lớn 6 Vùng & 9,999 Bí Cảnh (Phím M / N)">🗺️</button>
+              <button id="btn-squad" class="icon-btn" title="Đội Hình 53 Nhân Vật & Nạp .VRM (Phím U)">👥</button>
               <button id="btn-wardrobe" class="icon-btn icon-btn-pink" title="Tủ Đồ 200 Outfit Sexy & Tiên Hiệp (Phím O)">👗</button>
               <button id="btn-skill-forge" class="icon-btn icon-btn-accent" title="Nâng Cấp Skill · 8 Bí Kíp · Lò Ghép Chiêu (Phím K)">✨</button>
+              <button id="btn-title-select" class="icon-btn icon-btn-gold" title="Màn Hình Chính · Chọn Nhân Vật">🏠</button>
               <button id="btn-menu-drawer" class="icon-btn" title="Mở Menu Cài Đặt & Lưu Game">☰</button>
             </div>
             <div id="hud-menu-drawer" class="hud-menu-drawer hidden">
+              <button id="btn-return-title-drawer" class="drawer-btn" title="Quay về Màn Hình Chính chọn 53 Nhân Vật">🏠 Chọn Nhân Vật (Màn Chính)</button>
               <button id="btn-save-mgr" class="drawer-btn" title="Lưu / Tải 3 Ô Tiến Trình & Xuất JSON (Phím P)">💾 Lưu Game (P)</button>
               <button id="btn-elder-shortcut" class="drawer-btn" title="Đột Phá Cảnh Giới & Cửa Hàng (Phím B)">⚡ Đột Phá (B)</button>
               <button id="btn-lang-toggle" class="drawer-btn" title="Switch Language: Tiếng Việt / English">🌐 Ngôn Ngữ: VI</button>
@@ -325,7 +345,7 @@ export class HudManager {
               <button id="btn-time-cycle" class="drawer-btn" title="Đổi bầu trời Ngày / Hoàng Hôn / Đêm (Phím T)">☀️ Bầu Trời (T)</button>
               <button id="btn-gfx-quality" class="drawer-btn" title="Đổi mức đồ họa & khử răng cưa">✨ Cân Bằng</button>
               <button id="btn-bgm" class="drawer-btn" title="Bật/Tắt nhạc nền">🎵 Nhạc: Bật</button>
-              <button id="btn-mute" class="drawer-btn" title="Tắt/Bật toàn bộ âm thanh (Phím M)">🔊 Âm Thanh</button>
+              <button id="btn-mute" class="drawer-btn" title="Tắt/Bật toàn bộ âm thanh">🔊 Âm Thanh</button>
               <button id="btn-toggle-hud" class="drawer-btn" title="Ẩn/Hiện toàn bộ giao diện (Phím H)">👁️ Ẩn HUD (H)</button>
               <div id="perf-badge" class="perf-badge">60 FPS · -- DC</div>
             </div>
@@ -335,7 +355,7 @@ export class HudManager {
         <div id="crosshair-dot" class="crosshair-dot hidden"></div>
         <div id="lock-reticle" class="lock-reticle hidden"></div>
         <div id="flight-badge" class="flight-badge hidden">☁️ NGỰ PHONG KHINH CÔNG</div>
-        <div id="pointer-hint" class="pointer-hint">🖱️ <strong>WASD</strong> / Nhấp khóa Camera · <strong>[E]</strong> Trảm Sát · <strong>[F1-F4]</strong> Tiếp Ứng · <strong>[B]</strong> Độ Kiếp · <strong>[H]</strong> Ẩn HUD</div>
+        <div id="pointer-hint" class="pointer-hint">🖱️ <strong>WASD</strong> / Nhấp khóa Camera · <strong>[M]</strong> Bản Đồ Lớn · <strong>[G]</strong> Ngự Phong · <strong>[Shift]</strong> Lăng Ba Vi Bộ · <strong>[F1-F4]</strong> Đổi Tướng · <strong>[H]</strong> Ẩn HUD</div>
         <div id="interact-prompt" class="interact-prompt hidden">[E] Tương tác</div>
 
         <div id="party-rail" class="party-rail interactive"></div>
@@ -348,12 +368,25 @@ export class HudManager {
         <div id="hotbar" class="hotbar interactive"></div>
       </div>
 
-      <div id="zone-transition" class="zone-transition hidden">
-        <div class="zone-trans-sub">ĐANG TRUYỀN TỐNG QUA SƠN MÔN...</div>
-        <div id="zone-trans-title" class="zone-trans-title">Thúy Trúc Tiên Lâm</div>
-        <div id="zone-trans-desc" class="zone-trans-desc"></div>
-        <div class="zone-trans-bar-track"><div id="zone-trans-bar-fill" class="zone-trans-bar-fill"></div></div>
-        <div id="zone-trans-status" class="zone-trans-status">Đang tải...</div>
+      <div id="zone-transition" class="zone-transition hidden" role="status" aria-live="polite">
+        <div class="zone-trans-card">
+          <div class="zone-trans-emblem" aria-hidden="true">
+            <div class="zone-trans-ring zone-trans-ring-outer"></div>
+            <div class="zone-trans-ring zone-trans-ring-inner"></div>
+            <div class="zone-trans-sigil">✦</div>
+          </div>
+          <div id="zone-trans-sub" class="zone-trans-sub">ĐANG TRUYỀN TỐNG QUA SƠN MÔN...</div>
+          <div id="zone-trans-title" class="zone-trans-title">Thúy Trúc Tiên Lâm</div>
+          <div id="zone-trans-desc" class="zone-trans-desc"></div>
+          <div class="zone-trans-progress-wrap">
+            <div class="zone-trans-bar-track"><div id="zone-trans-bar-fill" class="zone-trans-bar-fill"></div></div>
+            <div class="zone-trans-meta">
+              <span id="zone-trans-status" class="zone-trans-status">Đang tải bản đồ...</span>
+              <span id="zone-trans-pct" class="zone-trans-pct">5%</span>
+            </div>
+          </div>
+          <div id="zone-trans-tip" class="zone-trans-tip"></div>
+        </div>
       </div>
 
       <div id="toast-stack" class="toast-stack"></div>
@@ -387,6 +420,12 @@ export class HudManager {
 
     this.root.querySelector('#btn-toggle-title-guide')?.addEventListener('click', () => {
       this.root.querySelector('#controls-guide')?.classList.toggle('collapsed');
+    });
+    this.root.querySelector('#btn-apply-hero-inplace')!.addEventListener('click', () => {
+      this.cb.onConfirmInPlaceHeroSwitch?.(this.selectedClass);
+    });
+    this.root.querySelector('#btn-cancel-hero-inplace')!.addEventListener('click', () => {
+      this.cb.onCancelInPlaceHeroSwitch?.();
     });
     this.root.querySelector('#btn-start')!.addEventListener('click', () => {
       this.cb.onStartNewGame(this.selectedClass, this.selectedDifficulty);
@@ -442,6 +481,18 @@ export class HudManager {
       this.cb.onOpenElderModal();
     });
     this.root.querySelector('#btn-map-compass')!.addEventListener('click', () => {
+      this.menuDrawerEl.classList.add('hidden');
+      this.cb.onOpenMapCompass();
+    });
+    this.root.querySelector('#btn-title-select')!.addEventListener('click', () => {
+      this.menuDrawerEl.classList.add('hidden');
+      this.cb.onReturnTitle();
+    });
+    this.root.querySelector('#btn-return-title-drawer')!.addEventListener('click', () => {
+      this.menuDrawerEl.classList.add('hidden');
+      this.cb.onReturnTitle();
+    });
+    this.root.querySelector('.minimap-wrap')!.addEventListener('click', () => {
       this.menuDrawerEl.classList.add('hidden');
       this.cb.onOpenMapCompass();
     });
@@ -641,22 +692,63 @@ export class HudManager {
     el.style.color = fps >= 50 ? '#4ade80' : fps >= 35 ? '#fbbf24' : '#fb7185';
   }
 
-  showZoneTransition(title: string, subtitle: string): void {
-    this.root.querySelector('#zone-trans-title')!.textContent = title;
-    this.root.querySelector('#zone-trans-desc')!.textContent = subtitle;
+  private zoneTransHideTimer: number | null = null;
+  private static readonly MAP_LOADING_TIPS: readonly string[] = [
+    'Mẹo Tu Luyện: Nhấn [F] đúng thời điểm đòn đánh của Yêu Ma để Đỡ Xanh (Parry) và phá vỡ Kình Lực!',
+    'Mẹo Khinh Công: Nhấn [Space] liên tiếp trên không để Ngự Kiếm Phi Hành vượt núi và lên Tiên Đảo lơ lửng.',
+    'Mẹo Chiến Đấu: Nhấn [F1–F4] để đổi nhanh 4 Tiên Nữ trong đội hình và kích hoạt kỹ năng tiếp ứng.',
+    'Mẹo Khám Phá: Mở [N] hoặc [M] để dùng La Bàn Truyền Tống di chuyển giữa 6 Vùng Đại Thế Giới và 9.999 Tầng Bí Cảnh.',
+    'Mẹo Đột Phá: Khi đủ Linh Khí, nhấn [B] để triệu hồi Lôi Kiếp Độ Kiếp và nhận Đạo Quả vĩnh viễn.',
+    'Mẹo Chiến Kỹ: Chuột Trái 5 đòn liên hoàn kết thúc bằng Nhát Quét Rộng; Chuột Phải phóng Kiếm Khí Chém Dọc tầm xa.',
+  ];
+
+  showZoneTransition(title: string, subtitle: string, kicker = 'ĐANG TRUYỀN TỐNG BẢN ĐỒ'): void {
+    if (this.zoneTransHideTimer !== null) {
+      window.clearTimeout(this.zoneTransHideTimer);
+      this.zoneTransHideTimer = null;
+    }
+    const subEl = this.zoneTransEl.querySelector('#zone-trans-sub');
+    if (subEl) subEl.textContent = kicker;
+    const titleEl = this.zoneTransEl.querySelector('#zone-trans-title');
+    if (titleEl) titleEl.textContent = title;
+    const descEl = this.zoneTransEl.querySelector('#zone-trans-desc');
+    if (descEl) descEl.textContent = subtitle;
+    const tipEl = this.zoneTransEl.querySelector('#zone-trans-tip');
+    if (tipEl) {
+      const tips = HudManager.MAP_LOADING_TIPS;
+      tipEl.textContent = tips[Math.floor(Math.random() * tips.length)];
+    }
     this.setZoneTransitionProgress(5, 'Đang mở truyền tống trận...');
+    this.zoneTransEl.classList.remove('fading-out');
     this.zoneTransEl.classList.remove('hidden');
   }
 
   setZoneTransitionProgress(percent: number, statusText?: string): void {
+    const clamped = Math.max(4, Math.min(100, Math.round(percent)));
     const fill = this.zoneTransEl.querySelector('#zone-trans-bar-fill') as HTMLElement | null;
-    if (fill) fill.style.width = `${Math.max(4, Math.min(100, Math.round(percent)))}%`;
+    if (fill) fill.style.width = `${clamped}%`;
+    const pctEl = this.zoneTransEl.querySelector('#zone-trans-pct');
+    if (pctEl) pctEl.textContent = `${clamped}%`;
     const st = this.zoneTransEl.querySelector('#zone-trans-status');
     if (st && statusText) st.textContent = statusText;
   }
 
-  hideZoneTransition(): void {
-    this.zoneTransEl.classList.add('hidden');
+  hideZoneTransition(immediate = false): void {
+    if (this.zoneTransHideTimer !== null) {
+      window.clearTimeout(this.zoneTransHideTimer);
+      this.zoneTransHideTimer = null;
+    }
+    if (immediate) {
+      this.zoneTransEl.classList.remove('fading-out');
+      this.zoneTransEl.classList.add('hidden');
+      return;
+    }
+    this.zoneTransEl.classList.add('fading-out');
+    this.zoneTransHideTimer = window.setTimeout(() => {
+      this.zoneTransEl.classList.add('hidden');
+      this.zoneTransEl.classList.remove('fading-out');
+      this.zoneTransHideTimer = null;
+    }, 240);
   }
 
   showPreviewLoading(classId: HeroClassId): void {
@@ -678,14 +770,36 @@ export class HudManager {
     this.previewLoadingEl.classList.add('hidden');
   }
 
-  showTitleScreen(hasSave: boolean): void {
+  showTitleScreen(hasSave: boolean, inGameSwitch = false, activeClassId?: HeroClassId): void {
     this.loadingEl.classList.add('hidden');
     this.hudWrap.classList.add('hidden');
     this.titleEl.classList.remove('hidden');
     this.modalEl.classList.add('hidden');
     this.hidePreviewLoading();
-    const contBtn = this.root.querySelector('#btn-continue')!;
-    contBtn.classList.toggle('hidden', !hasSave);
+    if (activeClassId) {
+      this.selectedClass = activeClassId;
+      this.root.querySelectorAll('.class-card').forEach((c) => {
+        c.classList.toggle('selected', c.getAttribute('data-hero-id') === activeClassId);
+      });
+    }
+    const applyBtn = this.root.querySelector('#btn-apply-hero-inplace') as HTMLElement | null;
+    const cancelBtn = this.root.querySelector('#btn-cancel-hero-inplace') as HTMLElement | null;
+    const startBtn = this.root.querySelector('#btn-start') as HTMLElement | null;
+    const contBtn = this.root.querySelector('#btn-continue') as HTMLElement | null;
+    if (applyBtn) applyBtn.classList.toggle('hidden', !inGameSwitch);
+    if (cancelBtn) cancelBtn.classList.toggle('hidden', !inGameSwitch);
+    if (startBtn) {
+      startBtn.classList.toggle('btn-primary', !inGameSwitch);
+      startBtn.classList.toggle('btn-secondary', inGameSwitch);
+      startBtn.textContent = inGameSwitch
+        ? '🆕 Chơi Mới Từ Đầu (Về Sơn Môn)'
+        : getLanguage() === 'en'
+          ? '🌍 Explore Azure Cloud Continent'
+          : '🌍 Khám Phá 6 Đại Vùng Thanh Vân';
+    }
+    if (contBtn) {
+      contBtn.classList.toggle('hidden', inGameSwitch || !hasSave);
+    }
   }
 
   showInGameHud(classId: HeroClassId, skillForge?: SkillForgeState): void {
@@ -825,7 +939,15 @@ export class HudManager {
     playerInBossZone: boolean,
     openWorldRegionName?: string,
     timeOfDay: TimeOfDayMode = 'day',
-    qinggongInfo?: { stamina: number; maxStamina: number; mode: QinggongMode; altitude: number },
+    qinggongInfo?: {
+      stamina: number;
+      maxStamina: number;
+      mode: QinggongMode;
+      altitude: number;
+      isWading?: boolean;
+      gliding?: boolean;
+      liquidStyle?: 'water' | 'ice' | 'lava' | 'none';
+    },
     chargeInfo?: { active: boolean; progress: number; tier: ChargeTier; inPerfectWindow: boolean },
     partyRoster?: Record<HeroClassId, PartyMemberState>,
     activeSquad?: readonly HeroClassId[]
@@ -875,7 +997,10 @@ export class HudManager {
       const pct = Math.max(0, Math.min(100, (qinggongInfo.stamina / Math.max(1, qinggongInfo.maxStamina)) * 100));
       this.root.querySelector('#hud-qinggong-txt')!.textContent = `${Math.floor(qinggongInfo.stamina)} / ${qinggongInfo.maxStamina}`;
       (this.root.querySelector('#hud-qinggong-fill') as HTMLElement).style.width = `${pct}%`;
-      const isIdleGround = qinggongInfo.mode === 'ground' && qinggongInfo.stamina >= qinggongInfo.maxStamina - 0.5;
+      const isIdleGround =
+        qinggongInfo.mode === 'ground' &&
+        !qinggongInfo.isWading &&
+        qinggongInfo.stamina >= qinggongInfo.maxStamina - 0.5;
       this.qinggongRowEl.classList.toggle('qg-idle', isIdleGround);
       const flightBadge = this.root.querySelector('#flight-badge');
       if (flightBadge) {
@@ -885,6 +1010,22 @@ export class HudManager {
         } else if (qinggongInfo.mode === 'plunge') {
           flightBadge.classList.remove('hidden');
           flightBadge.textContent = '⚔️ KHÔNG TRUNG TRẢM';
+        } else if (qinggongInfo.mode === 'water_run') {
+          flightBadge.classList.remove('hidden');
+          flightBadge.textContent =
+            qinggongInfo.liquidStyle === 'lava'
+              ? '🔥 LĂNG BA VI BỘ · ĐẠP HỎA PHI HÀNH · [Space] Đằng Không · [G] Ngự Phong'
+              : '🪷 LĂNG BA VI BỘ · THỦY THƯỢNG PHIÊU · [Space] Đằng Không · [G] Ngự Phong';
+        } else if (qinggongInfo.mode === 'swim') {
+          flightBadge.classList.remove('hidden');
+          flightBadge.textContent =
+            '🌊 BƠI LỘI · Giữ [Shift] Lăng Ba Vi Bộ · [Space] Nhảy Khỏi Nước · [G] Ngự Phong';
+        } else if (qinggongInfo.mode === 'air' && qinggongInfo.gliding) {
+          flightBadge.classList.remove('hidden');
+          flightBadge.textContent = `🪶 KHINH CÔNG LƯỚT HẠ (${qinggongInfo.altitude.toFixed(0)}m) · [Space] Đạp Không · [Ctrl] Rơi Nhanh · [G] Ngự Phong`;
+        } else if (qinggongInfo.mode === 'ground' && qinggongInfo.isWading) {
+          flightBadge.classList.remove('hidden');
+          flightBadge.textContent = '💧 LỘI NƯỚC · Giữ [Shift] + Di Chuyển để Lăng Ba Vi Bộ trên mặt nước';
         } else {
           flightBadge.classList.add('hidden');
         }
@@ -1556,123 +1697,261 @@ export class HudManager {
     blueprint: DungeonBlueprint,
     unlockedWaypoints: ReadonlySet<string> = new Set(['wp-sanctuary']),
     currentZoneId: OpenWorldRegionId = 'sanctuary',
-    localWaypoints: readonly WaypointInstance[] = []
+    localWaypoints: readonly WaypointInstance[] = [],
+    radarData?: WorldMapRadarData
   ): void {
     let chosenDiff: DifficultyId = player.difficulty;
     const isOpenWorld = blueprint.mapId === 0;
+    // Blade & Soul World Map mechanic: default to Full Continent World Map ('world'),
+    // Left-Click a region to drill down into Region Detailed Map ('region'), Right-Click anywhere to zoom back out!
+    let viewLevel: WorldMapViewLevel = 'world';
+    let inspectedZoneId: OpenWorldRegionId = currentZoneId;
+    let zoom = 1.0;
+    let panX = 0;
+    let panY = 0;
+    let hoveredTarget: MapHitTarget | null = null;
+    let hitTargets: MapHitTarget[] = [];
+    const filters: WorldMapFilterState = {
+      waypoints: true,
+      bosses: true,
+      chests: true,
+      shrines: true,
+      islands: true,
+      rivers: true,
+    };
+
+    const redrawCanvas = () => {
+      const canvas = this.modalEl.querySelector('#bns-world-canvas') as HTMLCanvasElement | null;
+      if (!canvas) return;
+      if (viewLevel === 'world') {
+        hitTargets = renderContinentWorldMap(canvas, {
+          currentZoneId,
+          isOpenWorld,
+          selectedZoneId: inspectedZoneId,
+          hoveredId: hoveredTarget?.id ?? null,
+          unlockedWaypoints,
+          zoom,
+          panX,
+          panY,
+        });
+      } else if (viewLevel === 'region') {
+        hitTargets = renderRegionDetailedMap(canvas, {
+          zoneId: inspectedZoneId,
+          isCurrentZone: isOpenWorld && inspectedZoneId === currentZoneId,
+          isOpenWorld,
+          blueprint,
+          localWaypoints,
+          unlockedWaypoints,
+          radarData,
+          filters,
+          hoveredId: hoveredTarget?.id ?? null,
+          zoom,
+          panX,
+          panY,
+        });
+      }
+      const zoomLbl = this.modalEl.querySelector('#bns-zoom-label');
+      if (zoomLbl) zoomLbl.textContent = `${Math.round(zoom * 100)}%`;
+    };
 
     const render = () => {
-      const statusText = isOpenWorld
-        ? `Hiện tại: <strong>🌍 ${blueprint.biome.name} (Đại Vùng 1,040×1,040m)</strong> · Lộ trình tiến cấp T1→T6 · Bí Cảnh cao nhất: <strong>Tầng #${player.highestMapCleared}</strong>.`
-        : `Hiện tại: <strong>Tầng #${blueprint.mapId}</strong> · <em>${blueprint.biome.name}</em> · <strong>${blueprint.layoutName}</strong> (${blueprint.rooms.length} phòng, ${blueprint.enemySpawns.length} yêu ma) · Cao nhất: <strong>Tầng #${player.highestMapCleared}</strong>.`;
+      const regionInfo = getOpenWorldRegion(inspectedZoneId);
+      const coordTag = radarData
+        ? `(${Math.round(radarData.playerPos.x)}, ${Math.round(radarData.playerPos.z)})`
+        : '(0, 0)';
 
-      const zoneIcons: Record<OpenWorldRegionId, string> = {
-        sanctuary: '🏯',
-        bamboo_forest: '🎋',
-        peach_valley: '🌸',
-        snow_peaks: '❄️',
-        volcanic_basin: '🌋',
-        thunder_ruins: '⚡',
-      };
-      const gridOrder: OpenWorldRegionId[] = [
-        'peach_valley',
-        'snow_peaks',
-        'thunder_ruins',
-        'sanctuary',
-        'bamboo_forest',
-        'volcanic_basin',
-      ];
-      const mapCells = gridOrder
-        .map((zid) => {
-          const r = OPEN_WORLD_REGIONS.find((x) => x.id === zid)!;
-          const wpId = `wp-${r.id}`;
-          const isCurrent = isOpenWorld && currentZoneId === r.id;
-          const unlocked = unlockedWaypoints.has(wpId);
-          return `<button class="continent-node ow-wp-btn ${isCurrent ? 'current' : ''} ${unlocked ? 'unlocked' : ''}" data-wp="${wpId}" style="--zone-col:${r.minimapColor}" title="${r.subtitle}">
-            <div class="cn-top"><span>${zoneIcons[r.id]} T${r.tierLevel}</span><span>${r.recommendedLevel}</span></div>
-            <div class="cn-name">${isCurrent ? '📍 ' : ''}${r.name}</div>
-            <div class="cn-realm">${r.recommendedRealm}</div>
-          </button>`;
-        })
-        .join('');
+      const plateaus = getZonePlateaus(inspectedZoneId);
+      const wpButtons =
+        isOpenWorld && inspectedZoneId === currentZoneId && localWaypoints.length > 0
+          ? localWaypoints.map((w) => ({ id: w.id, name: w.name, unlocked: w.unlocked }))
+          : [
+              { id: `wp-${inspectedZoneId}`, name: `${regionInfo.name} · Trạm Trung Tâm`, unlocked: true },
+              ...plateaus.map((pl, idx) => ({
+                id: `wp-${inspectedZoneId}-p${idx + 1}`,
+                name: pl.name,
+                unlocked: unlockedWaypoints.has(`wp-${inspectedZoneId}-p${idx + 1}`),
+              })),
+            ];
 
-      const localWpHtml =
-        isOpenWorld && localWaypoints.length > 1
-          ? `<div style="font-size:12px;color:#34d399;margin-bottom:6px;font-weight:700">⚡ Điểm Truyền Tống Nội Vùng (${blueprint.biome.name}):</div>
-             <div class="preset-grid" style="margin-bottom:10px">
-               ${localWaypoints
-                 .map(
-                   (w) =>
-                     `<button class="preset-btn ow-wp-btn" data-wp="${w.id}" style="border-color:${w.unlocked ? '#34d399' : 'rgba(148,163,184,0.25)'};opacity:${w.unlocked ? '1' : '0.68'}" title="${w.unlocked ? 'Dịch chuyển nhanh ngay!' : 'Bay tới điểm này và nhấn [E] để mở khóa'}">${w.unlocked ? '✨' : '🧭'} ${w.name}</button>`
-                 )
-                 .join('')}
+      const mapStageHtml =
+        viewLevel === 'realm'
+          ? `<div class="bns-realm-stage">
+               <div class="bns-realm-hero">
+                 <div style="font-size:12px;color:#38bdf8;font-weight:800;letter-spacing:1.6px">LA BÀN TRUYỀN TỐNG BÍ CẢNH · 1 → 9,999 TẦNG</div>
+                 <h3 style="margin:6px 0 4px;font-size:24px;color:#fde68a">Tháp Bí Cảnh Vô Tận</h3>
+                 <p style="margin:0 0 14px;color:#cbd5e1;font-size:13px">Tầng cao nhất đã vượt qua: <strong style="color:#fbbf24">Tầng #${player.highestMapCleared}</strong> · Chọn tầng hoặc loại địa hình để truyền tống ngay.</p>
+                 <div class="map-input-row" style="max-width:440px;margin:0 auto 12px">
+                   <input id="compass-map-input" class="map-input" type="number" min="1" max="${MAX_MAP_ID}" value="${Math.min(MAX_MAP_ID, Math.max(1, player.currentMapId + 1))}" />
+                   <button id="compass-go" class="btn-primary" style="padding:10px 24px">⚡ Vào Bí Cảnh</button>
+                 </div>
+                 <div style="display:flex;gap:10px;max-width:440px;margin:0 auto 16px">
+                   <button id="compass-next-outdoor" class="btn-secondary" style="flex:1;border-color:#34d399;color:#6ee7b7">🏔️ Bí Cảnh Núi Rừng</button>
+                   <button id="compass-next-dungeon" class="btn-secondary" style="flex:1;border-color:#f43f5e;color:#fda4af">🏛️ Bí Cảnh Cổ Điện</button>
+                 </div>
+                 <div class="preset-grid" style="max-width:620px;margin:0 auto">
+                   <button class="preset-btn map-preset" data-map="1">🏔️ T1 Tiên Sơn</button>
+                   <button class="preset-btn map-preset" data-map="2">🌸 T2 Đào Hoa</button>
+                   <button class="preset-btn map-preset" data-map="3">🏛️ T3 Ma Quật</button>
+                   <button class="preset-btn map-preset" data-map="4">❄️ T4 Tuyết Sơn</button>
+                   <button class="preset-btn map-preset" data-map="5">🎋 T5 Rừng Trúc</button>
+                   <button class="preset-btn map-preset" data-map="7">🌋 T7 Hỏa Sơn</button>
+                   <button class="preset-btn map-preset" data-map="8">⚡ T8 Lôi Đỉnh</button>
+                   <button class="preset-btn map-preset" data-map="rand">🎲 Ngẫu Nhiên</button>
+                 </div>
+               </div>
              </div>`
-          : '';
+          : `<div class="bns-map-stage" id="bns-map-stage">
+               <canvas id="bns-world-canvas" class="bns-world-canvas" width="940" height="580"></canvas>
+               <div id="bns-map-tooltip" class="bns-map-tooltip hidden"></div>
+               <div class="bns-zoom-controls">
+                 ${viewLevel === 'region' ? `<button id="bns-zoom-out-world" class="bns-ctrl-btn bns-ctrl-gold">⬅️ Bản Đồ Thế Giới (Chuột Phải)</button>` : ''}
+                 <button id="bns-zoom-minus" class="bns-ctrl-btn" title="Thu nhỏ">−</button>
+                 <span id="bns-zoom-label" class="bns-zoom-label">${Math.round(zoom * 100)}%</span>
+                 <button id="bns-zoom-plus" class="bns-ctrl-btn" title="Phóng to">+</button>
+                 <button id="bns-zoom-reset" class="bns-ctrl-btn" title="Đưa về mặc định">⟲</button>
+               </div>
+               <div class="bns-stage-hint">
+                 ${
+                   viewLevel === 'world'
+                     ? '🖱️ <strong>Nhấp Trái</strong> vào vùng để mở Bản Đồ Chi Tiết · <strong>Nhấp Đúp</strong> để Truyền Tống ngay · <strong>Kéo / Lăn chuột</strong> để di chuyển & phóng to'
+                     : '🖱️ <strong>Nhấp Trái</strong> vào Điểm Truyền Tống (◆) để Độn Địa · <strong>Nhấp Phải</strong> bất kỳ đâu để thu nhỏ về Bản Đồ Thế Giới'
+                 }
+               </div>
+             </div>`;
 
       this.modalEl.innerHTML = `
-        <div class="modal-card" style="max-width:740px">
-          <h2>🌍 Sơ Đồ Đại Lục Thanh Vân (6 Khu Vực T1→T6) & 9,999 Bí Cảnh</h2>
-          <p>${statusText}</p>
-          <div style="font-size:12px;color:#94a3b8;margin-bottom:6px;font-weight:700">1. Chọn Độ Khó:</div>
-          <div class="diff-pill-row" id="compass-diff-row">
-            ${(['pham_nhan', 'tu_la', 'dia_nguc'] as DifficultyId[])
-              .map(
-                (id) =>
-                  `<button class="diff-pill ${id === chosenDiff ? 'active' : ''}" data-diff="${id}" title="${DIFFICULTIES[id].description}">${DIFFICULTIES[id].label}</button>`
-              )
-              .join('')}
+        <div class="modal-card bns-world-map-modal">
+          <div class="bns-map-header">
+            <div class="bns-map-tabs">
+              <button class="bns-tab ${viewLevel === 'world' ? 'active' : ''}" data-view="world">🌏 Bản Đồ Thế Giới</button>
+              <button class="bns-tab ${viewLevel === 'region' ? 'active' : ''}" data-view="region">🗺️ Khu Vực: ${regionInfo.name}</button>
+              <button class="bns-tab ${viewLevel === 'realm' ? 'active' : ''}" data-view="realm">🏛️ Bí Cảnh 9.999 Tầng</button>
+            </div>
+            <div class="bns-header-right">
+              <span class="bns-coord-pill">📍 ${isOpenWorld ? getOpenWorldRegion(currentZoneId).name : `Tầng #${blueprint.mapId}`} · ${coordTag}</span>
+              <button id="m-close" class="bns-close-btn" title="Đóng Bản Đồ (M / Esc)">✕ Đóng [M]</button>
+            </div>
           </div>
-          <div style="font-size:12px;color:#38bdf8;margin-bottom:6px;font-weight:700">2. 🌍 Sơ Đồ Địa Lý 6 Đại Vùng (Bắc ↑ · Nam ↓ · Tây ← · Đông →):</div>
-          ${
-            !isOpenWorld
-              ? `<button id="compass-return-ow" class="btn-primary" style="width:100%;margin-bottom:8px;padding:9px 14px">🌍 Quay Về Thế Giới Mở (Thanh Vân Sơn Môn)</button>`
-              : ''
-          }
-          <div class="continent-map-grid">${mapCells}</div>
-          <div class="continent-legend">Lộ trình đề nghị: 🏯 Sơn Môn (T1) → 🎋 Trúc Lâm (T2) / 🌸 Đào Hoa (T3) → ❄️ Tuyết Lĩnh (T4) / 🌋 Hỏa Cốc (T5) → ⚡ Lôi Đỉnh (T6)</div>
-          ${localWpHtml}
-          <div style="font-size:12px;color:#94a3b8;margin-bottom:6px;font-weight:700">3. 🏛️ La Bàn 9,999 Tầng Bí Cảnh (1 → 9,999):</div>
-          <div class="map-input-row">
-            <input id="compass-map-input" class="map-input" type="number" min="1" max="${MAX_MAP_ID}" value="${Math.min(MAX_MAP_ID, Math.max(1, player.currentMapId + 1))}" />
-            <button id="compass-go" class="btn-primary" style="padding:10px 20px">Vào Bí Cảnh</button>
+
+          <div class="bns-map-body">
+            ${mapStageHtml}
+            <div class="bns-map-sidebar">
+              <div class="bns-side-section">
+                <div class="bns-side-label">KHU VỰC ĐANG CHỌN</div>
+                <div class="bns-region-name">${regionInfo.name}</div>
+                <div class="bns-region-sub">${regionInfo.subtitle}</div>
+                <div class="bns-region-stats">
+                  <span>⚔️ ${regionInfo.recommendedLevel}</span>
+                  <span>✨ ${regionInfo.recommendedRealm}</span>
+                  ${regionInfo.bossName ? `<span>☠️ ${regionInfo.bossName}</span>` : ''}
+                </div>
+                <div class="bns-side-actions">
+                  ${
+                    viewLevel === 'world'
+                      ? `<button id="bns-open-region" class="btn-secondary" style="width:100%">🔍 Xem Bản Đồ Chi Tiết</button>`
+                      : ''
+                  }
+                  <button id="bns-windstride-region" class="btn-primary" style="width:100%">🌀 Truyền Tống Tới ${regionInfo.name}</button>
+                </div>
+              </div>
+
+              <div class="bns-side-section">
+                <div class="bns-side-label">ĐỘ KHÓ THẾ GIỚI</div>
+                <div class="diff-pill-row" id="compass-diff-row" style="margin-bottom:0">
+                  ${(['pham_nhan', 'tu_la', 'dia_nguc'] as DifficultyId[])
+                    .map(
+                      (id) =>
+                        `<button class="diff-pill ${id === chosenDiff ? 'active' : ''}" data-diff="${id}" title="${DIFFICULTIES[id].description}">${DIFFICULTIES[id].label}</button>`
+                    )
+                    .join('')}
+                </div>
+              </div>
+
+              <div class="bns-side-section">
+                <div class="bns-side-label">🌀 ĐIỂM TRUYỀN TỐNG (WINDSTRIDE)</div>
+                <div class="bns-wp-list">
+                  ${wpButtons
+                    .map(
+                      (w) =>
+                        `<button class="bns-wp-item ow-wp-btn" data-wp="${w.id}" data-zone="${inspectedZoneId}">
+                           <span>${w.unlocked ? '🌀' : '🧭'} ${w.name.replace(/^.*?·\s*/, '')}</span>
+                           <small>${w.unlocked ? 'Độn Địa' : 'Tới Vùng'}</small>
+                         </button>`
+                    )
+                    .join('')}
+                </div>
+              </div>
+
+              ${
+                viewLevel === 'region'
+                  ? `<div class="bns-side-section">
+                       <div class="bns-side-label">BỘ LỌC KÝ HIỆU (BLADE &amp; SOUL)</div>
+                       <div class="bns-filter-grid">
+                         <label class="bns-filter-chk"><input type="checkbox" data-flt="waypoints" ${filters.waypoints ? 'checked' : ''} /> 🌀 Điểm TP</label>
+                         <label class="bns-filter-chk"><input type="checkbox" data-flt="bosses" ${filters.bosses ? 'checked' : ''} /> ☠️ Boss</label>
+                         <label class="bns-filter-chk"><input type="checkbox" data-flt="chests" ${filters.chests ? 'checked' : ''} /> 📦 Rương</label>
+                         <label class="bns-filter-chk"><input type="checkbox" data-flt="shrines" ${filters.shrines ? 'checked' : ''} /> ⛩️ Miếu</label>
+                         <label class="bns-filter-chk"><input type="checkbox" data-flt="islands" ${filters.islands ? 'checked' : ''} /> ☁️ Tiên Đảo</label>
+                         <label class="bns-filter-chk"><input type="checkbox" data-flt="rivers" ${filters.rivers ? 'checked' : ''} /> 🌉 Cầu Đỏ</label>
+                       </div>
+                     </div>`
+                  : `<div class="bns-side-section">
+                       <div class="bns-side-label">6 TIÊN VỰC ĐẠI LỤC</div>
+                       <div class="bns-quick-zones">
+                         ${OPEN_WORLD_REGIONS.map(
+                           (r) =>
+                             `<button class="bns-qzone-btn ${r.id === inspectedZoneId ? 'active' : ''}" data-qzone="${r.id}">
+                                <span>T${r.tierLevel} · ${r.name}</span>
+                                <small>${r.recommendedLevel}</small>
+                              </button>`
+                         ).join('')}
+                       </div>
+                     </div>`
+              }
+            </div>
           </div>
-          <div style="display:flex;gap:8px;margin-bottom:10px">
-            <button id="compass-next-outdoor" class="btn-secondary" style="flex:1;border-color:#34d399;color:#6ee7b7">🏔️ Bí Cảnh Núi Rừng</button>
-            <button id="compass-next-dungeon" class="btn-secondary" style="flex:1;border-color:#f43f5e;color:#fda4af">🏛️ Bí Cảnh Cổ Điện</button>
-          </div>
-          <div class="preset-grid">
-            <button class="preset-btn map-preset" data-map="1">🏔️ T1 Tiên Sơn</button>
-            <button class="preset-btn map-preset" data-map="2">🌸 T2 Đào Hoa</button>
-            <button class="preset-btn map-preset" data-map="3">🏛️ T3 Ma Quật</button>
-            <button class="preset-btn map-preset" data-map="4">❄️ T4 Tuyết Sơn</button>
-            <button class="preset-btn map-preset" data-map="5">🎋 T5 Rừng Trúc</button>
-            <button class="preset-btn map-preset" data-map="7">🌋 T7 Hỏa Sơn</button>
-            <button class="preset-btn map-preset" data-map="8">⚡ T8 Lôi Đỉnh</button>
-            <button class="preset-btn map-preset" data-map="rand">🎲 Ngẫu Nhiên</button>
-          </div>
-          <button id="m-close" class="btn-secondary" style="width:100%">Đóng (Esc)</button>
         </div>
       `;
 
-      const returnOwBtn = this.modalEl.querySelector('#compass-return-ow');
-      if (returnOwBtn) {
-        returnOwBtn.addEventListener('click', () => {
-          this.cb.onEnterOpenWorld(chosenDiff);
+      // Bind Tabs
+      this.modalEl.querySelectorAll('.bns-tab').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          viewLevel = btn.getAttribute('data-view') as WorldMapViewLevel;
+          zoom = 1.0;
+          panX = 0;
+          panY = 0;
+          hoveredTarget = null;
+          render();
         });
-      }
+      });
+
+      this.modalEl.querySelector('#m-close')!.addEventListener('click', () => this.cb.onCloseModal());
+
+      this.modalEl.querySelector('#bns-open-region')?.addEventListener('click', () => {
+        viewLevel = 'region';
+        zoom = 1.0;
+        panX = 0;
+        panY = 0;
+        hoveredTarget = null;
+        render();
+      });
+
+      this.modalEl.querySelector('#bns-windstride-region')?.addEventListener('click', () => {
+        this.cb.onFastTravelWaypoint(`wp-${inspectedZoneId}`, chosenDiff);
+      });
+
+      this.modalEl.querySelectorAll('.bns-qzone-btn').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          inspectedZoneId = btn.getAttribute('data-qzone') as OpenWorldRegionId;
+          render();
+        });
+      });
 
       this.modalEl.querySelectorAll('.ow-wp-btn').forEach((btn) => {
         btn.addEventListener('click', () => {
-          const wpId = btn.getAttribute('data-wp') || 'wp-sanctuary';
+          const wpId = btn.getAttribute('data-wp') || `wp-${inspectedZoneId}`;
           this.cb.onFastTravelWaypoint(wpId, chosenDiff);
         });
-      });
-
-      this.modalEl.querySelector('#compass-next-outdoor')!.addEventListener('click', () => {
-        this.cb.onWarpToMap(findNextMapByEnvironment(Math.max(1, player.currentMapId), 'outdoor'), chosenDiff);
-      });
-      this.modalEl.querySelector('#compass-next-dungeon')!.addEventListener('click', () => {
-        this.cb.onWarpToMap(findNextMapByEnvironment(Math.max(1, player.currentMapId), 'dungeon'), chosenDiff);
       });
 
       this.modalEl.querySelectorAll('#compass-diff-row .diff-pill').forEach((btn) => {
@@ -1682,12 +1961,26 @@ export class HudManager {
         });
       });
 
-      this.modalEl.querySelector('#compass-go')!.addEventListener('click', () => {
+      this.modalEl.querySelectorAll<HTMLInputElement>('.bns-filter-chk input').forEach((chk) => {
+        chk.addEventListener('change', () => {
+          const key = chk.getAttribute('data-flt') as keyof WorldMapFilterState;
+          if (key) filters[key] = chk.checked;
+          redrawCanvas();
+        });
+      });
+
+      // Realm tab controls
+      this.modalEl.querySelector('#compass-go')?.addEventListener('click', () => {
         const input = this.modalEl.querySelector('#compass-map-input') as HTMLInputElement;
         const target = Math.max(1, Math.min(MAX_MAP_ID, parseInt(input.value, 10) || 1));
         this.cb.onWarpToMap(target, chosenDiff);
       });
-
+      this.modalEl.querySelector('#compass-next-outdoor')?.addEventListener('click', () => {
+        this.cb.onWarpToMap(findNextMapByEnvironment(Math.max(1, player.currentMapId), 'outdoor'), chosenDiff);
+      });
+      this.modalEl.querySelector('#compass-next-dungeon')?.addEventListener('click', () => {
+        this.cb.onWarpToMap(findNextMapByEnvironment(Math.max(1, player.currentMapId), 'dungeon'), chosenDiff);
+      });
       this.modalEl.querySelectorAll('.map-preset').forEach((btn) => {
         btn.addEventListener('click', () => {
           const val = btn.getAttribute('data-map');
@@ -1696,7 +1989,160 @@ export class HudManager {
         });
       });
 
-      this.modalEl.querySelector('#m-close')!.addEventListener('click', () => this.cb.onCloseModal());
+      // Interactive Pan, Wheel Zoom, Hover Tooltip, Click Drill-Down & Right-Click Zoom-Out (Blade & Soul!)
+      const canvas = this.modalEl.querySelector('#bns-world-canvas') as HTMLCanvasElement | null;
+      const tooltip = this.modalEl.querySelector('#bns-map-tooltip') as HTMLElement | null;
+      if (canvas) {
+        redrawCanvas();
+
+        const getCanvasPoint = (e: MouseEvent): [number, number] => {
+          const rect = canvas.getBoundingClientRect();
+          return [
+            ((e.clientX - rect.left) / Math.max(1, rect.width)) * canvas.width,
+            ((e.clientY - rect.top) / Math.max(1, rect.height)) * canvas.height,
+          ];
+        };
+
+        const findHit = (cx: number, cy: number): MapHitTarget | null => {
+          for (let i = hitTargets.length - 1; i >= 0; i--) {
+            const t = hitTargets[i];
+            if (Math.hypot(cx - t.x, cy - t.y) <= t.radius) return t;
+          }
+          return null;
+        };
+
+        let dragging = false;
+        let movedDist = 0;
+        let lastX = 0;
+        let lastY = 0;
+
+        canvas.addEventListener('mousedown', (e) => {
+          if (e.button !== 0) return;
+          dragging = true;
+          movedDist = 0;
+          lastX = e.clientX;
+          lastY = e.clientY;
+        });
+
+        canvas.addEventListener('mousemove', (e) => {
+          if (dragging) {
+            const dx = e.clientX - lastX;
+            const dy = e.clientY - lastY;
+            movedDist += Math.hypot(dx, dy);
+            lastX = e.clientX;
+            lastY = e.clientY;
+            panX = THREE.MathUtils.clamp(panX + dx, -360, 360);
+            panY = THREE.MathUtils.clamp(panY + dy, -240, 240);
+            redrawCanvas();
+            return;
+          }
+          const [mx, my] = getCanvasPoint(e);
+          const hit = findHit(mx, my);
+          const changed = (hit?.id ?? null) !== (hoveredTarget?.id ?? null);
+          hoveredTarget = hit;
+          canvas.style.cursor = hit ? 'pointer' : 'grab';
+          if (tooltip) {
+            if (hit) {
+              const rect = canvas.getBoundingClientRect();
+              tooltip.innerHTML = `<strong>${hit.label}</strong>${hit.sublabel ? `<div>${hit.sublabel}</div>` : ''}`;
+              tooltip.style.left = `${Math.min(rect.width - 230, Math.max(12, e.clientX - rect.left + 14))}px`;
+              tooltip.style.top = `${Math.min(rect.height - 64, Math.max(12, e.clientY - rect.top + 14))}px`;
+              tooltip.classList.remove('hidden');
+            } else {
+              tooltip.classList.add('hidden');
+            }
+          }
+          if (changed) redrawCanvas();
+        });
+
+        window.addEventListener(
+          'mouseup',
+          () => {
+            dragging = false;
+          },
+          { passive: true }
+        );
+
+        canvas.addEventListener('click', (e) => {
+          if (movedDist > 6) return;
+          const [mx, my] = getCanvasPoint(e);
+          const hit = findHit(mx, my);
+          if (!hit) return;
+          if (hit.kind === 'region') {
+            inspectedZoneId = hit.zoneId;
+            viewLevel = 'region';
+            zoom = 1.0;
+            panX = 0;
+            panY = 0;
+            hoveredTarget = null;
+            render();
+          } else if (hit.kind === 'portal') {
+            inspectedZoneId = hit.zoneId;
+            zoom = 1.0;
+            panX = 0;
+            panY = 0;
+            hoveredTarget = null;
+            render();
+          } else if (hit.kind === 'waypoint') {
+            this.cb.onFastTravelWaypoint(hit.id, chosenDiff);
+          }
+        });
+
+        canvas.addEventListener('dblclick', (e) => {
+          const [mx, my] = getCanvasPoint(e);
+          const hit = findHit(mx, my);
+          if (hit && hit.kind === 'region') {
+            this.cb.onFastTravelWaypoint(`wp-${hit.zoneId}`, chosenDiff);
+          }
+        });
+
+        // Iconic Blade & Soul Right-Click to Zoom Out from Region Map -> Continent World Map!
+        canvas.addEventListener('contextmenu', (e) => {
+          e.preventDefault();
+          if (viewLevel === 'region') {
+            viewLevel = 'world';
+            zoom = 1.0;
+            panX = 0;
+            panY = 0;
+            hoveredTarget = null;
+            render();
+          }
+        });
+
+        canvas.addEventListener(
+          'wheel',
+          (e) => {
+            e.preventDefault();
+            const factor = e.deltaY < 0 ? 1.14 : 0.88;
+            zoom = THREE.MathUtils.clamp(zoom * factor, 0.85, 2.4);
+            redrawCanvas();
+          },
+          { passive: false }
+        );
+
+        this.modalEl.querySelector('#bns-zoom-out-world')?.addEventListener('click', () => {
+          viewLevel = 'world';
+          zoom = 1.0;
+          panX = 0;
+          panY = 0;
+          hoveredTarget = null;
+          render();
+        });
+        this.modalEl.querySelector('#bns-zoom-plus')?.addEventListener('click', () => {
+          zoom = Math.min(2.4, zoom * 1.18);
+          redrawCanvas();
+        });
+        this.modalEl.querySelector('#bns-zoom-minus')?.addEventListener('click', () => {
+          zoom = Math.max(0.85, zoom / 1.18);
+          redrawCanvas();
+        });
+        this.modalEl.querySelector('#bns-zoom-reset')?.addEventListener('click', () => {
+          zoom = 1.0;
+          panX = 0;
+          panY = 0;
+          redrawCanvas();
+        });
+      }
     };
 
     render();

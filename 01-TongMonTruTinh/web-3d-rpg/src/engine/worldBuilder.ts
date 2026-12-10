@@ -110,6 +110,7 @@ export interface DestructibleInstance {
   root: THREE.Object3D;
   stoneReward: number;
   broken: boolean;
+  collider?: BoxCollider2D;
 }
 
 export interface TorchLightInstance {
@@ -132,6 +133,8 @@ export interface WorldBuildResult {
   blueprint: DungeonBlueprint;
   isOpenWorld: boolean;
   zoneId?: OpenWorldRegionId;
+  liquidStyle?: 'water' | 'ice' | 'lava' | 'none';
+  waterLevel?: number;
   getGroundHeight: (x: number, z: number) => number;
   getWalkableHeight?: (x: number, z: number, currentY: number) => number;
   colliders: BoxCollider2D[];
@@ -575,15 +578,18 @@ export function buildDungeonWorld(
           bell.rotation.y = -Math.PI * 0.25;
           worldGroup.add(bell);
           occluderObjects.push(bell);
+          blueprint.colliders.push({ id: 'dung-hub-bell', minX: 4.5, maxX: 7.9, minZ: 1.5, maxZ: 4.9, minY: -0.5, maxY: 8.6, active: true, walkableTop: true });
         } else {
           placeNature('Gazebo', 5.2, 0, 1.5, -Math.PI / 4, 1.15, true, true);
         }
         placeNature('Bonfire_Lit', -6.8, 0, 4.2, 0, 1.15, false, false);
+        blueprint.colliders.push({ id: 'dung-hub-bonfire', minX: -7.5, maxX: -6.1, minZ: 3.5, maxZ: 4.9, minY: -0.5, maxY: 1.1, active: true, walkableTop: true, ignoreCamera: true });
         const hubSakura = assets.cloneScenery('Sakura', 7.5, true);
         if (hubSakura) {
           hubSakura.position.set(-7.5, 0, -4.5);
           worldGroup.add(hubSakura);
           occluderObjects.push(hubSakura);
+          blueprint.colliders.push({ id: 'dung-hub-sakura', minX: -8.3, maxX: -6.7, minZ: -5.3, maxZ: -3.7, minY: -0.5, maxY: 7.2, active: true, ignoreCamera: true });
         }
       } else if (r.role === 'boss') {
         const bossAltar = assets.cloneScenery('MainAltar', 6.8, true);
@@ -591,9 +597,11 @@ export function buildDungeonWorld(
           bossAltar.position.set(cx, 0, r.minZ + 2.4);
           worldGroup.add(bossAltar);
           occluderObjects.push(bossAltar);
+          blueprint.colliders.push({ id: 'dung-boss-altar', minX: cx - 2.1, maxX: cx + 2.1, minZ: r.minZ + 0.8, maxZ: r.minZ + 4.0, minY: -0.5, maxY: 6.4, active: true, walkableTop: true });
         }
       } else if (r.role === 'sanctum' || r.role === 'miniboss') {
         placeNature('Bonfire_Lit', cx, 0, r.minZ + 2.0, 0, 1.1, false, false);
+        blueprint.colliders.push({ id: `dung-fire-${r.id}`, minX: cx - 0.65, maxX: cx + 0.65, minZ: r.minZ + 1.35, maxZ: r.minZ + 2.65, minY: -0.5, maxY: 1.1, active: true, walkableTop: true, ignoreCamera: true });
       }
     }
 
@@ -1012,12 +1020,26 @@ export function buildDungeonWorld(
   // Destructible Crates & Barrels
   for (const ds of blueprint.destructibles) {
     const root = placeProp(ds.propKey, ds.x, 0, ds.z, ds.rotY, 0.95);
+    const dsCol: BoxCollider2D = {
+      id: `dung-ds-${ds.id}`,
+      minX: ds.x - 0.58,
+      maxX: ds.x + 0.58,
+      minZ: ds.z - 0.58,
+      maxZ: ds.z + 0.58,
+      minY: -0.4,
+      maxY: 1.2,
+      active: true,
+      walkableTop: true,
+      ignoreCamera: true,
+    };
+    blueprint.colliders.push(dsCol);
     destructibles.push({
       id: ds.id,
       position: new THREE.Vector3(ds.x, 0, ds.z),
       root,
       stoneReward: ds.stoneReward,
       broken: false,
+      collider: dsCol,
     });
   }
 

@@ -896,18 +896,47 @@ export function generateOpenZoneBlueprint(
     { x: -130, z: 595, count: 4, gold: true },
   ];
 
-  // Keep camp spots clear of rivers & boss plateau
-  const campSpots = rawCampSpots.filter((c) => {
-    if (getZoneRiverDistance(zoneId, c.x, c.z) < 22) return false;
-    if (bossPt && Math.hypot(c.x - bossPt.x, c.z - bossPt.z) < 55) return false;
-    return true;
-  });
+  // Strict dry-land validation so ZERO chests, destructibles, shrines, altars, waypoints, hazards, or monsters
+  // EVER spawn underwater (neither inside rivers nor inside low natural valley ponds/lakes)!
+  const hasLiquid = zone.liquidStyle !== 'none';
+  const isStrictlyDry = (x: number, z: number, minClearance = 0.8): boolean => {
+    if (!hasLiquid) return true;
+    if (getZoneRiverDistance(zoneId, x, z) < 24) return false;
+    return getZoneTerrainHeight(zoneId, x, z) >= WATER_LEVEL + minClearance;
+  };
+  const nudgeToDryLand = (x: number, z: number, minClearance = 0.85): { x: number; z: number } | null => {
+    if (isStrictlyDry(x, z, minClearance)) return { x, z };
+    for (let ring = 1; ring <= 14; ring++) {
+      const r = ring * 6.5;
+      for (let k = 0; k < 12; k++) {
+        const a = (k / 12) * Math.PI * 2;
+        const nx = x + Math.cos(a) * r;
+        const nz = z + Math.sin(a) * r;
+        if (Math.hypot(nx, nz) > OPEN_ZONE_PLAYABLE_RADIUS - 32) continue;
+        if (isStrictlyDry(nx, nz, minClearance)) return { x: nx, z: nz };
+      }
+    }
+    return null;
+  };
+
+  // Keep camp spots strictly on dry land & clear of rivers/ponds/boss plateau
+  const campSpots: Array<{ x: number; z: number; count: number; gold: boolean }> = [];
+  for (const c of rawCampSpots) {
+    if (bossPt && Math.hypot(c.x - bossPt.x, c.z - bossPt.z) < 55) continue;
+    const dry = nudgeToDryLand(c.x, c.z, 0.9);
+    if (!dry) continue;
+    if (bossPt && Math.hypot(dry.x - bossPt.x, dry.z - bossPt.z) < 52) continue;
+    campSpots.push({ ...c, x: dry.x, z: dry.z });
+  }
 
   campSpots.forEach((camp, idx) => {
     const guardIds: string[] = [];
     for (let m = 0; m < camp.count; m++) {
       const ang = (m / camp.count) * Math.PI * 2 + idx * 0.5;
       const dist = 5.0 + (m % 2) * 2.2;
+      const rawGx = camp.x + Math.cos(ang) * dist;
+      const rawGz = camp.z + Math.sin(ang) * dist;
+      const dryGuard = nudgeToDryLand(rawGx, rawGz, 0.7) ?? { x: camp.x, z: camp.z };
       const kind = zone.mobPool[(idx + m) % zone.mobPool.length];
       const isElite = m === 0 && (camp.gold || rng() < 0.45 + scaling.eliteChance);
       const id = `z-${zoneId}-c${idx}-m${m}`;
@@ -916,8 +945,8 @@ export function generateOpenZoneBlueprint(
         id,
         kind,
         zone: 'hall',
-        x: camp.x + Math.cos(ang) * dist,
-        z: camp.z + Math.sin(ang) * dist,
+        x: dryGuard.x,
+        z: dryGuard.z,
         hpScale: scaling.hpScale * (0.9 + zone.tierLevel * 0.1),
         atkScale: scaling.atkScale * (0.9 + zone.tierLevel * 0.08),
         speedScale: scaling.speedScale,
@@ -996,7 +1025,7 @@ export function generateOpenZoneBlueprint(
     });
   }
 
-  // 5. 5 Teleport Waypoints (1 Safe Central Camp + 4 Unique Regional Plateaus)
+  // 5. 5 Teleport Waypoints (1 Safe Central Camp + 4 Unique Regional Plateaus, strictly dry land!)
   const waypoints: WaypointBlueprint[] = [
     {
       id: `wp-${zoneId}`,
@@ -1006,17 +1035,20 @@ export function generateOpenZoneBlueprint(
       z: zoneId === 'sanctuary' ? 10 : 12,
       unlockedByDefault: true,
     },
-    ...plateaus.map((pl, idx) => ({
-      id: `wp-${zoneId}-p${idx + 1}`,
-      regionId: zoneId,
-      name: pl.name,
-      x: pl.x - 18,
-      z: pl.z + 18,
-      unlockedByDefault: false,
-    })),
+    ...plateaus.map((pl, idx) => {
+      const dryWp = nudgeToDryLand(pl.x - 18, pl.z + 18, 0.9) ?? { x: pl.x, z: pl.z };
+      return {
+        id: `wp-${zoneId}-p${idx + 1}`,
+        regionId: zoneId,
+        name: pl.name,
+        x: dryWp.x,
+        z: dryWp.z,
+        unlockedByDefault: false,
+      };
+    }),
   ];
 
-  // 6. 5 Healing Shrines & 4 Buff Altars
+  // 6. 5 Healing Shrines & 4 Buff Altars (strictly on dry land!)
   const shrineCoords: Array<[number, number]> = [
     [22, 24],
     [-38, -36],
@@ -1024,16 +1056,23 @@ export function generateOpenZoneBlueprint(
     [plateaus[2].x + 18, plateaus[2].z - 16],
     [plateaus[3].x - 18, plateaus[3].z - 16],
   ];
-  shrineCoords.forEach(([x, z], i) => shrines.push({ id: `z-${zoneId}-shrine-${i}`, x, z }));
+  shrineCoords.forEach(([x, z], i) => {
+    const dry = nudgeToDryLand(x, z, 0.85);
+    if (dry) shrines.push({ id: `z-${zoneId}-shrine-${i}`, x: dry.x, z: dry.z });
+  });
 
-  altars.push(
+  const rawAltars: Array<{ id: string; buffKind: 'atk' | 'speed' | 'crit'; label: string; x: number; z: number }> = [
     { id: `z-${zoneId}-altar-atk`, buffKind: 'atk', label: 'Tế Đàn Kiếm Khí (+25% Công)', x: -34, z: 38 },
     { id: `z-${zoneId}-altar-spd`, buffKind: 'speed', label: 'Tế Đàn Khinh Công (+20% Tốc Độ)', x: 38, z: -34 },
     { id: `z-${zoneId}-altar-crit`, buffKind: 'crit', label: 'Tế Đàn Thiên Cơ (+25% Bạo Kích)', x: 245, z: 32 },
-    { id: `z-${zoneId}-altar-atk2`, buffKind: 'atk', label: 'Tế Đàn Chiến Thần (+25% Công)', x: -245, z: -32 }
-  );
+    { id: `z-${zoneId}-altar-atk2`, buffKind: 'atk', label: 'Tế Đàn Chiến Thần (+25% Công)', x: -245, z: -32 },
+  ];
+  for (const al of rawAltars) {
+    const dry = nudgeToDryLand(al.x, al.z, 0.85);
+    if (dry) altars.push({ ...al, x: dry.x, z: dry.z });
+  }
 
-  // 7. Biome Environmental Hazards (kept away from Safe Plaza)
+  // 7. Biome Environmental Hazards (strictly dry land, away from Safe Plaza & water!)
   const hazardCoords: Array<[number, number]> = [
     [68, -96],
     [-76, 98],
@@ -1041,7 +1080,7 @@ export function generateOpenZoneBlueprint(
     [-228, -82],
   ];
   hazardCoords.forEach(([x, z], i) => {
-    if (getZoneRiverDistance(zoneId, x, z) < 22) return;
+    if (!isStrictlyDry(x, z, 0.85)) return;
     hazards.push({
       id: `z-${zoneId}-hz-${i}`,
       kind: zone.hazardKind,
@@ -1054,13 +1093,13 @@ export function generateOpenZoneBlueprint(
     });
   });
 
-  // 8. 26 Destructible Spirit Crates & Barrels
+  // 8. Destructible Spirit Crates & Barrels (strictly on dry land — NEVER underwater!)
   for (let i = 0; i < 26; i++) {
     const ang = (i / 26) * Math.PI * 2 + 0.25;
     const rad = 46 + (i % 5) * 72;
     const dx = Math.cos(ang) * rad;
     const dz = Math.sin(ang) * rad;
-    if (getZoneRiverDistance(zoneId, dx, dz) < 24) continue;
+    if (!isStrictlyDry(dx, dz, 0.9)) continue;
     destructibles.push({
       id: `z-${zoneId}-ds-${i}`,
       x: dx,

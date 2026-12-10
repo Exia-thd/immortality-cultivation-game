@@ -486,11 +486,10 @@ export function getZoneSceneryKeys(zoneId: OpenWorldRegionId): SceneryModelKey[]
     'Lamp01',
     'Shrine',
     'PhMountainside',
-    'PhRockFace01',
-    'PhCliff01',
     'PhBoulder01',
     'PhRockMoss01',
     'PhRockMoss02',
+    'ArtRock01',
     'PhFirePit',
   ];
   switch (zoneId) {
@@ -546,7 +545,6 @@ export function getZoneSceneryKeys(zoneId: OpenWorldRegionId): SceneryModelKey[]
         'PhFirTree',
         'PhRock07',
         'PhRock09',
-        'PhRockFace02',
       ];
     case 'volcanic_basin':
       return [
@@ -558,7 +556,6 @@ export function getZoneSceneryKeys(zoneId: OpenWorldRegionId): SceneryModelKey[]
         'PhDeadTrunk',
         'PhRock07',
         'PhRock09',
-        'PhRockFace02',
       ];
     case 'thunder_ruins':
       return [
@@ -572,7 +569,6 @@ export function getZoneSceneryKeys(zoneId: OpenWorldRegionId): SceneryModelKey[]
         'PhDeadTrunk',
         'PhStump',
         'PhRock07',
-        'PhRockFace02',
         'PhFern',
       ];
   }
@@ -1418,10 +1414,38 @@ export class AssetLibrary {
     return this.charCache.has(key);
   }
 
-  /** Lazily loads any additional VRM heroes or biome-specific monsters on demand (deduplicated) */
-  async ensureCharactersLoaded(keys: readonly CharacterModelKey[]): Promise<void> {
+  /** Lazily loads any additional VRM heroes or biome-specific monsters on demand (deduplicated & staggered so map transitions stay smooth!) */
+  async ensureCharactersLoaded(
+    keys: readonly CharacterModelKey[],
+    onProgress?: (loaded: number, total: number) => void
+  ): Promise<void> {
     const unique = Array.from(new Set(keys));
-    await Promise.all(unique.map((k) => this.loadCharacterAsset(k)));
+    const missing = unique.filter((k) => !this.isCharacterLoaded(k));
+    if (missing.length === 0) {
+      onProgress?.(unique.length, unique.length);
+      return;
+    }
+
+    let done = unique.length - missing.length;
+    onProgress?.(done, unique.length);
+
+    if (!onProgress) {
+      await Promise.all(missing.map((k) => this.loadCharacterAsset(k)));
+      return;
+    }
+
+    const BATCH = 2;
+    for (let i = 0; i < missing.length; i += BATCH) {
+      const slice = missing.slice(i, i + BATCH);
+      await Promise.all(
+        slice.map(async (k) => {
+          await this.loadCharacterAsset(k);
+          done += 1;
+          onProgress(done, unique.length);
+        })
+      );
+      await new Promise<void>((r) => requestAnimationFrame(() => r()));
+    }
   }
 
   /** Lazily loads studio Asian architecture & landscape GLB models in small staggered batches (3 at a time) so map transitions stay smooth! */
@@ -1470,7 +1494,7 @@ export class AssetLibrary {
           if (isPhotogrammetry) {
             this.compactPhotogrammetrySet(k, gltf.scene);
           }
-          this.preparePropScene(gltf.scene, isFoliageScenery, isPhotogrammetry ? 1024 : 512, weatherMode);
+          this.preparePropScene(gltf.scene, isFoliageScenery, isPhotogrammetry ? 1024 : 512, weatherMode, isPhotogrammetry);
           this.sceneryCache.set(k, gltf.scene);
         } catch (err) {
           console.warn(`[AssetLibrary] Failed scenery "${k}":`, err);
@@ -1677,69 +1701,58 @@ export class AssetLibrary {
   /**
    * Poly Haven "asset sets" (e.g. fir_sapling a/b/c, rock_moss_set 01..06, fern_02 a..d, shrub_02 a..d)
    * ship multiple variants lined up along the X axis like a showroom shelf.
-   * Compact them into a natural single hero specimen or tightly-nestled organic cluster at the origin!
+   * IMPORTANT: Always select WHOLE top-level specimen nodes (`scene.children`), NEVER flattened primitive
+   * sub-meshes — otherwise multi-material specimens like `fir_sapling_a` (branches + twigs) lose their trunk!
    */
   private compactPhotogrammetrySet(key: SceneryModelKey, scene: THREE.Group): void {
-    const meshes: THREE.Mesh[] = [];
-    scene.traverse((obj) => {
-      if ((obj as THREE.Mesh).isMesh) meshes.push(obj as THREE.Mesh);
+    const specimens = scene.children.filter((child) => {
+      let hasMesh = false;
+      child.traverse((o) => {
+        if ((o as THREE.Mesh).isMesh) hasMesh = true;
+      });
+      return hasMesh;
     });
-    if (meshes.length <= 1) return;
+    if (specimens.length <= 1) return;
 
-    if (key === 'PhFirTree' || key === 'PhShrub02') {
-      // Keep the single largest hero tree/shrub (fir_sapling_a / shrub_02_c) -> natural silhouette + 3x fewer tris!
-      let best = meshes[0];
-      let bestVol = -1;
-      const box = new THREE.Box3();
+    const measureVol = (obj: THREE.Object3D): number => {
+      obj.updateMatrixWorld(true);
+      const box = new THREE.Box3().setFromObject(obj);
+      if (box.isEmpty()) return 0;
       const sz = new THREE.Vector3();
-      for (const m of meshes) {
-        m.updateMatrixWorld(true);
-        box.setFromObject(m);
-        box.getSize(sz);
-        const vol = sz.x * sz.y * sz.z;
+      box.getSize(sz);
+      return sz.x * sz.y * sz.z;
+    };
+
+    if (
+      key === 'PhFirTree' ||
+      key === 'PhShrub02' ||
+      key === 'PhRockMoss01' ||
+      key === 'PhRockMoss02'
+    ) {
+      // Keep the single largest complete hero specimen (all its child primitives intact!) so
+      // Fir Trees keep both trunk + needles and Mossy Boulders form one solid 1-to-1 rock with zero gaps!
+      let best = specimens[0];
+      let bestVol = -1;
+      for (const sp of specimens) {
+        const vol = measureVol(sp);
         if (vol > bestVol) {
           bestVol = vol;
-          best = m;
+          best = sp;
         }
       }
-      for (const m of meshes) {
-        if (m !== best && m.parent) m.parent.remove(m);
+      for (const sp of specimens) {
+        if (sp !== best && sp.parent) sp.parent.remove(sp);
       }
-      best.position.set(0, 0, 0);
       return;
     }
 
-    if (
-      key === 'PhRockMoss01' ||
-      key === 'PhRockMoss02' ||
-      key === 'PhFern' ||
-      key === 'PhShrub03' ||
-      key === 'PhShrubSorrel' ||
-      key === 'PhMoss'
-    ) {
-      // Keep 2-3 specimens and nestle them organically around (0,0,0) instead of a straight museum line!
-      const keepCount = key === 'PhRockMoss01' || key === 'PhRockMoss02' ? 2 : 3;
-      const kept = meshes.slice(0, Math.min(keepCount, meshes.length));
-      const keptSet = new Set(kept);
-      for (const m of meshes) {
-        if (!keptSet.has(m) && m.parent) m.parent.remove(m);
+    if (key === 'PhFern' || key === 'PhShrub03' || key === 'PhShrubSorrel' || key === 'PhMoss') {
+      // Keep 2 compact specimens so ground cover stays natural and lightweight
+      const keepCount = Math.min(2, specimens.length);
+      const keptSet = new Set(specimens.slice(0, keepCount));
+      for (const sp of specimens) {
+        if (!keptSet.has(sp) && sp.parent) sp.parent.remove(sp);
       }
-      const offsets: Array<[number, number, number]> =
-        key === 'PhRockMoss01' || key === 'PhRockMoss02'
-          ? [
-              [0, 0, 0],
-              [0.72, -0.04, 0.36],
-            ]
-          : [
-              [0, 0, 0],
-              [0.14, 0, 0.12],
-              [-0.12, 0, 0.10],
-            ];
-      kept.forEach((m, idx) => {
-        const [ox, oy, oz] = offsets[idx] ?? [0, 0, 0];
-        m.position.set(ox, oy, oz);
-        m.rotation.y += idx * 2.09;
-      });
     }
   }
 
@@ -1747,7 +1760,8 @@ export class AssetLibrary {
     scene: THREE.Object3D,
     enableWindFoliage = false,
     maxTexSize = 512,
-    weatherMode: 'none' | 'arch' | 'dragon' = 'none'
+    weatherMode: 'none' | 'arch' | 'dragon' = 'none',
+    isPhotogrammetry = false
   ): void {
     const hsl = { h: 0, s: 0, l: 0 };
     scene.traverse((obj) => {
@@ -1767,16 +1781,27 @@ export class AssetLibrary {
             downscaleTextureIfOversized(std.normalMap, maxTexSize);
             downscaleTextureIfOversized(std.roughnessMap, maxTexSize);
 
+            if (isPhotogrammetry) {
+              // Ensure photogrammetry meshes never suffer single-sided backface disappearance
+              std.side = THREE.DoubleSide;
+            }
+
             if (enableWindFoliage) {
               std.roughness = Math.max(0.55, Math.min(0.92, std.roughness));
-              // Crisp photogrammetry leaf/needle alpha cards (never mushy transparent sorting or solid shadow boxes!)
-              if (std.transparent || std.alphaTest > 0 || /leaf|leaves|twig|needle|fern|shrub|branch|blossom|petal/i.test(std.name)) {
+              const isLeafCard = /leaf|leaves|twig|needle|fern|shrub|blossom|petal/i.test(std.name);
+              const isBarkOrTrunk = /trunk|bark|wood|stump/i.test(std.name);
+              if (std.transparent || std.alphaTest > 0) {
                 std.transparent = false;
                 std.depthWrite = true;
                 std.alphaTest = Math.max(std.alphaTest, 0.42);
                 std.side = THREE.DoubleSide;
+              } else if (isLeafCard) {
+                std.side = THREE.DoubleSide;
               }
-              applyFoliageWindShader(std, maxTexSize >= 1024 ? 0.08 : 0.13);
+              // Keep quantized photogrammetry sway subtle & only on leaf/foliage cards (never distort trunks!)
+              if (!isBarkOrTrunk && (!isPhotogrammetry || isLeafCard)) {
+                applyFoliageWindShader(std, isPhotogrammetry ? 0.012 : maxTexSize >= 1024 ? 0.06 : 0.11);
+              }
             }
 
             // Realistic PBR Weathering for stylized Sanctuary landmarks so they blend seamlessly with photogrammetry!

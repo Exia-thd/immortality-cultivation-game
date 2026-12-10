@@ -21,7 +21,8 @@ let cachedContactShadowTex: THREE.CanvasTexture | null = null;
 let cachedSoftParticleTex: THREE.CanvasTexture | null = null;
 
 /**
- * Generates a smooth radial ambient-occlusion contact shadow texture (replaces flat neon rings!).
+ * Generates a smooth radial ambient-occlusion contact shadow texture that fades cleanly
+ * to exact alpha = 0 well before the outer edge (zero square/halo border artifacts!).
  */
 export function getContactShadowTexture(): THREE.CanvasTexture {
   if (cachedContactShadowTex) return cachedContactShadowTex;
@@ -30,35 +31,43 @@ export function getContactShadowTexture(): THREE.CanvasTexture {
   canvas.width = size;
   canvas.height = size;
   const ctx = canvas.getContext('2d')!;
-  const g = ctx.createRadialGradient(size / 2, size / 2, size * 0.04, size / 2, size / 2, size * 0.48);
-  g.addColorStop(0.0, 'rgba(6, 10, 18, 0.88)');
-  g.addColorStop(0.38, 'rgba(8, 12, 22, 0.56)');
-  g.addColorStop(0.72, 'rgba(10, 14, 24, 0.18)');
+  ctx.clearRect(0, 0, size, size);
+  const g = ctx.createRadialGradient(size / 2, size / 2, size * 0.02, size / 2, size / 2, size * 0.42);
+  g.addColorStop(0.0, 'rgba(6, 10, 18, 0.72)');
+  g.addColorStop(0.36, 'rgba(8, 12, 22, 0.36)');
+  g.addColorStop(0.70, 'rgba(10, 14, 24, 0.08)');
   g.addColorStop(1.0, 'rgba(10, 14, 24, 0.0)');
   ctx.fillStyle = g;
   ctx.fillRect(0, 0, size, size);
   cachedContactShadowTex = new THREE.CanvasTexture(canvas);
+  cachedContactShadowTex.generateMipmaps = false;
+  cachedContactShadowTex.minFilter = THREE.LinearFilter;
+  cachedContactShadowTex.magFilter = THREE.LinearFilter;
   cachedContactShadowTex.needsUpdate = true;
   return cachedContactShadowTex;
 }
 
 /**
- * Creates a grounded soft contact-shadow decal mesh to plant characters/NPCs/enemies onto terrain.
+ * Creates a grounded soft circular contact-shadow decal mesh (CircleGeometry, zero square edges!).
  */
-export function createContactShadowMesh(radius = 0.85, opacity = 0.62): THREE.Mesh {
-  const geo = new THREE.PlaneGeometry(radius * 2, radius * 2);
+export function createContactShadowMesh(radius = 0.62, opacity = 0.42): THREE.Mesh {
+  const geo = new THREE.CircleGeometry(radius, 28);
   geo.rotateX(-Math.PI / 2);
   const mat = new THREE.MeshBasicMaterial({
     map: getContactShadowTexture(),
     transparent: true,
     opacity,
     depthWrite: false,
+    fog: false,
+    toneMapped: false,
     polygonOffset: true,
     polygonOffsetFactor: -2,
     polygonOffsetUnits: -2,
   });
   const mesh = new THREE.Mesh(geo, mat);
-  mesh.position.y = 0.035;
+  mesh.castShadow = false;
+  mesh.receiveShadow = false;
+  mesh.position.y = 0.025;
   mesh.renderOrder = 1;
   return mesh;
 }

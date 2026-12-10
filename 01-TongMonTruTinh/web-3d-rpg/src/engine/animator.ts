@@ -10,6 +10,9 @@ export type AnimState =
   | 'fly'
   | 'hover'
   | 'plunge'
+  | 'swimIdle'
+  | 'swimMove'
+  | 'waterRun'
   | 'attack1'
   | 'attack2'
   | 'attack3'
@@ -34,6 +37,9 @@ const HEAVY_CLIP_PRIORITIES: Record<AnimState, string[]> = {
   fly: ['Floating', 'Falling_Idle', 'Flying'],
   hover: ['Floating', 'Falling_Idle', 'Breathing_Idle'],
   plunge: ['Great_Sword_Jump_Attack', 'Great_Sword_Slash', 'Falling_Idle'],
+  swimIdle: ['Floating', 'Falling_Idle', 'Breathing_Idle'],
+  swimMove: ['Floating', 'Falling_Idle', 'Jogging'],
+  waterRun: ['Jogging', 'Great_Sword_Run', 'Female_Walk'],
   attack1: ['Great_Sword_Attack', 'Great_Sword_Slash_3'],
   attack2: ['Great_Sword_Slash_3', 'Great_Sword_Attack'],
   attack3: ['Great_Sword_Slash', 'Great_Sword_High_Spin_Attack'],
@@ -71,6 +77,26 @@ export class CharacterAnimator {
   private lockedUntil = 0;
   private dead = false;
 
+  // Procedural water-swimming bone overlay (layered cleanly after mixer.update every frame)
+  private readonly swimBones: {
+    leftArm?: THREE.Object3D;
+    rightArm?: THREE.Object3D;
+    leftForeArm?: THREE.Object3D;
+    rightForeArm?: THREE.Object3D;
+    leftUpLeg?: THREE.Object3D;
+    rightUpLeg?: THREE.Object3D;
+    leftLeg?: THREE.Object3D;
+    rightLeg?: THREE.Object3D;
+    head?: THREE.Object3D;
+  } = {};
+  private swimTargetWeight = 0;
+  private swimWeight = 0;
+  private swimMoveTarget = 0;
+  private swimMoveBlend = 0;
+  private swimPhase = 0;
+  private readonly tmpSwimEuler = new THREE.Euler();
+  private readonly tmpSwimQuat = new THREE.Quaternion();
+
   constructor(
     root: THREE.Object3D,
     animations: THREE.AnimationClip[],
@@ -93,6 +119,31 @@ export class CharacterAnimator {
       }
     });
 
+    // Discover humanoid limb bones once for fluid procedural swim-stroke & flutter-kick layering
+    root.traverse((obj) => {
+      if (!(obj instanceof THREE.Bone) && obj.type !== 'Bone') return;
+      const n = obj.name.replace(/^mixamorig\d*:?/i, '').toLowerCase().replace(/[^a-z0-9]/g, '');
+      if (!this.swimBones.leftArm && (n === 'leftarm' || n === 'leftupperarm' || n === 'jbiplupperarm' || n === 'bip001lupperarm')) {
+        this.swimBones.leftArm = obj;
+      } else if (!this.swimBones.rightArm && (n === 'rightarm' || n === 'rightupperarm' || n === 'jbiprupperarm' || n === 'bip001rupperarm')) {
+        this.swimBones.rightArm = obj;
+      } else if (!this.swimBones.leftForeArm && (n === 'leftforearm' || n === 'leftlowerarm' || n === 'jbipllowerarm' || n === 'bip001lforearm')) {
+        this.swimBones.leftForeArm = obj;
+      } else if (!this.swimBones.rightForeArm && (n === 'rightforearm' || n === 'rightlowerarm' || n === 'jbiprlowerarm' || n === 'bip001rforearm')) {
+        this.swimBones.rightForeArm = obj;
+      } else if (!this.swimBones.leftUpLeg && (n === 'leftupleg' || n === 'leftupperleg' || n === 'jbiplupperleg' || n === 'bip001lthigh')) {
+        this.swimBones.leftUpLeg = obj;
+      } else if (!this.swimBones.rightUpLeg && (n === 'rightupleg' || n === 'rightupperleg' || n === 'jbiprupperleg' || n === 'bip001rthigh')) {
+        this.swimBones.rightUpLeg = obj;
+      } else if (!this.swimBones.leftLeg && (n === 'leftleg' || n === 'leftlowerleg' || n === 'jbipllowerleg' || n === 'bip001lcalf')) {
+        this.swimBones.leftLeg = obj;
+      } else if (!this.swimBones.rightLeg && (n === 'rightleg' || n === 'rightlowerleg' || n === 'jbiprlowerleg' || n === 'bip001rcalf')) {
+        this.swimBones.rightLeg = obj;
+      } else if (!this.swimBones.head && (n === 'head' || n === 'jbipchead' || n === 'bip001head')) {
+        this.swimBones.head = obj;
+      }
+    });
+
     this.playLoop('idle', 0);
   }
 
@@ -102,6 +153,8 @@ export class CharacterAnimator {
 
   /** Smoothly drives Idle <-> Walk <-> Run/Sprint proportionally to actual ground speed ratio (0..1.55) */
   updateLocomotion(speedRatio: number): void {
+    this.swimTargetWeight = 0;
+    this.swimMoveTarget = 0;
     if (this.dead || this.lockedUntil > 0) return;
     if (speedRatio < 0.08) {
       this.playLoop('idle', 0.2, 1.0);
@@ -115,23 +168,51 @@ export class CharacterAnimator {
     }
   }
 
-  /** Smoothly drives Where Winds Meet aerial animations (Fall / Hover / High-Speed Flight / Plunge) */
-  updateAerialState(mode: 'air' | 'soar' | 'plunge', horizSpeed: number, boosting = false): void {
+  /** Smoothly drives Where Winds Meet aerial animations (Fall / Feather-Glide / Hover / High-Speed Flight / Plunge) */
+  updateAerialState(
+    mode: 'air' | 'soar' | 'plunge',
+    horizSpeed: number,
+    boosting = false,
+    gliding = false
+  ): void {
+    this.swimTargetWeight = 0;
+    this.swimMoveTarget = 0;
     if (this.dead || this.lockedUntil > 0) return;
     if (mode === 'plunge') {
       this.playLoop('plunge', 0.08, 1.25);
       return;
     }
-    if (mode === 'soar') {
+    if (mode === 'soar' || gliding) {
       if (horizSpeed > 3.5) {
-        this.playLoop('fly', 0.18, boosting ? 1.22 : 0.95);
+        this.playLoop('fly', 0.18, boosting ? 1.22 : gliding ? 0.88 : 0.95);
       } else {
-        this.playLoop('hover', 0.22, 1.0);
+        this.playLoop('hover', 0.22, gliding ? 0.9 : 1.0);
       }
       return;
     }
     // Normal falling arc after Jump / Air-Flip finishes its brief one-shot
     this.playLoop('fall', 0.16, 1.0);
+  }
+
+  /**
+   * Drives clear, unmistakable water animations:
+   * - 'swim': rhythmic breaststroke/freestyle arm sweeps + leg flutter kicks (treading when idle, stroking when moving)
+   * - 'water_run': agile high-cadence Lăng Ba Vi Bộ (Thủy Thượng Phiêu) sprint across the water surface!
+   */
+  updateWaterState(mode: 'swim' | 'water_run', horizSpeed: number, swimPhase: number): void {
+    this.swimPhase = swimPhase;
+    if (this.dead || this.lockedUntil > 0) return;
+    if (mode === 'water_run') {
+      this.swimTargetWeight = 0;
+      this.swimMoveTarget = 0;
+      const ts = THREE.MathUtils.clamp(1.36 + horizSpeed * 0.02, 1.36, 1.72);
+      this.playLoop('waterRun', 0.12, ts);
+      return;
+    }
+    const moving = horizSpeed > 0.42;
+    this.swimTargetWeight = moving ? 1.0 : 0.78;
+    this.swimMoveTarget = moving ? 1.0 : 0.0;
+    this.playLoop(moving ? 'swimMove' : 'swimIdle', 0.2, moving ? 1.08 : 0.76);
   }
 
   playLoop(state: AnimState, fadeSeconds = 0.16, timeScale = 1.0): void {
@@ -230,6 +311,53 @@ export class CharacterAnimator {
       this.lockedUntil = Math.max(0, this.lockedUntil - dt);
     }
     this.mixer.update(dt);
+
+    // Smoothly blend procedural breaststroke/freestyle limb overlay when swimming or treading water
+    const blendK = 1 - Math.exp(-9.5 * dt);
+    this.swimWeight += (this.swimTargetWeight - this.swimWeight) * blendK;
+    this.swimMoveBlend += (this.swimMoveTarget - this.swimMoveBlend) * blendK;
+    if (this.swimWeight > 0.01 && !this.dead) {
+      this.applyProceduralSwimOverlay();
+    }
+  }
+
+  private addBoneEuler(bone: THREE.Object3D | undefined, rx: number, ry: number, rz: number): void {
+    if (!bone) return;
+    this.tmpSwimEuler.set(rx, ry, rz, 'XYZ');
+    this.tmpSwimQuat.setFromEuler(this.tmpSwimEuler);
+    bone.quaternion.multiply(this.tmpSwimQuat);
+  }
+
+  private applyProceduralSwimOverlay(): void {
+    const w = this.swimWeight;
+    const m = this.swimMoveBlend;
+    const ph = this.swimPhase;
+
+    // Breaststroke sweep when swimming forward, gentle sculling when treading water
+    const strokeSin = Math.sin(ph);
+    const strokeCos = Math.cos(ph);
+    const kickSin = Math.sin(ph * (1.2 + m * 0.8));
+
+    // Keep head lifted cleanly above waterline when horizontal body tilts forward
+    this.addBoneEuler(this.swimBones.head, -0.52 * m * w, 0, 0);
+
+    // Symmetric breaststroke pull + reach on arms (reads super clearly from 3rd-person camera!)
+    const armFwd = (-0.58 * m + strokeSin * (0.48 * m + 0.22 * (1 - m))) * w;
+    const armOut = (0.36 + strokeCos * (0.42 * m + 0.18 * (1 - m))) * w;
+    this.addBoneEuler(this.swimBones.leftArm, armFwd, armOut * 0.55, armOut * 0.35);
+    this.addBoneEuler(this.swimBones.rightArm, armFwd, -armOut * 0.55, -armOut * 0.35);
+
+    const elbowBend = (0.35 + (0.5 - 0.5 * strokeSin) * 0.45) * w;
+    this.addBoneEuler(this.swimBones.leftForeArm, -elbowBend * 0.35, -elbowBend * 0.65, 0);
+    this.addBoneEuler(this.swimBones.rightForeArm, -elbowBend * 0.35, elbowBend * 0.65, 0);
+
+    // Alternating flutter kick on legs
+    const legSwing = kickSin * (0.34 * m + 0.16 * (1 - m)) * w;
+    this.addBoneEuler(this.swimBones.leftUpLeg, legSwing, 0, 0);
+    this.addBoneEuler(this.swimBones.rightUpLeg, -legSwing, 0, 0);
+    const kneeFlex = (0.24 * m + 0.32 * (1 - m)) * w;
+    this.addBoneEuler(this.swimBones.leftLeg, Math.max(0, kneeFlex - legSwing * 0.5), 0, 0);
+    this.addBoneEuler(this.swimBones.rightLeg, Math.max(0, kneeFlex + legSwing * 0.5), 0, 0);
   }
 
   isLocked(): boolean {

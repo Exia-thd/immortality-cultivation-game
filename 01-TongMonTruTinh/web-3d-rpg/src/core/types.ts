@@ -488,6 +488,13 @@ export interface BoxCollider2D {
   maxZ: number;
   active: boolean;
   isGate?: boolean;
+  /** Optional 3D vertical range so flying/jumping clears low props while tall cliffs & pavilions still block! */
+  minY?: number;
+  maxY?: number;
+  /** Allows the player to land & walk cleanly on top of boulders, cliffs, fire pits & platforms. */
+  walkableTop?: boolean;
+  /** Skipped by camera spring-arm raycast (thin lamp posts / small barrels) to keep camera silky smooth. */
+  ignoreCamera?: boolean;
 }
 
 export interface SaveDataV1 {

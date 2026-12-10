@@ -484,7 +484,9 @@ export class ThirdPersonCameraRig {
         rawTransform.position.x,
         rawTransform.position.z,
         colliders,
-        0.25
+        0.25,
+        this.pivotPos.y,
+        true
       );
       if (hit && hit.t < 0.96) {
         desiredDist = Math.max(2.6, rawTransform.clampedDistance * hit.t * 0.92);

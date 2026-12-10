@@ -137,6 +137,7 @@ import {
   CharacterModelKey,
   getZoneSceneryKeys,
   getZoneTerrainPbrKey,
+  SceneryModelKey,
 } from '../engine/assetLoader';
 import { SynthAudio } from '../engine/audioSystem';
 import { CameraControlMode, CameraSensitivityPreset, ThirdPersonCameraRig } from '../engine/cameraRig';
@@ -211,6 +212,8 @@ export class GameApp {
   private currentFlightPitch = 0;
   private qinggong: QinggongState = createInitialQinggongState();
   private windStreakTimer = 0;
+  private waterVfxTimer = 0;
+  private waterToastCd = 0;
   private bufferedAction: { kind: 'basic' | 'vertical' | 's1' | 's2' | 's3'; ttl: number } | null = null;
 
   private mode: 'loading' | 'title' | 'playing' = 'loading';
@@ -271,6 +274,12 @@ export class GameApp {
   private currentRegionName = 'Thanh Vân Sơn Môn';
   private lockedEnemy: EnemyEntity | null = null;
   private isZoneLoading = false;
+  private heroSelectReturnState: {
+    pos: THREE.Vector3;
+    yaw: number;
+    originalClassId: HeroClassId;
+    qinggong: QinggongState;
+  } | null = null;
   private graphicsQuality: GraphicsQualityPreset = 'balanced';
   private deathModalTimer: number | null = null;
   private fpsAccumTime = 0;
@@ -388,7 +397,7 @@ export class GameApp {
           ? this.world.waypoints.find((w) => w.id === wpId)
           : undefined;
         if (localWp && this.player.difficulty === diff) {
-          this.teleportToLocalWaypoint(localWp);
+          void this.teleportToLocalWaypoint(localWp);
           return;
         }
         const zoneRaw = wpId.replace(/^wp-/, '').replace(/-p\d+$/, '');
@@ -410,6 +419,12 @@ export class GameApp {
       },
       onReturnTitle: () => {
         void this.returnToTitle();
+      },
+      onConfirmInPlaceHeroSwitch: (classId) => {
+        void this.confirmInPlaceHeroSwitch(classId);
+      },
+      onCancelInPlaceHeroSwitch: () => {
+        void this.cancelInPlaceHeroSwitch();
       },
     });
 
@@ -600,6 +615,11 @@ export class GameApp {
     window.addEventListener('keydown', (e) => {
       this.audio.unlockAndStartBgm();
       const code = e.code;
+      if (this.mode === 'title' && this.heroSelectReturnState && code === 'Escape') {
+        e.preventDefault();
+        void this.cancelInPlaceHeroSwitch();
+        return;
+      }
       if (this.mode !== 'playing') return;
 
       // Allow typing map numbers cleanly inside input fields!
@@ -628,7 +648,7 @@ export class GameApp {
         return;
       }
 
-      if (code === 'KeyN') {
+      if (code === 'KeyM' || code === 'KeyN') {
         e.preventDefault();
         if (this.hud.isModalOpen()) this.closeModalAndResume(true);
         else this.openMapCompass();
@@ -747,8 +767,6 @@ export class GameApp {
           const hidden = this.hud.toggleHudVisibility();
           this.hud.showToast(hidden ? '👁️ Đã ẩn giao diện — nhấn [H] để hiện lại' : '👁️ Đã hiện giao diện Minimalist');
         }
-      } else if (code === 'KeyM') {
-        if (!e.repeat) this.audio.toggleMute();
       }
     });
 
@@ -836,7 +854,14 @@ export class GameApp {
     this.dashTimer = 0;
 
     const res = triggerJumpOrSoar(this.qinggong);
-    if (res.action === 'jump1') {
+    if (res.action === 'water_leap') {
+      this.playerAnimator?.playOnce('jump', 0.44, 1.38, 0.05);
+      const wY = this.world.waterLevel ?? this.playerPos.y;
+      const isLava = this.world.liquidStyle === 'lava';
+      this.audio.playWaterSplash(0.68);
+      this.vfx.spawnWaterSplash(this.playerPos.x, wY, this.playerPos.z, 0.72, isLava);
+      this.vfx.spawnWaterStepLotus(this.playerPos.x, wY, this.playerPos.z, isLava);
+    } else if (res.action === 'jump1') {
       this.playerAnimator?.playOnce('jump', 0.42, 1.35, 0.06);
       this.audio.playDash();
       this.vfx.spawnAirStepRing(this.playerPos, 0x99f6e4, 1.6);
@@ -857,9 +882,16 @@ export class GameApp {
     this.playerAnimator?.cancelOneShot();
     this.dashTimer = 0;
 
+    const wasOnWater = this.qinggong.mode === 'swim' || this.qinggong.mode === 'water_run';
     const res = toggleQinggongSoar(this.qinggong);
     if (res.started) {
       this.audio.playGateOpen();
+      if (wasOnWater && this.world.waterLevel !== undefined) {
+        const isLava = this.world.liquidStyle === 'lava';
+        this.audio.playWaterSplash(0.85);
+        this.vfx.spawnWaterSplash(this.playerPos.x, this.world.waterLevel, this.playerPos.z, 0.92, isLava);
+        this.vfx.spawnWaterStepLotus(this.playerPos.x, this.world.waterLevel, this.playerPos.z, isLava);
+      }
       this.vfx.spawnAirStepRing(this.playerPos, 0x38bdf8, 3.4);
       this.vfx.spawnBurst(this.playerPos.clone().add(new THREE.Vector3(0, 0.4, 0)), 0x67e8f9, 14);
       this.hud.showToast('☁️ Đại Khinh Công Ngự Phong! [Space] Bay cao · [Ctrl] Hạ thấp · [Shift] Xung Phong · [G] Hạ cánh');
@@ -946,20 +978,38 @@ export class GameApp {
     }
   }
 
+  /**
+   * Ensures WebView2/Chromium commits & paints the freshly updated Loading Screen DOM
+   * onto the swapchain BEFORE any heavy synchronous Three.js world creation runs.
+   */
+  private waitForOverlayPaint(): Promise<void> {
+    return new Promise<void>((resolve) => {
+      requestAnimationFrame(() => {
+        requestAnimationFrame(() => {
+          window.setTimeout(resolve, 18);
+        });
+      });
+    });
+  }
+
   private async loadOpenZone(
     zoneId: OpenWorldRegionId,
     difficulty: DifficultyId,
     arrivalPos?: { x: number; z: number }
   ): Promise<void> {
-    const nextFrame = () => new Promise<void>((r) => requestAnimationFrame(() => r()));
     this.isZoneLoading = true;
     const zoneInfo = getOpenWorldRegion(zoneId);
-    const showOverlay = this.mode === 'playing';
+    const showOverlay = this.mode !== 'loading';
     if (showOverlay) {
+      this.keys.clear();
       this.cameraRig.exitLock();
-      this.hud.showZoneTransition(zoneInfo.name, zoneInfo.subtitle);
+      this.hud.showZoneTransition(
+        zoneInfo.name,
+        zoneInfo.subtitle,
+        `TRUYỀN TỐNG ĐẠI THẾ GIỚI · ${DIFFICULTIES[difficulty].label}`
+      );
       this.hud.setZoneTransitionProgress(8, 'Đang mở truyền tống trận...');
-      await nextFrame();
+      await this.waitForOverlayPaint();
     }
 
     try {
@@ -972,7 +1022,10 @@ export class GameApp {
       const pbrKey = getZoneTerrainPbrKey(zoneId);
       const sceneryKeys = getZoneSceneryKeys(zoneId);
 
-      if (showOverlay) this.hud.setZoneTransitionProgress(18, 'Đang nạp địa hình & bầu trời...');
+      if (showOverlay) {
+        this.hud.setZoneTransitionProgress(18, 'Đang nạp địa hình & bầu trời HDRI...');
+        await this.waitForOverlayPaint();
+      }
       await Promise.all([
         this.assets.ensureCharactersLoaded(elderChars),
         this.assets.loadTerrainPbrSet(pbrKey, 28),
@@ -981,7 +1034,10 @@ export class GameApp {
         this.assets.loadTerrainPbrSet('cobblestone_pavement', 6),
         this.assets.loadHdriEnvironment(this.timeOfDay, this.renderer),
       ]);
-      if (showOverlay) await nextFrame();
+      if (showOverlay) {
+        this.hud.setZoneTransitionProgress(34, 'Đang chuẩn bị kiến trúc & rừng cây...');
+        await this.waitForOverlayPaint();
+      }
 
       await this.assets.ensureSceneryLoaded(sceneryKeys, (done, total) => {
         if (!showOverlay) return;
@@ -995,8 +1051,8 @@ export class GameApp {
       this.assets.trimCharacterCache(keepChars, 8);
 
       if (showOverlay) {
-        this.hud.setZoneTransitionProgress(84, 'Đang khởi tạo địa hình 2.000m × 2.000m...');
-        await nextFrame();
+        this.hud.setZoneTransitionProgress(82, 'Đang khởi tạo địa hình 2.000m × 2.000m & hệ va chạm 3D...');
+        await this.waitForOverlayPaint();
       }
 
       this.lockedEnemy = null;
@@ -1016,8 +1072,19 @@ export class GameApp {
       await this.applyHdriSky(this.timeOfDay);
       this.vfx.setGroundHeightFn(this.world.getGroundHeight);
       this.enemies.setGroundHeightFn(this.world.getGroundHeight);
-      this.cameraRig.setGroundHeightFn(this.world.getGroundHeight);
+      // Keep camera smoothly ABOVE the water/lava surface when looking low while swimming!
+      const camWaterFloor =
+        this.world.liquidStyle && this.world.liquidStyle !== 'none' && this.world.waterLevel !== undefined
+          ? this.world.waterLevel + 0.18
+          : -Infinity;
+      const worldGroundFn = this.world.getGroundHeight;
+      this.cameraRig.setGroundHeightFn((cx, cz) => Math.max(worldGroundFn(cx, cz), camWaterFloor));
       this.cameraRig.setOccluders(this.world.occluderObjects);
+
+      if (showOverlay) {
+        this.hud.setZoneTransitionProgress(92, 'Đang đồng bộ cảnh quan & điểm đặt chân...');
+        await this.waitForOverlayPaint();
+      }
 
       // Queue all 15+ camps & bosses for smooth proximity streaming (0ms transition cost!)
       this.enemies.queueOpenWorldSpawns(blueprint.enemySpawns);
@@ -1049,17 +1116,22 @@ export class GameApp {
       // Face cleanly inward toward the center of the new 2,000m zone!
       const inwardYaw = Math.hypot(spawnX, spawnZ) > 5 ? Math.atan2(-spawnX, -spawnZ) : Math.PI;
       this.playerYaw = inwardYaw;
+      if (this.playerRoot) {
+        this.playerRoot.position.copy(this.playerPos);
+        this.playerRoot.rotation.y = this.playerYaw;
+      }
       this.cameraRig.recenterBehind(inwardYaw);
       this.cameraRig.snapTo(this.playerPos);
 
       if (showOverlay) {
         this.hud.setZoneTransitionProgress(100, 'Hoàn tất truyền tống!');
-        await nextFrame();
+        this.renderer.render(this.scene, this.camera);
+        await this.waitForOverlayPaint();
       }
     } finally {
       this.isZoneLoading = false;
       if (showOverlay) {
-        setTimeout(() => this.hud.hideZoneTransition(), 140);
+        this.hud.hideZoneTransition();
       }
     }
   }
@@ -1082,31 +1154,51 @@ export class GameApp {
     this.persistProgress();
   }
 
-  private teleportToLocalWaypoint(wp: WaypointInstance): void {
-    if (!this.world) return;
+  private async teleportToLocalWaypoint(wp: WaypointInstance): Promise<void> {
+    if (!this.world || this.isZoneLoading) return;
+    this.isZoneLoading = true;
     this.hud.closeModal();
-    const tx = wp.position.x;
-    const tz = wp.position.z + 3.2;
-    const ty = this.world.getGroundHeight(tx, tz);
-    this.playerPos.set(tx, ty, tz);
-    this.playerVel.set(0, 0, 0);
-    this.lungeVel.set(0, 0, 0);
-    this.qinggong = createInitialQinggongState();
-    this.lockedEnemy = null;
-    this.cameraRig.setLockTarget(null);
-    this.playerYaw = Math.PI;
-    if (this.playerRoot) {
-      this.playerRoot.position.copy(this.playerPos);
-      this.playerRoot.rotation.y = this.playerYaw;
+    this.keys.clear();
+    this.cameraRig.exitLock();
+    const zInfo = getOpenWorldRegion(this.currentZoneId);
+    this.hud.showZoneTransition(wp.name, `${zInfo.name} · Điểm Truyền Tống`, 'DỊCH CHUYỂN TRUYỀN TỐNG TRẬN');
+    this.hud.setZoneTransitionProgress(24, 'Đang mở linh trận dịch chuyển...');
+    await this.waitForOverlayPaint();
+
+    try {
+      const tx = wp.position.x;
+      const tz = wp.position.z + 3.2;
+      const ty = this.world.getGroundHeight(tx, tz);
+      this.playerPos.set(tx, ty, tz);
+      this.playerVel.set(0, 0, 0);
+      this.lungeVel.set(0, 0, 0);
+      this.qinggong = createInitialQinggongState();
+      this.lockedEnemy = null;
+      this.cameraRig.setLockTarget(null);
+      this.playerYaw = Math.PI;
+      if (this.playerRoot) {
+        this.playerRoot.position.copy(this.playerPos);
+        this.playerRoot.rotation.y = this.playerYaw;
+      }
+      this.cameraRig.recenterBehind(this.playerYaw);
+      this.cameraRig.snapTo(this.playerPos);
+      this.hud.setZoneTransitionProgress(74, 'Đang đồng bộ cảnh quan khu vực...');
+      this.world.updateVisuals?.(this.elapsed, this.playerPos);
+      await this.waitForOverlayPaint();
+
+      this.player.hp = this.player.maxHp;
+      this.player.mp = this.player.maxMp;
+      this.playerAnimator?.revive();
+      this.vfx.spawnShockwave(this.playerPos, 4.4, 0x22d3ee, 0.6);
+      this.audio.playGateOpen();
+      this.hud.setZoneTransitionProgress(100, 'Hoàn tất dịch chuyển!');
+      this.renderer.render(this.scene, this.camera);
+      await this.waitForOverlayPaint();
+      this.hud.showToast(`✨ Đã dịch chuyển nhanh tới ${wp.name}!`);
+    } finally {
+      this.isZoneLoading = false;
+      this.hud.hideZoneTransition();
     }
-    this.cameraRig.recenterBehind(this.playerYaw);
-    this.cameraRig.snapTo(this.playerPos);
-    this.player.hp = this.player.maxHp;
-    this.player.mp = this.player.maxMp;
-    this.playerAnimator?.revive();
-    this.vfx.spawnShockwave(this.playerPos, 4.4, 0x22d3ee, 0.6);
-    this.audio.playGateOpen();
-    this.hud.showToast(`✨ Đã dịch chuyển nhanh tới ${wp.name}!`);
   }
 
   private async travelThroughZonePortal(portal: ZonePortalInstance): Promise<void> {
@@ -1131,36 +1223,50 @@ export class GameApp {
   }
 
   private async loadMapWorld(mapId: number, difficulty: DifficultyId, skipElder: boolean): Promise<void> {
+    this.isZoneLoading = true;
     const safeMap = clampMapId(mapId);
     const blueprint = generateDungeonBlueprint(safeMap, difficulty);
+    const showOverlay = this.mode !== 'loading';
+    const envTag = blueprint.biome.environment === 'outdoor' ? '🏔️ Núi Rừng' : '🏛️ Cổ Điện';
 
-    // Ensure all biome-specific monsters, Boss, alternating Male/Female Elder, PBR terrain & CC0 Scenery are loaded!
-    const isFemaleElder = safeMap % 2 === 1;
-    const elderKey: CharacterModelKey = isFemaleElder
-      ? safeMap % 4 === 1
-        ? 'VrmElderFemale'
-        : 'VrmFoxFairy'
-      : safeMap % 4 === 2
-        ? 'VrmXianYi'
-        : 'VrmChina';
-    const neededChars: CharacterModelKey[] = [elderKey];
-    for (const sp of blueprint.enemySpawns) {
-      neededChars.push(sp.modelKeyOverride ?? ENEMY_ARCHETYPES[sp.kind].modelKey);
+    if (showOverlay) {
+      this.keys.clear();
+      this.cameraRig.exitLock();
+      this.hud.showZoneTransition(
+        `Bí Cảnh Tầng #${safeMap} · ${blueprint.biome.name}`,
+        `${envTag} · ${blueprint.layoutName} (${blueprint.rooms.length} khu vực · ${blueprint.enemySpawns.length} yêu ma)`,
+        `TRUYỀN TỐNG BÍ CẢNH · ${DIFFICULTIES[difficulty].label}`
+      );
+      this.hud.setZoneTransitionProgress(8, `Đang mở Truyền Tống Trận tới Tầng #${safeMap}...`);
+      await this.waitForOverlayPaint();
     }
-    this.activeZoneCharKeys = new Set<CharacterModelKey>(neededChars);
-    const styleToZone: Record<string, OpenWorldRegionId> = {
-      jade_bamboo: 'sanctuary',
-      peach_autumn: 'peach_valley',
-      snow_peaks: 'snow_peaks',
-      mist_bamboo: 'bamboo_forest',
-      volcano_dead: 'volcanic_basin',
-      thunder_peak: 'thunder_ruins',
-    };
-    const mappedZone: OpenWorldRegionId = styleToZone[blueprint.biome.treeStyle ?? ''] ?? 'thunder_ruins';
-    const realmScenery = getZoneSceneryKeys(mappedZone);
-    await Promise.all([
-      this.assets.ensureCharactersLoaded(neededChars),
-      this.assets.ensureSceneryLoaded([
+
+    try {
+      // Ensure all biome-specific monsters, Boss, alternating Male/Female Elder, PBR terrain & CC0 Scenery are loaded!
+      const isFemaleElder = safeMap % 2 === 1;
+      const elderKey: CharacterModelKey = isFemaleElder
+        ? safeMap % 4 === 1
+          ? 'VrmElderFemale'
+          : 'VrmFoxFairy'
+        : safeMap % 4 === 2
+          ? 'VrmXianYi'
+          : 'VrmChina';
+      const neededChars: CharacterModelKey[] = [elderKey];
+      for (const sp of blueprint.enemySpawns) {
+        neededChars.push(sp.modelKeyOverride ?? ENEMY_ARCHETYPES[sp.kind].modelKey);
+      }
+      this.activeZoneCharKeys = new Set<CharacterModelKey>(neededChars);
+      const styleToZone: Record<string, OpenWorldRegionId> = {
+        jade_bamboo: 'sanctuary',
+        peach_autumn: 'peach_valley',
+        snow_peaks: 'snow_peaks',
+        mist_bamboo: 'bamboo_forest',
+        volcano_dead: 'volcanic_basin',
+        thunder_peak: 'thunder_ruins',
+      };
+      const mappedZone: OpenWorldRegionId = styleToZone[blueprint.biome.treeStyle ?? ''] ?? 'thunder_ruins';
+      const realmScenery = getZoneSceneryKeys(mappedZone);
+      const sceneryBatch: SceneryModelKey[] = [
         ...realmScenery,
         'Shrine',
         'MainAltar',
@@ -1172,58 +1278,113 @@ export class GameApp {
         'CrystalCluster',
         'HoloTree01',
         'ArtMushroom01',
-      ]),
-      this.assets.loadTerrainPbrSet(getZoneTerrainPbrKey(mappedZone), 28),
-      this.assets.loadTerrainPbrSet('cobblestone_pavement', 6),
-    ]);
+      ];
 
-    // Cleanly dispose previous map, camera occluders, projectiles, telegraphs, pools, loot & enemies
-    this.lockedEnemy = null;
-    this.activeThunderStorms.length = 0;
-    this.cameraRig.setLockTarget(null);
-    this.cameraRig.clearOccluders();
-    if (this.world) {
-      this.world.dispose();
-      this.world = null;
+      if (showOverlay) {
+        this.hud.setZoneTransitionProgress(14, 'Đang triệu hồi yêu ma & trưởng lão...');
+        await this.waitForOverlayPaint();
+      }
+      await this.assets.ensureCharactersLoaded(neededChars, (done, total) => {
+        if (!showOverlay) return;
+        const pct = 14 + Math.round((done / Math.max(1, total)) * 32);
+        this.hud.setZoneTransitionProgress(pct, `Đang triệu hồi yêu ma & trưởng lão (${done}/${total})...`);
+      });
+
+      await this.assets.ensureSceneryLoaded(sceneryBatch, (done, total) => {
+        if (!showOverlay) return;
+        const pct = 46 + Math.round((done / Math.max(1, total)) * 28);
+        this.hud.setZoneTransitionProgress(pct, `Đang nạp cổ điện & cảnh quan (${done}/${total})...`);
+      });
+
+      if (showOverlay) {
+        this.hud.setZoneTransitionProgress(78, 'Đang nạp địa hình PBR & ánh sáng...');
+        await this.waitForOverlayPaint();
+      }
+      await Promise.all([
+        this.assets.loadTerrainPbrSet(getZoneTerrainPbrKey(mappedZone), 28),
+        this.assets.loadTerrainPbrSet('cobblestone_pavement', 6),
+      ]);
+
+      if (showOverlay) {
+        this.hud.setZoneTransitionProgress(85, `Đang kiến tạo không gian Bí Cảnh Tầng #${safeMap}...`);
+        await this.waitForOverlayPaint();
+      }
+
+      // Cleanly dispose previous map, camera occluders, projectiles, telegraphs, pools, loot & enemies
+      this.lockedEnemy = null;
+      this.activeThunderStorms.length = 0;
+      this.cancelChargeSkill(true);
+      this.cameraRig.setLockTarget(null);
+      this.cameraRig.clearOccluders();
+      if (this.world) {
+        this.world.dispose();
+        this.world = null;
+      }
+      this.vfx.clearTransientForMapChange();
+
+      this.world = buildDungeonWorld(this.scene, this.assets, blueprint);
+      this.world.setGraphicsQuality?.(this.graphicsQuality);
+      this.scene.environment = this.fallbackEnvMap;
+      this.scene.environmentIntensity = 0.65;
+      this.scene.backgroundBlurriness = 0;
+      this.scene.backgroundIntensity = 1;
+      this.vfx.setGroundHeightFn(this.world.getGroundHeight);
+      this.enemies.setGroundHeightFn(this.world.getGroundHeight);
+      // Keep camera smoothly ABOVE the water/lava surface when looking low while swimming!
+      const camWaterFloor =
+        this.world.liquidStyle && this.world.liquidStyle !== 'none' && this.world.waterLevel !== undefined
+          ? this.world.waterLevel + 0.18
+          : -Infinity;
+      const worldGroundFn = this.world.getGroundHeight;
+      this.cameraRig.setGroundHeightFn((cx, cz) => Math.max(worldGroundFn(cx, cz), camWaterFloor));
+      this.cameraRig.setOccluders(this.world.occluderObjects);
+
+      if (showOverlay) {
+        this.hud.setZoneTransitionProgress(93, 'Đang bố trí yêu ma & ấn phong Ấn Trận...');
+        await this.waitForOverlayPaint();
+      }
+      this.enemies.spawnAll(blueprint.enemySpawns);
+      this.world.updateVisuals?.(this.elapsed, new THREE.Vector3(blueprint.playerSpawn.x, 0, blueprint.playerSpawn.z));
+
+      this.player.currentMapId = safeMap;
+      this.player.difficulty = difficulty;
+      this.player.hasBossKey = false;
+      this.player.bossDefeated = false;
+      this.mapBuffAtk = false;
+      this.mapBuffCrit = false;
+      this.mapBuffSpeed = false;
+      this.frostSlowTimer = 0;
+      this.quest = createInitialQuestState(blueprint.corridorKillTarget, skipElder);
+
+      this.playerPos.set(blueprint.playerSpawn.x, 0, blueprint.playerSpawn.z);
+      this.playerVel.set(0, 0, 0);
+      this.lungeVel.set(0, 0, 0);
+      this.qinggong = createInitialQinggongState();
+      this.playerYaw = Math.PI;
+      if (this.playerRoot) {
+        this.playerRoot.position.copy(this.playerPos);
+        this.playerRoot.rotation.y = this.playerYaw;
+      }
+      this.cameraRig.yaw = 0;
+      this.cameraRig.snapTo(this.playerPos);
+
+      if (showOverlay) {
+        this.hud.setZoneTransitionProgress(100, `Hoàn tất truyền tống tới Tầng #${safeMap}!`);
+        this.renderer.render(this.scene, this.camera);
+        await this.waitForOverlayPaint();
+      }
+    } finally {
+      this.isZoneLoading = false;
+      if (showOverlay) {
+        this.hud.hideZoneTransition();
+      }
     }
-    this.vfx.clearTransientForMapChange();
-
-    this.world = buildDungeonWorld(this.scene, this.assets, blueprint);
-    this.world.setGraphicsQuality?.(this.graphicsQuality);
-    this.scene.environment = this.fallbackEnvMap;
-    this.scene.environmentIntensity = 0.65;
-    this.scene.backgroundBlurriness = 0;
-    this.scene.backgroundIntensity = 1;
-    this.vfx.setGroundHeightFn(this.world.getGroundHeight);
-    this.enemies.setGroundHeightFn(this.world.getGroundHeight);
-    this.cameraRig.setGroundHeightFn(this.world.getGroundHeight);
-    this.cameraRig.setOccluders(this.world.occluderObjects);
-    this.enemies.spawnAll(blueprint.enemySpawns);
-    this.world.updateVisuals?.(this.elapsed, new THREE.Vector3(blueprint.playerSpawn.x, 0, blueprint.playerSpawn.z));
-
-    this.player.currentMapId = safeMap;
-    this.player.difficulty = difficulty;
-    this.player.hasBossKey = false;
-    this.player.bossDefeated = false;
-    this.mapBuffAtk = false;
-    this.mapBuffCrit = false;
-    this.mapBuffSpeed = false;
-    this.frostSlowTimer = 0;
-    this.quest = createInitialQuestState(blueprint.corridorKillTarget, skipElder);
-
-    this.playerPos.set(blueprint.playerSpawn.x, 0, blueprint.playerSpawn.z);
-    this.playerVel.set(0, 0, 0);
-    this.lungeVel.set(0, 0, 0);
-    this.qinggong = createInitialQinggongState();
-    this.playerYaw = Math.PI;
-    this.cameraRig.yaw = 0;
-    this.cameraRig.snapTo(this.playerPos);
   }
 
   private async warpToMap(mapId: number, difficulty: DifficultyId): Promise<void> {
+    if (this.isZoneLoading) return;
     const safeMap = clampMapId(mapId);
     this.hud.closeModal();
-    this.hud.showToast(`⏳ Đang mở truyền tống tới Tầng #${safeMap}...`);
     await this.loadMapWorld(safeMap, difficulty, safeMap > 1);
     this.player.hp = this.player.maxHp;
     this.player.mp = this.player.maxMp;
@@ -1240,14 +1401,21 @@ export class GameApp {
   }
 
   private openMapCompass(): void {
-    if (!this.world) return;
+    if (!this.world || this.isZoneLoading) return;
     this.cameraRig.exitLock();
     this.hud.openMapCompassModal(
       this.player,
       this.world.blueprint,
       this.unlockedWaypoints,
       this.currentZoneId,
-      this.world.waypoints
+      this.world.waypoints,
+      {
+        playerPos: this.playerPos,
+        playerYaw: this.playerYaw,
+        chests: this.world.chests,
+        shrines: this.world.shrines,
+        elders: this.world.elders,
+      }
     );
   }
 
@@ -1284,7 +1452,7 @@ export class GameApp {
       if (seq !== this.avatarSpawnSeq || this.mode !== 'title') return;
 
       this.previewLoadChain = this.previewLoadChain
-        .catch(() => {})
+        .catch(() => { })
         .then(async () => {
           if (seq !== this.avatarSpawnSeq || this.mode !== 'title') return;
           // Give WebView2 1 clean animation frame to paint the loading card before parsing GLB
@@ -1439,8 +1607,8 @@ export class GameApp {
     this.weaponDrawTimer = 0;
     this.attachHengdaoTo('back', false);
 
-    // Grounded soft Contact Shadow under heroine's feet (replaces garish flat neon RingGeometry!)
-    this.playerAuraRing = createContactShadowMesh(0.86, 0.62);
+    // Subtle circular contact shadow under heroine's feet (auto-hides in air/water/GTAO Ultra so zero floating decal!)
+    this.playerAuraRing = createContactShadowMesh(0.46, 0.34);
     outerRoot.add(this.playerAuraRing);
 
     this.playerShieldMesh = new THREE.Mesh(
@@ -1840,6 +2008,7 @@ export class GameApp {
   }
 
   private async startNewGame(classId: HeroClassId, difficulty: DifficultyId): Promise<void> {
+    this.heroSelectReturnState = null;
     this.player = createInitialPlayerState(classId, difficulty);
     this.player.currentMapId = 0;
     this.player.currentZoneId = 'sanctuary';
@@ -1890,14 +2059,84 @@ export class GameApp {
   }
 
   private async returnToTitle(): Promise<void> {
+    if (this.isZoneLoading) return;
     this.persistProgress();
+    this.keys.clear();
     this.cameraRig.setAllowPointerLock(false);
     this.hud.closeModal();
+    // Remember exact live in-game position, yaw, hero & qinggong state so selecting a hero swaps IN-PLACE!
+    this.heroSelectReturnState = {
+      pos: this.playerPos.clone(),
+      yaw: this.playerYaw,
+      originalClassId: this.player.classId,
+      qinggong: { ...this.qinggong },
+    };
     this.mode = 'title';
-    const y = this.world ? this.world.getGroundHeight(0, 5.0) : 0;
-    this.playerPos.set(0, y, 5.0);
-    await this.spawnPlayerAvatar(this.player.classId);
-    this.hud.showTitleScreen(true);
+    this.playerVel.set(0, 0, 0);
+    this.lungeVel.set(0, 0, 0);
+    this.currentBankAngle = 0;
+    this.currentFlightPitch = 0;
+    if (this.playerVisualTilt) {
+      this.playerVisualTilt.rotation.set(0, 0, 0);
+    }
+    this.hud.showTitleScreen(true, true, this.player.classId);
+  }
+
+  private async confirmInPlaceHeroSwitch(nextClassId: HeroClassId): Promise<void> {
+    const saved = this.heroSelectReturnState;
+    this.heroSelectReturnState = null;
+    if (!saved) {
+      await this.startNewGame(nextClassId, this.player.difficulty);
+      return;
+    }
+
+    const changed = this.player.classId !== nextClassId;
+    if (changed) {
+      switchHeroClass(this.player, nextClassId);
+      if (!this.activeSquad.includes(nextClassId)) {
+        this.activeSquad[0] = nextClassId;
+      }
+      syncPartyStatsToProgression(this.partyRoster, this.player, false);
+    }
+
+    this.playerPos.copy(saved.pos);
+    this.playerYaw = saved.yaw;
+    this.qinggong = { ...saved.qinggong };
+    this.playerVel.set(0, 0, 0);
+    this.lungeVel.set(0, 0, 0);
+
+    const targetModelKey = HERO_CLASSES[nextClassId].modelKey;
+    if (!this.assets.isCharacterLoaded(targetModelKey)) {
+      this.hud.showPreviewLoading(nextClassId);
+      await this.waitForOverlayPaint();
+    }
+    await this.spawnPlayerAvatar(nextClassId);
+    this.hud.hidePreviewLoading();
+
+    if (this.playerRoot) {
+      this.playerRoot.position.copy(this.playerPos);
+      this.playerRoot.rotation.y = this.playerYaw;
+    }
+    this.cameraRig.snapTo(this.playerPos);
+
+    this.mode = 'playing';
+    this.cameraRig.setAllowPointerLock(true);
+    this.hud.showInGameHud(nextClassId, this.skillForge);
+    this.hudAccumTime = 1;
+    this.minimapAccumTime = 1;
+
+    if (changed) {
+      this.vfx.spawnShockwave(this.playerPos, 3.2, 0x38bdf8, 0.45);
+      this.audio.playPartySwap();
+      this.hud.showToast(`✨ Đã đổi sang ${HERO_CLASSES[nextClassId].heroName} ngay tại chỗ!`);
+      this.persistProgress();
+    }
+  }
+
+  private async cancelInPlaceHeroSwitch(): Promise<void> {
+    const saved = this.heroSelectReturnState;
+    if (!saved) return;
+    await this.confirmInPlaceHeroSwitch(saved.originalClassId);
   }
 
   private async respawnAtHub(): Promise<void> {
@@ -2064,11 +2303,11 @@ export class GameApp {
       this.quest,
       activeElder
         ? {
-            name: activeElder.name,
-            title: activeElder.title,
-            gender: activeElder.gender,
-            greeting: activeElder.greeting,
-          }
+          name: activeElder.name,
+          title: activeElder.title,
+          gender: activeElder.gender,
+          greeting: activeElder.greeting,
+        }
         : undefined
     );
   }
@@ -2174,6 +2413,8 @@ export class GameApp {
 
   private tryDash(): void {
     if (this.dashCd > 0 || this.player.hp <= 0) return;
+    // When swimming, Shift smoothly triggers Lăng Ba Vi Bộ water-running instead of rolling underwater!
+    if (this.qinggong.mode === 'swim') return;
     // Instant Dodge-Cancel: breaks out of ANY attack, charge-up, or recovery animation cleanly!
     if (this.chargeActive) {
       this.cancelChargeSkill(true);
@@ -2257,6 +2498,13 @@ export class GameApp {
         return;
       }
     }
+    if (this.qinggong.mode === 'swim') {
+      if (this.waterToastCd <= 0) {
+        this.waterToastCd = 3.5;
+        this.hud.showToast('🌊 Đang bơi — Nhấn [Space] nhảy lên hoặc giữ [Shift] Lăng Ba Vi Bộ để chiến đấu!');
+      }
+      return;
+    }
     if (this.basicCd > 0 || this.dashTimer > 0) {
       this.bufferedAction = { kind: 'basic', ttl: 0.22 };
       return;
@@ -2265,7 +2513,8 @@ export class GameApp {
   }
 
   private queueOrVerticalAttack(): void {
-    if (this.world && this.qinggong.mode !== 'ground') {
+    if (this.qinggong.mode === 'swim') return;
+    if (this.world && this.qinggong.mode !== 'ground' && this.qinggong.mode !== 'water_run') {
       this.queueOrBasicAttack();
       return;
     }
@@ -2579,10 +2828,12 @@ export class GameApp {
         for (let s = 1; s <= steps; s++) {
           const nextX = this.playerPos.x + dir.x * (skill.range / steps);
           const nextZ = this.playerPos.z + dir.z * (skill.range / steps);
-          const resolved = resolveCircleCollisions(nextX, nextZ, 0.55, this.world.colliders);
+          const resolved = resolveCircleCollisions(nextX, nextZ, 0.55, this.world.colliders, this.playerPos.y);
           this.playerPos.x = resolved.x;
           this.playerPos.z = resolved.z;
-          this.playerPos.y = this.world.getGroundHeight(resolved.x, resolved.z);
+          this.playerPos.y =
+            this.world.getWalkableHeight?.(resolved.x, resolved.z, this.playerPos.y) ??
+            this.world.getGroundHeight(resolved.x, resolved.z);
           for (const e of this.enemies.enemies) {
             if (e.state === 'dead' || hitSet.has(e.id)) continue;
             if (e.position.distanceTo(this.playerPos) <= skill.radius) {
@@ -3481,10 +3732,10 @@ export class GameApp {
         aliveInZone.length > 0 && storm.strikesLeft % 2 === 0
           ? aliveInZone[storm.strikesLeft % aliveInZone.length].position.clone()
           : new THREE.Vector3(
-              storm.center.x + (Math.random() - 0.5) * storm.radius * 1.45,
-              storm.center.y,
-              storm.center.z + (Math.random() - 0.5) * storm.radius * 1.45
-            );
+            storm.center.x + (Math.random() - 0.5) * storm.radius * 1.45,
+            storm.center.y,
+            storm.center.z + (Math.random() - 0.5) * storm.radius * 1.45
+          );
 
       const isFinal = storm.strikesLeft === 0;
       const col = storm.strikesLeft % 2 === 0 ? 0xa855f7 : 0x38bdf8;
@@ -3567,6 +3818,7 @@ export class GameApp {
       if (ds.position.distanceTo(center) <= radius) {
         ds.broken = true;
         ds.root.visible = false;
+        if (ds.collider) ds.collider.active = false;
         this.audio.playBreakProp();
         this.vfx.spawnBurst(ds.position.clone().add(new THREE.Vector3(0, 0.8, 0)), 0xd97706, 12);
         gainBladeSpirit(this.player, 10);
@@ -4313,7 +4565,7 @@ export class GameApp {
       p.position.addScaledVector(p.velocity, dt);
       p.mesh.position.copy(p.position);
 
-      if (p.life <= 0 || isPointBlocked(p.position.x, p.position.z, this.world.colliders, 0.15)) {
+      if (p.life <= 0 || isPointBlocked(p.position.x, p.position.z, this.world.colliders, 0.15, p.position.y)) {
         if (p.splashRadius > 0 && p.fromPlayer) {
           this.vfx.spawnShockwave(p.position, p.splashRadius, p.color, 0.45);
           this.applyRadiusDamage(p.position, p.splashRadius, 0.9, p.element);
@@ -4619,12 +4871,23 @@ export class GameApp {
       this.hengdao?.setForm(previewStage);
       this.hengdao?.update(dt);
       if (this.playerRoot) {
-        const titleY = this.world ? this.world.getGroundHeight(0, 5.0) : 0;
-        this.playerRoot.position.set(0, titleY, 5.0);
+        const ret = this.heroSelectReturnState;
+        const anchorX = ret ? ret.pos.x : 0;
+        const anchorZ = ret ? ret.pos.z : 5.0;
+        const waterFloor =
+          this.world?.liquidStyle && this.world.liquidStyle !== 'none' && this.world.waterLevel !== undefined
+            ? this.world.waterLevel + 0.08
+            : -Infinity;
+        const titleY = ret
+          ? Math.max(ret.pos.y, waterFloor)
+          : this.world
+            ? this.world.getGroundHeight(0, 5.0)
+            : 0;
+        this.playerRoot.position.set(anchorX, titleY, anchorZ);
         this.playerRoot.rotation.y = Math.sin(this.elapsed * 0.55) * 0.65;
-        this.playerFillLight.position.set(0.3, titleY + 1.85, 6.4);
-        this.camera.position.set(0.35, titleY + 1.42, 7.55);
-        this.camera.lookAt(0, titleY + 1.05, 5.0);
+        this.playerFillLight.position.set(anchorX + 0.3, titleY + 1.85, anchorZ + 1.4);
+        this.camera.position.set(anchorX + 0.35, titleY + 1.42, anchorZ + 2.55);
+        this.camera.lookAt(anchorX, titleY + 1.05, anchorZ);
       } else {
         this.camera.position.set(0.35, 1.42, 7.55);
         this.camera.lookAt(0, 1.05, 5.0);
@@ -4684,7 +4947,7 @@ export class GameApp {
             this.world.getGroundHeight(tribRes.spawnWarningAt.x, tribRes.spawnWarningAt.z),
             tribRes.spawnWarningAt.z
           );
-          this.vfx.spawnTelegraph(wPos, tribRes.spawnWarningAt.radius, 1.15, 0, () => {}, 0xa855f7);
+          this.vfx.spawnTelegraph(wPos, tribRes.spawnWarningAt.radius, 1.15, 0, () => { }, 0xa855f7);
           this.audio.playElectricCrack();
         }
         if (tribRes.strikeNowAt) {
@@ -4817,12 +5080,16 @@ export class GameApp {
       const groundMaxSpd = cls.moveSpeed * hasteFactor * altarSpdFactor * slowFactor * sprintFactor;
 
       if (this.player.hp > 0 && !this.hud.isModalOpen()) {
+        this.waterToastCd = Math.max(0, this.waterToastCd - dt);
         const move = this.getInputDirection();
         const groundY =
           this.world.getWalkableHeight?.(this.playerPos.x, this.playerPos.z, this.playerPos.y) ??
           this.world.getGroundHeight(this.playerPos.x, this.playerPos.z);
+        const liquidStyle = this.world.liquidStyle ?? 'none';
+        const waterLevel = this.world.waterLevel;
+        const isLavaZone = liquidStyle === 'lava';
 
-        // Step vertical Qinggong physics (Jump 3-stage, 360° Soar Flight, Plunge Slam & Stamina)
+        // Step vertical Qinggong, Water Buoyancy, Swimming & Lăng Ba Vi Bộ (Thủy Thượng Phiêu) physics!
         const qRes = stepQinggongPhysics(this.qinggong, {
           dt,
           currentY: this.playerPos.y,
@@ -4833,18 +5100,78 @@ export class GameApp {
           ascendHeld: this.keys.has('Space'),
           descendHeld: this.keys.has('ControlLeft') || this.keys.has('ControlRight'),
           boostHeld: shiftHeld,
+          waterLevel,
+          liquidStyle,
         });
 
-        if (qRes.staminaDepleted) {
-          this.hud.showToast('Khí Lực Khinh Công đã cạn — Đang hạ cánh hồi phục!');
+        if (qRes.enteredWater) {
+          this.vfx.spawnWaterSplash(
+            this.playerPos.x,
+            qRes.waterSurfaceY,
+            this.playerPos.z,
+            qRes.splashStrength,
+            isLavaZone
+          );
+          this.audio.playWaterSplash(qRes.splashStrength);
+          if (qRes.splashStrength > 0.65) {
+            this.cameraRig.addShake(0.18 * qRes.splashStrength);
+          }
+          if (this.qinggong.mode === 'swim' && this.waterToastCd <= 0) {
+            this.waterToastCd = 6.0;
+            this.hud.showToast('🌊 Đang bơi! Giữ [Shift] + Di chuyển để thi triển Lăng Ba Vi Bộ · [Space] Nhảy khỏi nước!');
+          }
         }
 
+        if (qRes.waterRunStarted) {
+          this.vfx.spawnWaterStepLotus(this.playerPos.x, qRes.waterSurfaceY, this.playerPos.z, isLavaZone);
+          this.vfx.spawnWaterSplash(this.playerPos.x, qRes.waterSurfaceY, this.playerPos.z, 0.56, isLavaZone);
+          this.audio.playWaterStep(true);
+          if (this.waterToastCd <= 0) {
+            this.waterToastCd = 4.5;
+            this.hud.spawnFloatingNumber(
+              this.playerPos.clone().add(new THREE.Vector3(0, 2.3, 0)),
+              isLavaZone ? '🔥 Đạp Hỏa Lăng Ba!' : '🪷 Lăng Ba Vi Bộ!',
+              isLavaZone ? '#fbbf24' : '#5eead4',
+              18
+            );
+          }
+        }
+
+        if (qRes.lavaBurned) {
+          this.vfx.spawnWaterSplash(this.playerPos.x, qRes.waterSurfaceY, this.playerPos.z, 0.65, true);
+          this.audio.playLavaSizzle();
+          this.damagePlayer(Math.max(8, Math.round(this.player.maxHp * 0.06)), 'Hoa');
+          if (this.waterToastCd <= 0) {
+            this.waterToastCd = 3.0;
+            this.hud.showToast('🔥 Nham thạch bỏng rát! Giữ [Shift] Lăng Ba Vi Bộ hoặc [Space]/[G] Khinh Công!');
+          }
+        }
+
+        if (qRes.staminaDepleted) {
+          this.hud.showToast(
+            this.qinggong.mode === 'swim'
+              ? 'Khí Lực Lăng Ba đã cạn — Hạ xuống bơi lội hồi phục!'
+              : 'Khí Lực Khinh Công đã cạn — Đang hạ cánh hồi phục!'
+          );
+        }
+
+        const waterSpeedFactor =
+          this.qinggong.mode === 'water_run'
+            ? 1.62
+            : this.qinggong.mode === 'swim'
+              ? 0.54
+              : this.qinggong.isWading
+                ? 0.82
+                : 1.0;
+        const baseMoveSpd = cls.moveSpeed * hasteFactor * altarSpdFactor * slowFactor;
         const activeMaxSpd =
           this.qinggong.mode === 'soar'
             ? Math.max(groundMaxSpd, qRes.soarSpeed)
             : this.qinggong.mode === 'plunge'
               ? 3.0
-              : groundMaxSpd;
+              : this.qinggong.mode === 'water_run' || this.qinggong.mode === 'swim'
+                ? baseMoveSpd * waterSpeedFactor
+                : groundMaxSpd * waterSpeedFactor;
 
         if (this.dashTimer > 0) {
           this.dashTimer -= dt;
@@ -4858,14 +5185,25 @@ export class GameApp {
           const desiredVx = move.x * activeMaxSpd * swingFactor;
           const desiredVz = move.z * activeMaxSpd * swingFactor;
 
+          const isOnIce =
+            liquidStyle === 'ice' &&
+            waterLevel !== undefined &&
+            this.qinggong.mode === 'ground' &&
+            groundY <= waterLevel + 0.08;
           const accelRate =
             this.qinggong.mode === 'soar'
               ? 8.5
-              : this.qinggong.mode === 'air'
-                ? 14
-                : move.lengthSq() > 0.001
-                  ? 36
-                  : 26;
+              : this.qinggong.mode === 'swim'
+                ? 7.5
+                : this.qinggong.mode === 'water_run'
+                  ? 16
+                  : isOnIce
+                    ? 10.5
+                    : this.qinggong.mode === 'air'
+                      ? 14
+                      : move.lengthSq() > 0.001
+                        ? 36
+                        : 26;
           const lerpT = 1 - Math.exp(-accelRate * dt);
           this.playerVel.x = THREE.MathUtils.lerp(this.playerVel.x, desiredVx, lerpT);
           this.playerVel.z = THREE.MathUtils.lerp(this.playerVel.z, desiredVz, lerpT);
@@ -4875,7 +5213,8 @@ export class GameApp {
             let diff = targetYaw - this.playerYaw;
             while (diff > Math.PI) diff -= Math.PI * 2;
             while (diff < -Math.PI) diff += Math.PI * 2;
-            const turnRate = this.qinggong.mode === 'soar' ? 8.5 : 13.5;
+            const turnRate =
+              this.qinggong.mode === 'soar' ? 8.5 : this.qinggong.mode === 'swim' ? 7.2 : 13.5;
             const stepYaw = diff * Math.min(1, dt * turnRate);
             this.playerYaw += stepYaw;
             turnDelta = diff;
@@ -4888,15 +5227,19 @@ export class GameApp {
         this.playerPos.x += (this.playerVel.x + this.lungeVel.x) * dt;
         this.playerPos.z += (this.playerVel.z + this.lungeVel.z) * dt;
 
-        // Apply wall collisions when close to ground/walls; allow flying cleanly over low fences/rocks!
-        const nextGroundY = this.world.getGroundHeight(this.playerPos.x, this.playerPos.z);
-        if (qRes.nextY - nextGroundY < 3.5 || !this.world.isOpenWorld) {
-          const resolved = resolveCircleCollisions(this.playerPos.x, this.playerPos.z, 0.55, this.world.colliders);
-          this.playerPos.x = resolved.x;
-          this.playerPos.z = resolved.z;
-        }
+        // Always resolve 3D height-aware collisions: blocks walls, cliffs, boulders, trees & pavilions at their true height,
+        // while allowing flight cleanly ABOVE low rocks/trees and standing cleanly ON TOP of walkable boulders/cliffs!
+        const resolved = resolveCircleCollisions(
+          this.playerPos.x,
+          this.playerPos.z,
+          0.55,
+          this.world.colliders,
+          qRes.nextY
+        );
+        this.playerPos.x = resolved.x;
+        this.playerPos.z = resolved.z;
 
-        // Keep player smoothly inside the vast 320m x 320m Open Zone playable boundary even while flying!
+        // Keep player smoothly inside the vast Open Zone playable boundary even while flying or swimming!
         if (this.world.isOpenWorld) {
           const rMax = OPEN_ZONE_PLAYABLE_RADIUS - 3;
           const distFromOrigin = Math.hypot(this.playerPos.x, this.playerPos.z);
@@ -4907,9 +5250,13 @@ export class GameApp {
           }
         }
 
-        const finalGroundY =
+        const rawFinalGroundY =
           this.world.getWalkableHeight?.(this.playerPos.x, this.playerPos.z, qRes.nextY) ??
           this.world.getGroundHeight(this.playerPos.x, this.playerPos.z);
+        const finalGroundY =
+          liquidStyle === 'ice' && waterLevel !== undefined
+            ? Math.max(rawFinalGroundY, waterLevel)
+            : rawFinalGroundY;
         this.playerPos.y = Math.max(finalGroundY, qRes.nextY);
 
         // Handle Landing & Aerial Plunge Slam AoE Impact (with 6s Lightning/Damage Cooldown!)
@@ -4945,38 +5292,78 @@ export class GameApp {
           }
         }
 
-        // Emit trailing wind streaks while soaring in Qinggong flight!
+        // Emit trailing wind streaks while soaring, feather-gliding, or Lăng Ba Vi Bộ water-running!
         const horizSpd = Math.hypot(this.playerVel.x, this.playerVel.z);
-        if (this.qinggong.mode === 'soar' && horizSpd > 4.0) {
+        if (
+          (this.qinggong.mode === 'soar' && horizSpd > 4.0) ||
+          (this.qinggong.mode === 'air' && this.qinggong.glideActive) ||
+          (this.qinggong.mode === 'water_run' && horizSpd > 5.5)
+        ) {
           this.windStreakTimer -= dt;
           if (this.windStreakTimer <= 0) {
-            this.windStreakTimer = this.qinggong.soarBoostActive ? 0.045 : 0.085;
+            this.windStreakTimer =
+              this.qinggong.mode === 'water_run'
+                ? 0.075
+                : this.qinggong.mode === 'air'
+                  ? 0.14
+                  : this.qinggong.soarBoostActive
+                    ? 0.045
+                    : 0.085;
             const fwd = new THREE.Vector3(Math.sin(this.playerYaw), 0, Math.cos(this.playerYaw));
             this.vfx.spawnWindStreak(
               this.playerPos,
               fwd,
-              this.qinggong.soarBoostActive ? 0x38bdf8 : 0x99f6e4
+              this.qinggong.mode === 'water_run'
+                ? isLavaZone
+                  ? 0xfbbf24
+                  : 0x5eead4
+                : this.qinggong.soarBoostActive
+                  ? 0x38bdf8
+                  : 0x99f6e4
             );
           }
         }
 
-        // Smooth animation controller: Ground Walk/Jog/Sprint vs Aerial Jump/Flip/Hover/Soar/Plunge!
+        // Smooth animation controller: Ground / Wading / Swimming / Lăng Ba Vi Bộ / Aerial!
         const speedRatio = horizSpd / Math.max(0.1, cls.moveSpeed);
-        if (this.qinggong.mode === 'ground') {
+        if (this.qinggong.mode === 'swim' || this.qinggong.mode === 'water_run') {
+          this.playerAnimator?.updateWaterState(this.qinggong.mode, horizSpd, this.qinggong.swimBobPhase);
+          this.waterVfxTimer -= dt;
+          if (this.waterVfxTimer <= 0) {
+            const wY = waterLevel ?? this.playerPos.y;
+            if (this.qinggong.mode === 'water_run') {
+              this.waterVfxTimer = 0.16;
+              this.vfx.spawnWaterStepLotus(this.playerPos.x, wY, this.playerPos.z, isLavaZone);
+              this.audio.playWaterStep(true);
+            } else if (horizSpd > 0.45) {
+              this.waterVfxTimer = 0.34;
+              this.vfx.spawnWaterRipple(this.playerPos.x, wY, this.playerPos.z, 2.45);
+              this.audio.playSwimStroke();
+            } else {
+              this.waterVfxTimer = 0.82;
+              this.vfx.spawnWaterRipple(this.playerPos.x, wY, this.playerPos.z, 1.85);
+            }
+          }
+        } else if (this.qinggong.mode === 'ground') {
           this.playerAnimator?.updateLocomotion(speedRatio);
-          // Rhythmic surface-aware footstep SFX (grass / snow / stone plaza or dungeon)
+          // Rhythmic surface-aware footstep SFX + shallow water wading ripples!
           if (horizSpd > 1.8 && this.dashTimer <= 0) {
             this.footstepTimer -= dt;
             if (this.footstepTimer <= 0) {
               this.footstepTimer = isSprinting ? 0.27 : 0.39;
-              const surface = !this.world.isOpenWorld
-                ? 'stone'
-                : this.currentZoneId === 'snow_peaks'
-                  ? 'snow'
-                  : Math.hypot(this.playerPos.x, this.playerPos.z) < 25
-                    ? 'stone'
-                    : 'grass';
-              this.audio.playFootstep(surface, isSprinting);
+              if (this.qinggong.isWading && waterLevel !== undefined) {
+                this.vfx.spawnWaterRipple(this.playerPos.x, waterLevel, this.playerPos.z, 1.65);
+                this.audio.playWaterStep(false);
+              } else {
+                const surface = !this.world.isOpenWorld
+                  ? 'stone'
+                  : this.currentZoneId === 'snow_peaks'
+                    ? 'snow'
+                    : Math.hypot(this.playerPos.x, this.playerPos.z) < 25
+                      ? 'stone'
+                      : 'grass';
+                this.audio.playFootstep(surface, isSprinting);
+              }
             }
           } else {
             this.footstepTimer = 0.08;
@@ -4985,35 +5372,60 @@ export class GameApp {
           this.playerAnimator?.updateAerialState(
             this.qinggong.mode,
             horizSpd,
-            this.qinggong.soarBoostActive
+            this.qinggong.soarBoostActive,
+            this.qinggong.glideActive
           );
         }
 
-        // Dynamic FOV: tight dramatic zoom-in during Charged Skill, or boost when dashing/soaring!
+        // Dynamic FOV: tight dramatic zoom-in during Charged Skill, or boost when dashing/soaring/Lăng Ba Vi Bộ!
         if (this.chargeActive) {
           this.cameraRig.setChargeZoom(this.chargeElapsed / CHARGE_MAX_SECONDS);
         } else {
           this.cameraRig.setBoostFov(
             this.dashTimer > 0 ||
-              (isSprinting && speedRatio > 0.7) ||
-              this.qinggong.soarBoostActive ||
-              (this.qinggong.mode === 'soar' && horizSpd > 12) ||
-              this.player.bladeForm === 2
+            this.qinggong.mode === 'water_run' ||
+            (isSprinting && speedRatio > 0.7) ||
+            this.qinggong.soarBoostActive ||
+            (this.qinggong.mode === 'soar' && horizSpd > 12) ||
+            this.player.bladeForm === 2
           );
         }
 
-        // Graceful banking & subtle aerodynamic glide pitch ONLY when soaring (0° upright on ground!)
-        const bankScale = this.qinggong.mode === 'soar' ? 0.22 : 0.09;
-        const maxBank = this.qinggong.mode === 'soar' ? 0.34 : 0.08;
-        const targetBank = THREE.MathUtils.clamp(-turnDelta * bankScale * Math.min(1.5, speedRatio), -maxBank, maxBank);
-        const targetFlightPitch =
-          this.qinggong.mode === 'soar' && horizSpd > 3.5
-            ? this.qinggong.soarBoostActive
-              ? 0.34
-              : 0.22
+        // Graceful banking & pitch for Soaring, Lăng Ba Vi Bộ water-skimming, and Horizontal Swimming!
+        const bankScale =
+          this.qinggong.mode === 'soar' ? 0.22 : this.qinggong.mode === 'water_run' ? 0.16 : 0.09;
+        const maxBank =
+          this.qinggong.mode === 'soar' ? 0.34 : this.qinggong.mode === 'water_run' ? 0.22 : 0.08;
+        const swimRoll =
+          this.qinggong.mode === 'swim' && horizSpd > 0.45
+            ? Math.sin(this.qinggong.swimBobPhase) * 0.14
             : 0;
+        const targetBank =
+          THREE.MathUtils.clamp(-turnDelta * bankScale * Math.min(1.5, speedRatio), -maxBank, maxBank) + swimRoll;
+        const targetFlightPitch =
+          this.qinggong.mode === 'swim'
+            ? horizSpd > 0.45
+              ? 0.92 // Sleek horizontal breaststroke/freestyle swim posture!
+              : 0.14 // Gentle upright treading water posture
+            : this.qinggong.mode === 'water_run'
+              ? 0.24 // Agile forward Wuxia Lăng Ba Vi Bộ sprint lean!
+              : this.qinggong.mode === 'air' && this.qinggong.glideActive
+                ? horizSpd > 1.5
+                  ? 0.15
+                  : 0.05
+                : this.qinggong.mode === 'soar' && horizSpd > 3.5
+                  ? this.qinggong.soarBoostActive
+                    ? 0.34
+                    : 0.22
+                  : 0;
         this.currentBankAngle = THREE.MathUtils.lerp(this.currentBankAngle, targetBank, 1 - Math.exp(-10 * dt));
-        this.currentFlightPitch = THREE.MathUtils.lerp(this.currentFlightPitch, targetFlightPitch, 1 - Math.exp(-8 * dt));
+        this.currentFlightPitch = THREE.MathUtils.lerp(this.currentFlightPitch, targetFlightPitch, 1 - Math.exp(-8.5 * dt));
+        if (this.playerAuraRing) {
+          this.playerAuraRing.visible =
+            this.qinggong.mode === 'ground' &&
+            !this.qinggong.isWading &&
+            this.graphicsQuality !== 'ultra';
+        }
         if (this.playerVisualTilt) {
           this.playerVisualTilt.rotation.z = this.currentBankAngle;
           this.playerVisualTilt.rotation.x = this.currentFlightPitch;
@@ -5063,10 +5475,10 @@ export class GameApp {
       const playerInBossZone = this.world.isOpenWorld
         ? Boolean(boss)
         : !bossGateLocked &&
-          this.playerPos.x >= bp.bossBounds.minX &&
-          this.playerPos.x <= bp.bossBounds.maxX &&
-          this.playerPos.z >= bp.bossBounds.minZ &&
-          this.playerPos.z <= bp.bossBounds.maxZ;
+        this.playerPos.x >= bp.bossBounds.minX &&
+        this.playerPos.x <= bp.bossBounds.maxX &&
+        this.playerPos.z >= bp.bossBounds.minZ &&
+        this.playerPos.z <= bp.bossBounds.maxZ;
 
       this.enemies.update(
         dt,
@@ -5190,6 +5602,9 @@ export class GameApp {
             maxStamina: this.qinggong.maxStamina,
             mode: this.qinggong.mode,
             altitude: Math.max(0, this.playerPos.y - this.world.getGroundHeight(this.playerPos.x, this.playerPos.z)),
+            isWading: this.qinggong.isWading,
+            gliding: this.qinggong.glideActive,
+            liquidStyle: this.world.liquidStyle ?? 'none',
           },
           {
             active: this.chargeActive,

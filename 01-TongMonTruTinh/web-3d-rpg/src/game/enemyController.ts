@@ -573,7 +573,15 @@ export class EnemyManager {
         const step = enemy.chargeSpeed * dt;
         const nextX = enemy.position.x + enemy.chargeDir.x * step;
         const nextZ = enemy.position.z + enemy.chargeDir.z * step;
-        const hitWall = raycastColliders2D(enemy.position.x, enemy.position.z, nextX, nextZ, colliders, 0.55);
+        const hitWall = raycastColliders2D(
+          enemy.position.x,
+          enemy.position.z,
+          nextX,
+          nextZ,
+          colliders,
+          0.55,
+          enemy.position.y + 0.9
+        );
 
         if (hitWall) {
           // Crashed into a wall/pillar -> Stunned for 1.35s! Rewards clever positioning!
@@ -774,7 +782,7 @@ export class EnemyManager {
 
   private finalizeEnemyTransform(enemy: EnemyEntity, colliders: readonly BoxCollider2D[]): void {
     const colliderRadius = enemy.archetype.isBoss ? 1.05 : enemy.archetype.isMiniBoss ? 0.85 : 0.62;
-    const resolved = resolveCircleCollisions(enemy.position.x, enemy.position.z, colliderRadius, colliders);
+    const resolved = resolveCircleCollisions(enemy.position.x, enemy.position.z, colliderRadius, colliders, enemy.position.y);
     enemy.position.x = resolved.x;
     enemy.position.z = resolved.z;
     enemy.position.y = this.groundHeightFn(resolved.x, resolved.z);

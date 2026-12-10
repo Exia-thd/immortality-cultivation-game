@@ -534,4 +534,77 @@ export class SynthAudio {
       this.playTone({ freqStart: 240, freqEnd: 120, duration: 0.28, type: 'triangle', gain: 0.1, delay: 0.06 });
     }
   }
+
+  /** Realistic water plunge / splash SFX scaled by fall/jump strength (0.2..1.0) */
+  playWaterSplash(strength = 0.7): void {
+    const s = Math.max(0.25, Math.min(1.0, strength));
+    // Low aquatic plunge thump
+    this.playTone({
+      freqStart: 160 + s * 60,
+      freqEnd: 48,
+      duration: 0.18 + s * 0.14,
+      type: 'sine',
+      gain: 0.09 + s * 0.08,
+    });
+    // Mid-band splash rush
+    this.playFilteredNoise({
+      filterType: 'bandpass',
+      freqStart: 950 + s * 650,
+      freqEnd: 280,
+      duration: 0.26 + s * 0.24,
+      gain: 0.14 + s * 0.14,
+    });
+    // High spray droplets
+    this.playFilteredNoise({
+      filterType: 'highpass',
+      freqStart: 2400,
+      freqEnd: 1200,
+      duration: 0.2 + s * 0.18,
+      gain: 0.06 + s * 0.07,
+      delay: 0.04,
+    });
+  }
+
+  /** Soft rhythmic water-stroke sweep while swimming */
+  playSwimStroke(): void {
+    this.playFilteredNoise({
+      filterType: 'bandpass',
+      freqStart: 780,
+      freqEnd: 340,
+      duration: 0.24,
+      gain: 0.095,
+    });
+  }
+
+  /** Water-wading step or crystalline Wuxia Lăng Ba Vi Bộ water-skimming step */
+  playWaterStep(isWaterRun = false): void {
+    this.playFilteredNoise({
+      filterType: 'bandpass',
+      freqStart: isWaterRun ? 1650 : 1050,
+      freqEnd: isWaterRun ? 620 : 420,
+      duration: isWaterRun ? 0.12 : 0.15,
+      gain: isWaterRun ? 0.11 : 0.085,
+    });
+    if (isWaterRun) {
+      this.playTone({
+        freqStart: 880 + Math.random() * 180,
+        freqEnd: 1320 + Math.random() * 220,
+        duration: 0.09,
+        type: 'sine',
+        gain: 0.055,
+      });
+    }
+  }
+
+  /** Volcanic magma sizzle when touching lava without Lăng Ba Vi Bộ */
+  playLavaSizzle(): void {
+    this.playFilteredNoise({
+      filterType: 'highpass',
+      freqStart: 2800,
+      freqEnd: 950,
+      duration: 0.34,
+      gain: 0.14,
+    });
+    this.playTone({ freqStart: 135, freqEnd: 58, duration: 0.24, type: 'sawtooth', gain: 0.09 });
+  }
 }
