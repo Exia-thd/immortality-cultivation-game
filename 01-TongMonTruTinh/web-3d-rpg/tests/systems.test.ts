@@ -65,7 +65,7 @@ describe('keymap', () => {
   it('resolves menus and actions', () => {
     expect(resolveKey('KeyJ', false)).toEqual({ kind: 'menu', action: 'questLog' });
     expect(resolveKey('Digit4', false)).toEqual({ kind: 'action', action: 'ultimate' });
-    expect(resolveKey('KeyL', false)).toEqual({ kind: 'none' });
+    expect(resolveKey('F9', false)).toEqual({ kind: 'none' });
   });
 
   it('blocks combat while a window is open but still lets menus toggle', () => {
@@ -159,7 +159,7 @@ describe('PartySystem', () => {
     const cds = new CooldownTracker();
     cds.partySwap = 1;
     const requireInput = vi.fn(() => false);
-    const app = fakeApp({ mode: 'playing', player, cds, partyRoster: createPartyRoster(player), quests: { requireInput, requireHero: () => true } });
+    const app = fakeApp({ mode: 'playing', player, cds, partyRoster: createPartyRoster(player), dungeon: { has: () => false }, quests: { requireInput, requireHero: () => true } });
     const party = new PartySystem(app);
     await party.quickSwapParty('PhapTu');
     expect(requireInput).not.toHaveBeenCalled();

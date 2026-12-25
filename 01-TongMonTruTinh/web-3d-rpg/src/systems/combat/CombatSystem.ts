@@ -669,7 +669,7 @@ export class CombatSystem {
     }
 
     if (this.app.player.hp > 0) {
-      const mpRate = this.app.mapBuffSpeed ? 11.5 : 8.5;
+      const mpRate = this.app.dungeon.has('linh_mach_kho') ? 0 : this.app.mapBuffSpeed ? 11.5 : 8.5;
       this.app.player.mp = Math.min(this.app.player.maxMp, this.app.player.mp + mpRate * dt);
       const bladeTick = tickBladeSpirit(this.app.player, dt);
       if (bladeTick.reverted) {

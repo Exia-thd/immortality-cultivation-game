@@ -7,6 +7,7 @@ export const ITEMS: Record<ItemId, { name: L10n; icon: string }> = {
   yeu_dan_ha: { name: { vi: 'Yêu Đan Hạ Phẩm', en: 'Lesser Demon Core' }, icon: '🔮' },
   huyet_tinh: { name: { vi: 'Huyết Tinh', en: 'Blood Crystal' }, icon: '🩸' },
   bia_da_manh: { name: { vi: 'Mảnh Bia Đá', en: 'Stele Fragment' }, icon: '🪨' },
+  tien_thao: { name: { vi: 'Tiên Thảo', en: 'Immortal Herb' }, icon: '🌼' },
 };
 
 const DEFAULT_DROPS: ReadonlyArray<{ itemId: ItemId; chance: number }> = [{ itemId: 'yeu_dan_ha', chance: 0.6 }];

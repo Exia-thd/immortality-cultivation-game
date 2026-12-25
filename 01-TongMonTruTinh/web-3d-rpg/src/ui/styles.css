@@ -2684,3 +2684,156 @@ body,
   opacity: 0.28;
   filter: grayscale(1);
 }
+
+/* Zone mechanic / trial gauge */
+#mechanic-widget {
+  position: absolute;
+  left: 24px;
+  bottom: 118px;
+  width: 230px;
+  padding: 7px 12px 8px;
+  border-radius: 8px;
+  background: rgba(8, 15, 28, 0.62);
+  color: #e2e8f0;
+  text-align: center;
+  pointer-events: none;
+}
+#mechanic-widget[hidden] {
+  display: none;
+}
+.mech-head {
+  display: flex;
+  justify-content: center;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 700;
+}
+.mech-bar {
+  height: 5px;
+  margin: 5px 0;
+  border-radius: 3px;
+  background: rgba(148, 163, 184, 0.28);
+  overflow: hidden;
+}
+.mech-bar > div {
+  height: 100%;
+  background: var(--mech);
+  transform-origin: left;
+  transition: transform 0.15s linear;
+}
+.mech-hint {
+  font-size: 12px;
+  color: #cbd5e1;
+}
+#mechanic-widget.alert {
+  box-shadow: 0 0 0 1.5px var(--mech);
+}
+#mechanic-widget.alert .mech-hint {
+  color: #fff;
+  font-weight: 700;
+}
+
+/* Gear, omens and dungeon records */
+.gear-total {
+  margin: 0 0 4px;
+  color: #e2e8f0;
+}
+.gear-card h3 {
+  margin: 14px 0 4px;
+  font-size: 14px;
+  color: #cbd5e1;
+}
+.gear-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  padding: 9px 0;
+  border-top: 1px solid rgba(148, 163, 184, 0.18);
+}
+.gear-main {
+  font-size: 13px;
+  color: #f1f5f9;
+}
+.gear-subs {
+  font-size: 12.5px;
+  color: #94a3b8;
+}
+.gear-special {
+  font-size: 12.5px;
+  color: #fde68a;
+}
+.gear-acts {
+  display: flex;
+  gap: 6px;
+  flex-shrink: 0;
+}
+.gear-acts button:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+.end-loot {
+  list-style: none;
+  margin: 12px auto 0;
+  padding: 0;
+  color: #fde68a;
+  line-height: 1.7;
+}
+.modifier-card {
+  width: min(760px, 94vw);
+  text-align: center;
+}
+.modifier-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 12px;
+  margin: 16px 0;
+}
+.modifier-choice {
+  padding: 18px 14px;
+  border: 1px solid rgba(251, 191, 36, 0.35);
+  border-radius: 10px;
+  background: rgba(15, 23, 42, 0.75);
+  color: #e2e8f0;
+  font: inherit;
+  cursor: pointer;
+}
+.modifier-choice:hover,
+.modifier-choice:focus-visible {
+  border-color: #fbbf24;
+  background: rgba(30, 41, 59, 0.9);
+}
+.modifier-icon {
+  font-size: 30px;
+}
+.modifier-name {
+  margin: 8px 0 6px;
+  font-weight: 700;
+}
+.modifier-effect {
+  font-size: 13px;
+  color: #cbd5e1;
+  min-height: 54px;
+}
+.modifier-loot {
+  font-size: 13px;
+  color: #fde68a;
+}
+.realm-records {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 4px 24px;
+  max-width: 560px;
+  margin: 0 auto 14px;
+  font-size: 12.5px;
+  color: #cbd5e1;
+}
+.realm-records > div {
+  display: flex;
+  justify-content: space-between;
+}
+@media (max-width: 640px) {
+  .modifier-grid {
+    grid-template-columns: 1fr;
+  }
+}

@@ -481,6 +481,7 @@ export function getZoneSceneryKeys(zoneId: OpenWorldRegionId): SceneryModelKey[]
         'ArchBanner',
         'BellStructure',
         'Dragon',
+        'MainAltar',
         'Sakura',
         'PhFirTree',
         'PhForestTree',
@@ -494,6 +495,7 @@ export function getZoneSceneryKeys(zoneId: OpenWorldRegionId): SceneryModelKey[]
       return [
         ...shared,
         'ArchBanner',
+        'BellStructure',
         'MainAltar',
         'PhFirTree',
         'PhForestTree',
@@ -508,6 +510,7 @@ export function getZoneSceneryKeys(zoneId: OpenWorldRegionId): SceneryModelKey[]
       return [
         ...shared,
         'ArchBanner',
+        'Dragon',
         'MainAltar',
         'Sakura',
         'PhForestTree',
@@ -521,7 +524,9 @@ export function getZoneSceneryKeys(zoneId: OpenWorldRegionId): SceneryModelKey[]
     case 'snow_peaks':
       return [
         ...shared,
+        'ArchBanner',
         'BellStructure',
+        'Dragon',
         'MainAltar',
         'CrystalCluster',
         'PhFirTree',
@@ -531,6 +536,7 @@ export function getZoneSceneryKeys(zoneId: OpenWorldRegionId): SceneryModelKey[]
     case 'volcanic_basin':
       return [
         ...shared,
+        'ArchBanner',
         'Dragon',
         'MainAltar',
         'CrystalCluster',
@@ -542,6 +548,7 @@ export function getZoneSceneryKeys(zoneId: OpenWorldRegionId): SceneryModelKey[]
     case 'thunder_ruins':
       return [
         ...shared,
+        'ArchBanner',
         'BellStructure',
         'Dragon',
         'MainAltar',

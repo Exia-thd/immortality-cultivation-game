@@ -144,6 +144,7 @@ export interface TerrainPaletteUniforms {
   shoreHex: number;
   waterLevel: number;
   hasWater: boolean;
+  trail?: { mask: THREE.Texture; colorHex: number; worldSize: number };
 }
 
 /**
@@ -217,6 +218,7 @@ export function applySlopeTerrainShader(
   const uShoreColor = { value: new THREE.Color(palette.shoreHex) };
   const uWaterLevel = { value: palette.waterLevel };
   const uHasWater = { value: palette.hasWater ? 1.0 : 0.0 };
+  const trail = palette.trail;
 
   material.onBeforeCompile = (shader) => {
     shader.uniforms.uCliffColor = uCliffColor;
@@ -224,6 +226,11 @@ export function applySlopeTerrainShader(
     shader.uniforms.uShoreColor = uShoreColor;
     shader.uniforms.uWaterLevel = uWaterLevel;
     shader.uniforms.uHasWater = uHasWater;
+    if (trail) {
+      shader.uniforms.uTrailMask = { value: trail.mask };
+      shader.uniforms.uTrailColor = { value: new THREE.Color(trail.colorHex) };
+      shader.uniforms.uTrailWorldSize = { value: trail.worldSize };
+    }
     shader.uniforms.uHorizonColor = sharedStyleUniforms.uHorizonColor;
     shader.uniforms.uStyleSunDir = sharedStyleUniforms.uSunDir;
 
@@ -257,6 +264,7 @@ export function applySlopeTerrainShader(
         uniform float uHasWater;
         uniform vec3 uHorizonColor;
         uniform vec3 uStyleSunDir;
+        ${trail ? 'uniform sampler2D uTrailMask; uniform vec3 uTrailColor; uniform float uTrailWorldSize;' : ''}
 
         float terrHash(vec2 p) {
           return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
@@ -299,6 +307,12 @@ export function applySlopeTerrainShader(
             diffuseColor.rgb = mix(diffuseColor.rgb, cliffTex, cliffMask * 0.90);
           }
 
+          ${trail
+            ? `float trailM = texture2D(uTrailMask, wpXZ / uTrailWorldSize + 0.5).r;
+          trailM = smoothstep(0.34, 0.62, trailM + (terrNoise(wpXZ * 0.55) - 0.5) * 0.38);
+          vec3 trailCol = uTrailColor * (0.62 + 0.3 * terrNoise(wpXZ * 1.9) + 0.14 * macro2);
+          diffuseColor.rgb = mix(diffuseColor.rgb, trailCol, trailM * 0.82);`
+            : ''}
           // Realistic damp darkened shoreline pebbles & wet edge along canyon rivers/lakes
           if (uHasWater > 0.5) {
             float shoreDist = vTerrWorldPos.y - uWaterLevel;
@@ -326,7 +340,7 @@ export function applySlopeTerrainShader(
   };
 
   material.customProgramCacheKey = () =>
-    `genshin-terrain-${palette.cliffHex}-${palette.meadowHex}-${palette.hasWater ? 1 : 0}`;
+    `genshin-terrain-${trail ? 't' : ''}-${palette.cliffHex}-${palette.meadowHex}-${palette.hasWater ? 1 : 0}`;
   material.needsUpdate = true;
 }
 

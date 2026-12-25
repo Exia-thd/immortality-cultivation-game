@@ -173,7 +173,7 @@ export class Minimap {
 
     // Unopened chests
     for (const c of chests) {
-      if (c.opened) continue;
+      if (c.opened || c.hidden) continue;
       ctx.fillStyle = c.isGold ? '#fbbf24' : '#fde68a';
       ctx.fillRect(toX(c.position.x) - 2.4, toY(c.position.z) - 2.4, 4.8, 4.8);
     }

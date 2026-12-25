@@ -103,6 +103,10 @@ export class EnemyManager {
   streamingModelChain: Promise<void> = Promise.resolve();
   readonly queuedModelKeys = new Set<CharacterModelKey>();
   readonly skills = new EnemySkills(this);
+  /** Zone rule deciding whether a patrolling enemy notices the player; null = plain aggro radius. */
+  detect: ((enemy: EnemyEntity, dist: number) => boolean) | null = null;
+  /** While true, chasing enemies that are not right next to the player lose track of them. */
+  playerHidden = false;
 
   constructor(
     readonly scene: THREE.Scene,
@@ -654,7 +658,8 @@ export class EnemyManager {
 
       // 5. PATROL STATE
       if (enemy.state === 'patrol') {
-        if (playerAlive && !bossLockedOut && dist <= enemy.archetype.aggroRange) {
+        const noticed = this.detect && !enemy.archetype.isBoss ? this.detect(enemy, dist) : dist <= enemy.archetype.aggroRange;
+        if (playerAlive && !bossLockedOut && noticed) {
           enemy.state = 'chase';
           if (enemy.archetype.isBoss) {
             callbacks.onBossRoarToast(`${enemy.displayName.toUpperCase()} THỨC TỈNH! Né vòng đỏ, quạt đỏ & Thiên Ma Giáng Thế bằng [Space]!`);
@@ -679,7 +684,8 @@ export class EnemyManager {
           }
         }
       } else if (enemy.state === 'chase') {
-        if (dist > enemy.archetype.aggroRange * 1.8 && !enemy.archetype.isBoss) {
+        const lostTrack = dist > enemy.archetype.aggroRange * 1.8 || (this.playerHidden && dist > 3);
+        if (lostTrack && !enemy.archetype.isBoss) {
           enemy.state = 'patrol';
         } else {
           const targetYaw = Math.atan2(toPlayer.x, toPlayer.z);

@@ -1,11 +1,11 @@
 import type { InputGroup } from '../../core/quest/questTypes';
 
-export type MenuAction = 'elder' | 'map' | 'squad' | 'forge' | 'wardrobe' | 'save' | 'questLog';
+export type MenuAction = 'elder' | 'map' | 'squad' | 'forge' | 'wardrobe' | 'save' | 'questLog' | 'gear';
 export type GameAction =
   | 'jump' | 'soar' | 'dash' | 'bladeForm' | 'parry' | 'lockOn'
   | 'skill1' | 'skill2' | 'skill3' | 'ultimate' | 'charge' | 'extraSkill'
   | 'party1' | 'party2' | 'party3' | 'party4' | 'partyNext'
-  | 'pill' | 'interact' | 'weaponMount' | 'recenterCamera' | 'timeOfDay' | 'toggleHud';
+  | 'pill' | 'interact' | 'weaponMount' | 'recenterCamera' | 'timeOfDay' | 'toggleHud' | 'demonCore';
 
 /** Menus toggle: the same key closes whatever window is open. */
 export const MENU_KEYS: Readonly<Record<string, MenuAction>> = {
@@ -17,6 +17,7 @@ export const MENU_KEYS: Readonly<Record<string, MenuAction>> = {
   KeyO: 'wardrobe',
   KeyP: 'save',
   KeyJ: 'questLog',
+  KeyI: 'gear',
 };
 
 export const ACTION_KEYS: Readonly<Record<string, GameAction>> = {
@@ -44,6 +45,7 @@ export const ACTION_KEYS: Readonly<Record<string, GameAction>> = {
   KeyC: 'recenterCamera',
   KeyT: 'timeOfDay',
   KeyH: 'toggleHud',
+  KeyL: 'demonCore',
 };
 
 /** Actions the tutorial opens step by step. The systems enforce this; the table documents and tests it. */

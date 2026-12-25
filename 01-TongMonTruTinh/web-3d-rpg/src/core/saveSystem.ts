@@ -1,6 +1,9 @@
 import { computeMaxHp, computeMaxMp } from './combatMath';
 import { MAX_MAP_ID } from './dungeonGenerator';
 import { buildDefaultSquadFor, isValidHeroClassId } from './genshinMechanics';
+import { createDungeonProgress, sanitizeDungeonProgress } from './dungeonRun';
+import { createEquipment, sanitizeEquipment } from './equipment';
+import { DAO_FRUITS } from './xianxiaBreakthrough';
 import { getOpenWorldRegion, isValidZoneId } from './openWorldGenerator';
 import { cloneWardrobeState, OutfitWardrobeState } from './outfitCatalog';
 import { cloneSkillForgeState, SkillForgeState } from './skillForge';
@@ -225,7 +228,15 @@ export interface SaveProgressInput {
 export const VETERAN_LEVEL = 3;
 
 export function createNewGameProgress(lockedHeroes: HeroClassId[] = []): QuestProgressState {
-  return { journal: createQuestJournal(), inventory: createInventory(), unlockedInputs: [], lockedHeroes };
+  return {
+    journal: createQuestJournal(),
+    inventory: createInventory(),
+    unlockedInputs: [],
+    lockedHeroes,
+    equipment: createEquipment(),
+    dungeon: createDungeonProgress(),
+    daoFruits: [],
+  };
 }
 
 export function migrateProgressFromV2(save: SaveDataV2): QuestProgressState {
@@ -295,6 +306,11 @@ export function sanitizeQuestProgress(raw: unknown): QuestProgressState {
   out.unlockedInputs = ALL_INPUT_GROUPS.filter((g: InputGroup) => inputs.includes(g));
   if (Array.isArray(raw.lockedHeroes)) {
     out.lockedHeroes = [...new Set(raw.lockedHeroes.filter((h): h is HeroClassId => isValidHeroClassId(h as string)))];
+  }
+  out.equipment = sanitizeEquipment(raw.equipment);
+  out.dungeon = sanitizeDungeonProgress(raw.dungeon);
+  if (Array.isArray(raw.daoFruits)) {
+    out.daoFruits = raw.daoFruits.filter((id): id is string => DAO_FRUITS.some((d) => d.id === id)).slice(0, 60);
   }
   return out;
 }

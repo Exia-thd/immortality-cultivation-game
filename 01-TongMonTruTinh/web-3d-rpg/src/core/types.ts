@@ -1,3 +1,5 @@
+import type { DungeonProgress } from './dungeonRun';
+import type { EquipmentState, GearBonuses } from './equipment';
 import { type InputGroup, type InventoryState, type QuestJournal } from './quest/questTypes';
 import { type SkillForgeState } from './skillForge';
 import { type OutfitWardrobeState } from './outfitCatalog';
@@ -343,6 +345,8 @@ export interface PlayerState {
   defeatedEnemies: number;
   openedChests: string[];
   bossDefeated: boolean;
+  /** Derived from equipment; recomputed on load, never trusted from a save. */
+  gear?: GearBonuses;
 }
 
 export type EnemyKind =
@@ -499,6 +503,10 @@ export interface QuestProgressState {
   unlockedInputs: InputGroup[];
   /** Heroes a new save still has to earn. Always empty for saves made before V3. */
   lockedHeroes: HeroClassId[];
+  equipment: EquipmentState;
+  dungeon: DungeonProgress;
+  /** Dao fruit ids the player owns. */
+  daoFruits: string[];
 }
 
 export interface SaveDataV3 extends Omit<SaveDataV2, 'version'> {

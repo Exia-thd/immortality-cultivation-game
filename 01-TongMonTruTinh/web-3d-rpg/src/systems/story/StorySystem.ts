@@ -34,7 +34,7 @@ export class StorySystem {
     else if (action.actionType === 'OpenBreakthrough') this.app.progression.handleBreakthrough();
     else if (action.actionType === 'GiveReward' && action.key === 'spiritStones') {
       this.grantQuestBasics({ xp: 0, spiritStones: Number(action.value) || 0, pills: 0 });
-    } else if (action.key === 'open_forge') this.app.meta.openSkillForgeModal();
+    } else if (action.key === 'open_forge') this.app.gear.openModal(true);
     else if (action.key === 'take_pill') this.app.player.pills = Math.max(0, this.app.player.pills - 1);
     else if (action.key === 'spawn_ambush') {
       const diff = DIFFICULTIES[this.app.player.difficulty];
@@ -98,6 +98,13 @@ export class StorySystem {
   updateQuests(dt: number): void {
     this.app.skillHitWindow = Math.max(0, this.app.skillHitWindow - dt);
     const inOpenWorld = Boolean(this.app.world?.isOpenWorld);
+    this.app.gear.tick(dt);
+    if (!inOpenWorld && !this.app.isZoneLoading) this.app.dungeon.update(dt);
+    if (inOpenWorld && !this.app.isZoneLoading) {
+      this.app.mechanics.update(dt);
+      this.app.pois.update(dt);
+      this.app.questWorld.setTimeOfDay(this.app.timeOfDay);
+    }
     if (inOpenWorld && !this.app.isZoneLoading) this.app.questWorld.update(dt, this.app.elapsed, this.app.playerPos, this.app.enemies.enemies);
     this.questTickTimer += dt;
     if (this.questTickTimer < 0.25) return;

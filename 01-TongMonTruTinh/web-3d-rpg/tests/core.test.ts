@@ -670,6 +670,7 @@ describe('Thanh Van Bi Canh 3D - Core RPG Engine & Transforming Hengdao', () => 
     const allEnemyKindsAcrossWorld = new Set<string>();
     const allPlateauNames = new Set<string>();
     let totalBosses = 0;
+    let totalPlateaus = 0;
     const oppositeDir = { E: 'W', W: 'E', N: 'S', S: 'N' } as const;
 
     for (const region of OPEN_WORLD_REGIONS) {
@@ -678,9 +679,10 @@ describe('Thanh Van Bi Canh 3D - Core RPG Engine & Transforming Hengdao', () => 
       expect(bp.mapId).toBe(0);
       expect(bp.zoneId).toBe(region.id);
       expect(bp.portals.length).toBeGreaterThanOrEqual(2);
-      expect(bp.waypoints.length).toBe(5);
-      expect(bp.plateaus.length).toBe(4);
-      expect(bp.floatingIslands.length).toBe(6);
+      expect(bp.waypoints.length).toBe(bp.plateaus.length + 1);
+      expect(bp.plateaus.length).toBeGreaterThanOrEqual(4);
+      expect(bp.floatingIslands.length).toBeGreaterThanOrEqual(2);
+      totalPlateaus += bp.plateaus.length;
       expect(bp.elders.length).toBeGreaterThanOrEqual(1);
       for (const pl of bp.plateaus) allPlateauNames.add(pl.name);
 
@@ -722,7 +724,9 @@ describe('Thanh Van Bi Canh 3D - Core RPG Engine & Transforming Hengdao', () => 
 
       // Sealed camp chests + 6 Sky Island chests!
       expect(bp.campChests.length).toBeGreaterThanOrEqual(7);
-      expect(bp.chests.length).toBe(bp.campChests.length + bp.floatingIslands.length);
+      expect(bp.chests.length).toBe(
+        bp.campChests.length + bp.floatingIslands.length + bp.pois.filter((p) => p.kind === 'hidden_chest').length
+      );
       for (const cc of bp.campChests) {
         expect(cc.guardIds.length).toBeGreaterThanOrEqual(3);
         expect(bp.chests.some((c) => c.id === cc.chestId)).toBe(true);
@@ -736,8 +740,8 @@ describe('Thanh Van Bi Canh 3D - Core RPG Engine & Transforming Hengdao', () => 
     const sancBp = generateOpenZoneBlueprint('sanctuary', 'tu_la');
     expect(sancBp.elders.some((e) => e.gender === 'female')).toBe(true);
     expect(sancBp.elders.some((e) => e.gender === 'male')).toBe(true);
-    // All 24 regional plateaus have unique names (zero copy-paste!)
-    expect(allPlateauNames.size).toBe(24);
+    // Every regional plateau has a unique name
+    expect(allPlateauNames.size).toBe(totalPlateaus);
     // All 5 adventure zones have a dedicated World Boss and all 12 monster kinds appear across the 6 zones!
     expect(totalBosses).toBe(5);
     expect(allEnemyKindsAcrossWorld.size).toBe(12);

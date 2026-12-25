@@ -3,6 +3,7 @@ import { evaluateParryAssist, getHeroCombatArchetype } from '../../core/combatDe
 import { computeDaoFruitBonuses } from '../../core/xianxiaBreakthrough';
 import { ELEMENT_BADGES, healActiveSquad, swapActivePartyMember } from '../../core/genshinMechanics';
 import { computePlayerAttack, gainBladeSpirit } from '../../core/combatMath';
+import { tr } from '../../core/i18n';
 import { HeroClassId } from '../../core/types';
 import { HERO_CLASSES } from '../../data/heroes/index';
 import { sharedStyleUniforms } from '../../engine/stylizedShaders';
@@ -22,6 +23,10 @@ export class PartySystem {
     if (this.app.mode !== 'playing' || this.app.isZoneLoading || this.isSwappingParty) return;
     if (this.app.player.classId === targetClass) return;
     if (this.app.cds.partySwap > 0) return;
+    if (this.app.dungeon.has('don_dao')) {
+      this.app.hud.showToast(tr('🗡️ Đơn Đao: không đổi được đồng đội ở tầng này.', '🗡️ Lone Blade: no swapping on this floor.'));
+      return;
+    }
     if (!this.app.quests.requireInput('party') || !this.app.quests.requireHero(targetClass)) return;
 
     const activeCds = { skillCds: this.app.cds.skills, ultCd: this.app.cds.ult, chargeCd: this.app.cds.charge };

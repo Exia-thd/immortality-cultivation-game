@@ -75,6 +75,7 @@ export class QuestWorld {
   private world: WorldBuildResult | null = null;
   private zoneId: OpenWorldRegionId = 'sanctuary';
   private badgeTimer = 0;
+  private hour: 'day' | 'sunset' | 'night' | null = null;
   private markers: ObjectiveMarker[] = [];
   escortHp = ESCORT_MAX_HP;
 
@@ -114,11 +115,20 @@ export class QuestWorld {
     this.world = world;
     this.zoneId = zoneId;
     this.escortHp = ESCORT_MAX_HP;
-    for (const spec of getZoneNpcs(zoneId)) this.placeNpc(spec, spec.x, spec.z);
+    for (const spec of getZoneNpcs(zoneId)) {
+      if (this.quests.meets(spec.when)) this.placeNpc(spec, spec.x, spec.z);
+    }
     if (zoneId === 'sanctuary') {
       for (const node of HERB_NODES) this.placeHerb(node.x, node.z);
     }
     this.badgeTimer = 0;
+    this.hour = null;
+  }
+
+  setTimeOfDay(hour: 'day' | 'sunset' | 'night'): void {
+    if (hour === this.hour) return;
+    this.hour = hour;
+    for (const n of this.npcs) n.root.visible = !n.spec.hours || n.spec.hours.includes(hour);
   }
 
   getMarkers(): readonly ObjectiveMarker[] {
@@ -131,6 +141,7 @@ export class QuestWorld {
       if (distance < maxDist && (!best || distance < best.distance)) best = { label, distance, action };
     };
     for (const n of this.npcs) {
+      if (!n.root.visible) continue;
       const name = tr(n.spec.name.vi, n.spec.name.en);
       const verb = n.spec.modelKey ? tr('Nói chuyện', 'Talk to') : tr('Xem', 'Read');
       consider(playerPos.distanceTo(n.root.position), 3.2, `[E] ${verb} ${name}`, () => this.cb.onTalk(n.spec));

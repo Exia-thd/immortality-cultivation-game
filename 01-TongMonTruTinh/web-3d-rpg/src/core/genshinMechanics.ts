@@ -465,7 +465,7 @@ export function buildDefaultSquadFor(lead: HeroClassId): HeroClassId[] {
 export function createPartyRoster(player: PlayerState): Record<HeroClassId, PartyMemberState> {
   const roster = {} as Record<HeroClassId, PartyMemberState>;
   for (const id of ALL_HERO_IDS) {
-    const maxHp = computeMaxHp(id, player.level, player.realmIndex);
+    const maxHp = computeMaxHp(id, player.level, player.realmIndex, player.gear?.hpPct);
     const maxMp = computeMaxMp(id, player.level, player.realmIndex);
     roster[id] = {
       classId: id,
@@ -490,7 +490,7 @@ export function syncPartyStatsToProgression(
 ): void {
   for (const id of ALL_HERO_IDS) {
     const m = roster[id];
-    const nextMaxHp = computeMaxHp(id, player.level, player.realmIndex);
+    const nextMaxHp = computeMaxHp(id, player.level, player.realmIndex, player.gear?.hpPct);
     const nextMaxMp = computeMaxMp(id, player.level, player.realmIndex);
     const hpRatio = m.maxHp > 0 ? m.hp / m.maxHp : 1;
     const mpRatio = m.maxMp > 0 ? m.mp / m.maxMp : 1;

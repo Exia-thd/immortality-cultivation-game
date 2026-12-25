@@ -122,7 +122,7 @@ export class ServiceModals {
     this.hud.modalEl.querySelector('#m-close')!.addEventListener('click', () => this.hud.cb.onCloseModal());
   }
 
-  openEndModal(victory: boolean, player: PlayerState): void {
+  openEndModal(victory: boolean, player: PlayerState, loot: readonly string[] = []): void {
     const isOpenWorld = player.currentMapId === 0;
     const nextMap = Math.min(MAX_MAP_ID, Math.max(1, player.currentMapId + 1));
     this.hud.modalEl.innerHTML = `
@@ -135,6 +135,7 @@ export class ServiceModals {
               ? `Linh lực cạn kiệt khi du ngoạn Đại Lục Thanh Vân! Trưởng Lão đã dùng Truyền Tống Phù đưa ngươi hồi sinh về Thanh Vân Sơn Môn (giữ nguyên cấp độ & Linh Thạch).`
               : `Linh lực cạn kiệt tại Tầng #${player.currentMapId}! Trưởng Lão đã dùng Truyền Tống Phù đưa ngươi hồi sinh về đầu tầng (giữ nguyên cấp độ & Linh Thạch).`
         }</p>
+        ${loot.length ? `<ul class="end-loot">${loot.map((l) => `<li>${escapeHtml(l)}</li>`).join('')}</ul>` : ''}
         <div style="display:flex;gap:12px;justify-content:center;margin-top:16px">
           <button id="m-end-primary" class="btn-primary">${victory ? `Tiến Vào Tầng #${nextMap} Ngay!` : isOpenWorld ? 'Hồi Sinh Tại Thanh Vân Sơn Môn' : 'Hồi Sinh Tại Đầu Tầng'}</button>
           <button id="m-end-compass" class="btn-secondary">${victory ? 'Mở Bản Đồ / Về Thế Giới Mở' : 'Mở Bản Đồ / Hạ Độ Khó'}</button>

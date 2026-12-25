@@ -80,6 +80,8 @@ export class InteractionSystem {
     if (this.app.world.isOpenWorld) {
       const talk = this.app.questWorld.findInteraction(this.app.playerPos);
       if (talk) return talk;
+      const node = this.app.mechanics.findInteraction(this.app.playerPos) ?? this.app.pois.findInteraction(this.app.playerPos);
+      if (node) return node;
     }
 
     for (const c of this.app.world.chests) {
@@ -185,6 +187,7 @@ export class InteractionSystem {
       this.app.vfx.spawnLootDrop('key', 1, chest.position.clone().add(new THREE.Vector3(0, 0, 1.2)));
     }
     this.app.hud.showToast(`Mở ${chest.label}: +${chest.stoneReward} Linh Thạch, +${chest.pillReward} Đan Dược!`);
+    if (chest.isGold && !this.app.world?.isOpenWorld) this.app.dungeon.onGoldChest();
     if (chest.isGold) {
       setTimeout(() => this.app.progression.promptDaoFruitChoice(`Bảo Rương Hoàng Kim · ${chest.label}`), 450);
     }

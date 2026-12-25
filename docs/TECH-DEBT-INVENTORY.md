@@ -18,9 +18,11 @@ Severity: 🔴 cao (sửa sớm) · 🟠 trung bình (sửa trong phase liên qu
 | B5 | 🟠 | ✅ Đã sửa — Sai tên boss khi hạ world boss | cùng chỗ B4 → [questSystem.ts:32-43](../01-TongMonTruTinh/web-3d-rpg/src/core/questSystem.ts#L32-L43) | `onEnemyDefeated(quest, isBoss, bossName = 'Huyết Sát Yêu Tôn')` dùng đúng `enemy.displayName`; ở open zone chỉ phát toast world boss với đúng tên boss | Đã sửa |
 | B6 | 🟡 | ✅ Đã sửa — Số nhân vật hiển thị lỗi thời | [hudManager.ts](../01-TongMonTruTinh/web-3d-rpg/src/ui/hudManager.ts) | Modal Trưởng Lão tính trực tiếp tổng số / Nữ / Nam từ `Object.values(HERO_CLASSES)` thay vì viết cứng 22 (19 Nữ · 3 Nam) | Đã sửa |
 | B7 | 🟠 | ✅ Đã sửa — Đạo Quả và Thiên Kiếp của lượt chơi trước lẫn sang game mới hoặc save khác | `gameApp.startNewGame` | `resetRunState()` xóa trạng thái một lượt chơi | Đã sửa |
-| B8 | 🟡 | Đạo Quả đã chọn không được lưu vào save, tải lại là mất | `gameApp.ownedDaoFruits` | Thêm vào save cùng trang bị | Phase 3 |
-| B9 | 🟡 | Tượng rồng ở quảng trường đặt sát đất nên trông như bị đổ | `openWorldBuilder.ts` (sanc-dragon) | Đặt lên bệ đá | Phase 3 |
-| B10 | 🟡 | Ô FPS luôn báo 1 draw call khi bật hậu kỳ, vì chỉ đọc pass cuối | `gameApp.loop` | Tắt `renderer.info.autoReset`, reset mỗi khung hình | Phase 2 |
+| B8 | 🟡 | Đạo Quả đã chọn không được lưu vào save, tải lại là mất | `gameApp.ownedDaoFruits` | Thêm vào save cùng trang bị | ✅ Đã sửa (Phase 3) |
+| B9 | 🟡 | Tượng rồng ở quảng trường đặt sát đất nên trông như bị đổ | `openWorldBuilder.ts` (sanc-dragon) | Đặt lên bệ đá | ✅ Đã sửa (Phase 3) |
+| B10 | 🟡 | Ô FPS luôn báo 1 draw call khi bật hậu kỳ, vì chỉ đọc pass cuối | `gameApp.loop` | Tắt `renderer.info.autoReset`, reset mỗi khung hình | ✅ Đã sửa (Phase 2) |
+| B11 | 🔴 | 12 loại tuyệt kỹ (15 hero) chỉ có hiệu ứng, không gây sát thương | `UltimateSystem.ts` | Thêm xử lý cho từng loại, test quét đủ hero | ✅ Đã sửa (Phase 2) |
+| B12 | 🟠 | Vành địa hình ngoài rìa dựng thành tường cao khoảng 5 km, che hết bầu trời ở mọi zone | `openWorldGenerator.ts` | Giới hạn độ cao vành ngoài | ✅ Đã sửa (Phase 3) |
 
 Sửa B1–B3: viết `sanitizePlayerState(raw)` tạo object mới theo whitelist field, ép kiểu và clamp từng field (`Number.isFinite`, khoảng hợp lệ), không spread object lạ. Thêm test: import JSON có `currentMapId: "<img src=x onerror=alert(1)>"` → giá trị bị loại.
 

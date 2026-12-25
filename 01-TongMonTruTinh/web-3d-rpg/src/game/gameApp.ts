@@ -34,6 +34,10 @@ import { InputSystem } from '../systems/input/InputSystem';
 import { LocomotionSystem } from '../systems/locomotion/LocomotionSystem';
 import { CameraSystem } from '../systems/camera/CameraSystem';
 import { WorldSystem } from '../systems/world/WorldSystem';
+import { GearSystem } from '../systems/progression/GearSystem';
+import { DungeonRunSystem } from '../systems/world/DungeonRunSystem';
+import { PoiSystem } from '../systems/world/PoiSystem';
+import { ZoneMechanicSystem } from '../systems/world/ZoneMechanicSystem';
 import { WorldTickSystem } from '../systems/world/WorldTickSystem';
 import { AvatarSystem } from '../systems/avatar/AvatarSystem';
 import { SessionSystem } from '../systems/session/SessionSystem';
@@ -157,6 +161,10 @@ export class GameApp {
   readonly cameraControl = new CameraSystem(this);
   readonly zones = new WorldSystem(this);
   readonly worldTick = new WorldTickSystem(this);
+  readonly mechanics = new ZoneMechanicSystem(this);
+  readonly pois: PoiSystem;
+  readonly dungeon = new DungeonRunSystem(this);
+  readonly gear = new GearSystem(this);
   readonly avatar = new AvatarSystem(this);
   readonly session = new SessionSystem(this);
   readonly meta = new MetaSystem(this);
@@ -176,6 +184,7 @@ export class GameApp {
     this.renderer.debug.checkShaderErrors = false;
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.35));
     this.renderer.setSize(window.innerWidth, window.innerHeight);
+    this.renderer.info.autoReset = false; // Post-processing runs many passes; loop() resets once per frame.
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -234,6 +243,7 @@ export class GameApp {
       onOpenMapCompass: () => this.zones.openMapCompass(),
       onOpenSquadModal: () => this.meta.openSquadModal(),
       onOpenQuestLog: () => this.story.openQuestLog(),
+      onOpenGear: () => this.gear.openModal(),
       onOpenSkillForgeModal: () => this.meta.openSkillForgeModal(),
       onOpenWardrobeModal: () => this.meta.openWardrobeModal(),
       onEquipOutfit: (outfitId) => {
@@ -339,6 +349,7 @@ export class GameApp {
         this.hud.showToast(tr('Tiểu Minh bị thương, đã chạy về sơn môn.', 'Xiao Ming was hurt and ran back to the gate.'));
       },
     });
+    this.pois = new PoiSystem(this);
     this.questUi = new QuestUi(uiLayer, this.hud, this.quests, () => this.cameraControl.closeModalAndResume(true));
 
     // Restore saved Naraka camera sensitivity & graphics quality preference
@@ -397,6 +408,7 @@ export class GameApp {
     const dt = Math.min(0.05, Math.max(0.001, (now - this.lastTime) / 1000));
     this.lastTime = now;
     this.elapsed += dt;
+    this.renderer.info.reset();
 
     if (this.mode === 'title') {
       this.cameraControl.updateTitleScene(dt);

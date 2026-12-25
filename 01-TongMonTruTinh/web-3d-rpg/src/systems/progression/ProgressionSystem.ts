@@ -14,6 +14,7 @@ import {
   switchHeroClass,
   useHealingPill,
 } from '../../core/combatMath';
+import { tr } from '../../core/i18n';
 import { onTalkToElder } from '../../core/questSystem';
 import { HeroClassId } from '../../core/types';
 import { HERO_CLASSES } from '../../data/heroes/index';
@@ -153,6 +154,10 @@ export class ProgressionSystem {
 
   tryUsePill(): void {
     if (this.app.player.hp <= 0) return;
+    if (this.app.dungeon.has('phong_linh')) {
+      this.app.hud.showToast(tr('🚫 Phong Linh: đan dược vô hiệu ở tầng này.', '🚫 Sealed Spirit: pills do not work on this floor.'));
+      return;
+    }
     const res = useHealingPill(this.app.player);
     if (!res.used) {
       this.app.hud.showToast(this.app.player.pills <= 0 ? 'Hết Đan Dược! Hãy mua thêm từ Trưởng Lão (B).' : 'Sinh lực & Linh lực đã đầy!');

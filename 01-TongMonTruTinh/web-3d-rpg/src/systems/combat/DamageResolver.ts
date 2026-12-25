@@ -128,14 +128,19 @@ export class DamageResolver {
         : null;
     const rxMult = rx?.triggered ? (rx.directDamageMult ?? 1.0) * arch.reactionDamageMult : (rx?.directDamageMult ?? 1.0);
 
+    const { gear } = this.app.player;
+    const chaosMult = rx?.triggered && this.app.dungeon.has('ngu_hanh') ? 1.5 : 1;
+    const zoneMult = isReactionSplash ? 1 : this.app.mechanics.outgoingMult(enemy, element);
     const res = calculateDamage({
       rawAttack: Math.round(computePlayerAttack(this.app.player) * atkBuff),
-      skillMultiplier: skillMult * rxMult,
+      skillMultiplier: skillMult * rxMult * zoneMult * chaosMult * (1 + (gear?.elemPct ?? 0)),
       targetDefense: effectiveDefense,
       attackerElement: element,
       defenderElement: enemy.archetype.element,
-      critChance: Math.min(1.0, cls.critChance + bonusCrit + critBuff),
+      critChance: Math.min(1.0, cls.critChance + bonusCrit + critBuff + (gear?.crit ?? 0)),
     });
+    if (res.isCrit && gear?.critDmg) res.amount = Math.round(res.amount * (1 + gear.critDmg));
+    if (!isReactionSplash) this.app.dungeon.onDamageDealt(res.amount);
 
     const knock = new THREE.Vector3().subVectors(enemy.position, this.app.playerPos).setY(0).normalize();
     const { killed } = this.app.enemies.damageEnemy(enemy, res.amount, knock);
@@ -166,7 +171,7 @@ export class DamageResolver {
     if (this.app.player.bladeForm === 0) {
       gainBladeSpirit(this.app.player, 12);
     }
-    const totalStealRatio = (bladeCfg.lifeStealRatio ?? 0) + dao.lifesteal;
+    const totalStealRatio = (bladeCfg.lifeStealRatio ?? 0) + dao.lifesteal + (gear?.steal ?? 0);
     if (totalStealRatio > 0) {
       const steal = Math.max(1, Math.round(res.amount * totalStealRatio));
       this.app.player.hp = Math.min(this.app.player.maxHp, this.app.player.hp + steal);
@@ -276,12 +281,15 @@ export class DamageResolver {
     }
     this.app.vfx.spawnElementalOrbs(enemy.position, enemy.archetype.isBoss ? 5 : 2, 0xc084fc, 10, 6);
 
-    this.app.vfx.spawnLootDrop('stone', enemy.stoneReward, enemy.position.clone().add(new THREE.Vector3(0.4, 0, 0.3)));
+    this.app.vfx.spawnLootDrop('stone', Math.round(enemy.stoneReward * this.app.mechanics.rewardMult()), enemy.position.clone().add(new THREE.Vector3(0.4, 0, 0.3)));
     if (Math.random() < 0.42 || enemy.archetype.isBoss || enemy.eliteAffix) {
       this.app.vfx.spawnLootDrop('pill', 1, enemy.position.clone().add(new THREE.Vector3(-0.5, 0, -0.3)));
     }
 
-    if (!enemy.isHeartDemon) this.app.story.reportKill(enemy);
+    if (!enemy.isHeartDemon) {
+      this.app.story.reportKill(enemy);
+      if (this.app.world && !this.app.world.isOpenWorld) this.app.dungeon.onKill(enemy);
+    }
 
     if (enemy.isHeartDemon && this.app.tribulation?.active) {
       this.app.tribulation.heartDemonDefeated = true;
@@ -301,6 +309,7 @@ export class DamageResolver {
       } else {
         this.app.player.bossDefeated = true;
         this.app.player.highestMapCleared = Math.max(this.app.player.highestMapCleared, this.app.player.currentMapId);
+        const loot = this.app.dungeon.finish(enemy);
         this.app.world.nextMapPortal.active = true;
         this.app.world.nextMapPortal.group.visible = true;
         this.app.vfx.spawnShockwave(this.app.world.nextMapPortal.position, 5.5, 0x22d3ee, 0.8);
@@ -308,7 +317,7 @@ export class DamageResolver {
         this.app.cameraRig.addShake(0.45);
         setTimeout(() => {
           this.app.cameraRig.exitLock();
-          this.app.hud.openEndModal(true, this.app.player);
+          this.app.hud.openEndModal(true, this.app.player, loot);
         }, 1100);
       }
     } else if (enemy.archetype.isMiniBoss) {
@@ -413,7 +422,7 @@ export class DamageResolver {
     }
 
     const cls = HERO_CLASSES[this.app.player.classId];
-    const scaledRaw = Math.round(rawDamage * outcome.damageMultiplier);
+    const scaledRaw = Math.round(rawDamage * outcome.damageMultiplier * this.app.mechanics.incomingMult(attacker) * (attacker && this.app.dungeon.has('ngu_hanh') ? 1.25 : 1));
     const res = calculateDamage({
       rawAttack: scaledRaw,
       targetDefense: computePlayerDefense(this.app.player),
@@ -425,6 +434,8 @@ export class DamageResolver {
 
     this.app.player.hp = Math.max(0, this.app.player.hp - res.amount);
     this.app.cds.invuln = 0.35;
+    this.app.dungeon.onPlayerHurt(attacker);
+    if (this.app.player.hp <= 0) this.app.gear.tryLastStand();
     this.app.cameraRig.addShake(0.24);
     this.app.audio.playHit(false);
     this.app.hud.spawnFloatingNumber(this.app.playerPos.clone().add(new THREE.Vector3(0, 2.3, 0)), `-${res.amount}`, '#f43f5e', 19);

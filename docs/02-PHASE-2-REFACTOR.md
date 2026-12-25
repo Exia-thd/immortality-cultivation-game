@@ -11,13 +11,13 @@ Tách [gameApp.ts](../01-TongMonTruTinh/web-3d-rpg/src/game/gameApp.ts) (5.661 d
 
 ### Definition of Done
 
-- [ ] `gameApp.ts` < 800 dòng, chỉ còn: khởi tạo, nối system, vòng lặp gọi `update()`
-- [ ] Không file nào trong `src/` > 1.200 dòng (trừ data thuần)
-- [ ] 43 test cũ + test Phase 1 pass
-- [ ] Thêm ≥ 15 test cho system mới
-- [ ] `npm run build` (có `tsc --noEmit`) sạch
-- [ ] FPS không giảm quá 2% so với trước refactor (đo 60 s ở sanctuary, preset balanced)
-- [ ] Checklist playtest §8 pass
+- [x] `gameApp.ts` < 800 dòng, chỉ còn: khởi tạo, nối system, vòng lặp gọi `update()` — ~500 dòng
+- [ ] Không file nào trong `src/` > 1.200 dòng (trừ data thuần) — còn `openWorldBuilder.ts` ~2.000 dòng
+- [x] 43 test cũ + test Phase 1 pass
+- [ ] Thêm ≥ 15 test cho system mới — 14 test cho system
+- [ ] `npm run build` (có `tsc --noEmit`) sạch — `tsc --noEmit` sạch; chưa chạy build đầy đủ
+- [x] FPS không giảm quá 2% so với trước refactor (đo 60 s ở sanctuary, preset balanced) — 38,9 → 47,1 FPS trên GTX 970M, 1280×720, balanced
+- [ ] Checklist playtest §8 pass — đã chạy tự động trên trình duyệt phần chính, xem §8
 
 ## 2. Bản đồ method hiện tại
 
@@ -201,3 +201,10 @@ Phần cần Three.js nhưng không cần GPU: dùng `THREE.Scene` + `Object3D` 
 - [ ] Chết → respawn
 - [ ] Đổi 3 preset đồ họa, đổi time of day
 - [ ] Đổi ngôn ngữ vi/en
+
+
+## 9. Kết quả triển khai (2026-12-26)
+
+- Các system dùng chung một `GameApp` làm ngữ cảnh, không có lớp `GameContext` riêng.
+- `HudManager` giữ vai trò cổng vào, phần vẽ nằm trong `ui/panels/`. Quest, trang bị và dị tượng dựng DOM bằng `textContent`; các modal cũ vẫn dùng `innerHTML` với `escapeHtml`.
+- Checklist §8 mới được kiểm bằng kịch bản tự động (quest, dungeon, combat, menu, save, đổi zone, chết/hồi sinh); cảm giác điều khiển cần người chơi thử.

@@ -14,6 +14,8 @@ import { MapCompassModal } from './panels/MapCompassModal';
 import { ServiceModals } from './panels/ServiceModals';
 import { SkillForgeModal } from './panels/SkillForgeModal';
 import { WardrobeModal } from './panels/WardrobeModal';
+import { MechanicWidgetView } from './panels/MechanicWidgetView';
+import type { MechanicWidget } from '../systems/world/zoneMechanics/types';
 
 export interface HudCallbacks {
   onSelectPreviewClass: (id: HeroClassId) => void;
@@ -35,6 +37,7 @@ export interface HudCallbacks {
   onOpenMapCompass: () => void;
   onOpenSquadModal: () => void;
   onOpenQuestLog: () => void;
+  onOpenGear: () => void;
   onOpenSkillForgeModal: () => void;
   onOpenWardrobeModal: () => void;
   onEquipOutfit: (outfitId: string | null) => void;
@@ -129,6 +132,7 @@ export class HudManager {
   readonly modals = new ServiceModals(this);
   readonly forge = new SkillForgeModal(this);
   readonly wardrobePanel = new WardrobeModal(this);
+  private readonly mechanicWidget = new MechanicWidgetView(this);
 
   setLoadingProgress(...args: Parameters<TitleScreen['setLoadingProgress']>): ReturnType<TitleScreen['setLoadingProgress']> {
     return this.title.setLoadingProgress(...args);
@@ -192,6 +196,10 @@ export class HudManager {
 
   updateWorldOverlays(...args: Parameters<WorldOverlays['updateWorldOverlays']>): ReturnType<WorldOverlays['updateWorldOverlays']> {
     return this.overlays.updateWorldOverlays(...args);
+  }
+
+  setMechanicWidget(w: MechanicWidget | null): void {
+    this.mechanicWidget.set(w);
   }
 
   showToast(...args: Parameters<WorldOverlays['showToast']>): ReturnType<WorldOverlays['showToast']> {
@@ -361,6 +369,7 @@ export class HudManager {
           <div class="hud-minimal-controls">
             <div class="hud-quick-icons">
               <button id="btn-map-compass" class="icon-btn" title="Bản Đồ Lớn 6 Vùng & 9,999 Bí Cảnh (Phím M / N)">🗺️</button>
+              <button id="btn-gear" class="icon-btn" title="Trang Bị (Phím I)">💠</button>
               <button id="btn-quest-log" class="icon-btn" title="Sổ Nhiệm Vụ (Phím J)">📖</button>
               <button id="btn-squad" class="icon-btn" title="Đội Hình 53 Nhân Vật & Nạp .VRM (Phím U)">👥</button>
               <button id="btn-wardrobe" class="icon-btn icon-btn-pink" title="Tủ Đồ 200 Outfit Sexy & Tiên Hiệp (Phím O)">👗</button>
@@ -469,6 +478,7 @@ export class HudManager {
     this.root.querySelector('#btn-title-saves')!.addEventListener('click', () => {
       this.cb.onOpenSaveModal();
     });
+    this.root.querySelector('#btn-gear')!.addEventListener('click', () => this.cb.onOpenGear());
     this.root.querySelector('#btn-quest-log')!.addEventListener('click', () => {
       this.menuDrawerEl.classList.add('hidden');
       this.cb.onOpenQuestLog();
@@ -697,6 +707,10 @@ export class HudManager {
   clearCustomModal(): void {
     if (this.customModalClass) this.modalEl.classList.remove(this.customModalClass);
     this.customModalClass = '';
+  }
+
+  setMinimapHidden(hidden: boolean): void {
+    this.root.querySelector('.minimap-wrap')!.classList.toggle('hidden', hidden);
   }
 
   setLockedInputs(groups: readonly InputGroup[]): void {

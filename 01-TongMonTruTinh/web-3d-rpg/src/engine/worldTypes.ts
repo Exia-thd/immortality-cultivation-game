@@ -30,6 +30,7 @@ export interface ChestInstance {
   opened: boolean;
   openProgress: number;
   sealedByIds?: string[];
+  hidden?: boolean;
 }
 
 export interface WaypointInstance {
@@ -126,6 +127,8 @@ export interface WorldBuildResult {
   zoneId?: OpenWorldRegionId;
   liquidStyle?: 'water' | 'ice' | 'lava' | 'none';
   waterLevel?: number;
+  /** Moves the water/lava plane (visual and physics) at runtime. */
+  setLiquidLevel?: (y: number) => void;
   getGroundHeight: (x: number, z: number) => number;
   getWalkableHeight?: (x: number, z: number, currentY: number) => number;
   colliders: BoxCollider2D[];

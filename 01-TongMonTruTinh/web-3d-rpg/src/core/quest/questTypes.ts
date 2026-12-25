@@ -10,7 +10,7 @@ export interface L10n {
 export type QuestType = 'main' | 'side' | 'bounty' | 'encounter' | 'companion';
 export type QuestStatus = 'not_started' | 'active' | 'completed' | 'failed';
 
-export type ItemId = 'linh_thao' | 'thiet_khoang' | 'yeu_dan_ha' | 'huyet_tinh' | 'bia_da_manh';
+export type ItemId = 'linh_thao' | 'thiet_khoang' | 'yeu_dan_ha' | 'huyet_tinh' | 'bia_da_manh' | 'tien_thao';
 
 export interface InventoryState {
   items: Partial<Record<ItemId, number>>;

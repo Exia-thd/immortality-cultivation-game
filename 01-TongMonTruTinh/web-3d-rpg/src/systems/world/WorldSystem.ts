@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { clampMapId, generateDungeonBlueprint } from '../../core/dungeonGenerator';
+import { modifierPicks } from '../../core/dungeonModifiers';
 import {
   generateOpenZoneBlueprint,
   getOpenWorldRegion,
@@ -120,7 +121,10 @@ export class WorldSystem {
 
       this.app.unlockedWaypoints.add(`wp-${zoneId}`);
       this.app.world = buildOpenZone(this.app.scene, this.app.assets, blueprint, this.app.unlockedWaypoints);
+      this.app.dungeon.leave();
       this.app.questWorld.build(this.app.world, zoneId);
+      this.app.mechanics.build(this.app.world, zoneId);
+      this.app.pois.build(this.app.world, zoneId);
       this.app.world.setGraphicsQuality?.(this.app.graphicsQuality);
       await this.app.render.applyHdriSky(this.app.timeOfDay);
       this.app.vfx.setGroundHeightFn(this.app.world.getGroundHeight);
@@ -278,7 +282,8 @@ export class WorldSystem {
   async loadMapWorld(mapId: number, difficulty: DifficultyId, skipElder: boolean): Promise<void> {
     this.app.isZoneLoading = true;
     const safeMap = clampMapId(mapId);
-    const blueprint = generateDungeonBlueprint(safeMap, difficulty);
+    if (modifierPicks(safeMap) === 0) this.app.quests.progress.dungeon.modifiers = [];
+    const blueprint = generateDungeonBlueprint(safeMap, difficulty, this.app.quests.progress.dungeon.modifiers);
     const showOverlay = this.app.mode !== 'loading';
     const envTag = blueprint.biome.environment === 'outdoor' ? '🏔️ Núi Rừng' : '🏛️ Cổ Điện';
 
@@ -375,6 +380,9 @@ export class WorldSystem {
       }
       this.app.vfx.clearTransientForMapChange();
 
+      this.app.questWorld.clear();
+      this.app.mechanics.clear();
+      this.app.pois.clear();
       this.app.world = buildDungeonWorld(this.app.scene, this.app.assets, blueprint);
       this.app.world.setGraphicsQuality?.(this.app.graphicsQuality);
       this.app.scene.environment = this.app.fallbackEnvMap;
@@ -396,6 +404,7 @@ export class WorldSystem {
         this.app.hud.setZoneTransitionProgress(93, 'Đang bố trí yêu ma & ấn phong Ấn Trận...');
         await this.waitForOverlayPaint();
       }
+      this.app.dungeon.begin();
       this.app.enemies.spawnAll(blueprint.enemySpawns);
       this.app.world.updateVisuals?.(this.app.elapsed, new THREE.Vector3(blueprint.playerSpawn.x, 0, blueprint.playerSpawn.z));
 
@@ -438,6 +447,8 @@ export class WorldSystem {
     if (this.app.isZoneLoading) return;
     const safeMap = clampMapId(mapId);
     this.app.hud.closeModal();
+    await new Promise<void>((resolve) => this.app.dungeon.chooseModifiers(safeMap, resolve));
+    this.app.hud.closeModal();
     await this.loadMapWorld(safeMap, difficulty, safeMap > 1);
     this.app.player.hp = this.app.player.maxHp;
     this.app.player.mp = this.app.player.maxMp;
@@ -469,7 +480,8 @@ export class WorldSystem {
         shrines: this.app.world.shrines,
         elders: this.app.world.elders,
         questMarkers: this.app.world.isOpenWorld ? this.app.questWorld.getMarkers() : [],
-      }
+      },
+      this.app.quests.progress.dungeon
     );
   }
 }

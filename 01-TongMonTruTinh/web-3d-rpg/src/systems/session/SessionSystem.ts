@@ -4,6 +4,7 @@ import {
   syncPartyStatsToProgression,
 } from '../../core/genshinMechanics';
 import { createInitialPlayerState, switchHeroClass } from '../../core/combatMath';
+import { computeGearBonuses } from '../../core/equipment';
 import { clampMapId } from '../../core/dungeonGenerator';
 import { isValidZoneId, OPEN_ZONE_PLAYABLE_RADIUS, OpenWorldRegionId } from '../../core/openWorldGenerator';
 import { createInitialQinggongState } from '../../core/qinggongPhysics';
@@ -44,6 +45,7 @@ export class SessionSystem {
       activeM.chargeCd = this.app.cds.charge;
     }
     this.currentSaveSlot = slot;
+    this.app.quests.progress.daoFruits = [...this.app.ownedDaoFruits];
     saveProgressToSlot(slot, {
       player: this.app.player,
       quest: this.app.quest,
@@ -149,6 +151,9 @@ export class SessionSystem {
     };
     this.resetRunState();
     this.app.quests.load(saved.progress);
+    this.app.ownedDaoFruits = [...saved.progress.daoFruits];
+    this.app.hud.updateDaoFruitStrip(this.app.ownedDaoFruits);
+    this.app.player.gear = computeGearBonuses(saved.progress.equipment);
     this.app.quest = { ...saved.quest };
     this.app.unlockedWaypoints.clear();
     for (const w of saved.unlockedWaypoints) this.app.unlockedWaypoints.add(w);
@@ -170,6 +175,7 @@ export class SessionSystem {
         }
       }
     }
+    this.app.gear.refresh();
     this.app.cds.resetAbilities();
     this.app.skillForge = cloneSkillForgeState(saved.skillForge);
     this.app.wardrobe = cloneWardrobeState(saved.wardrobe);

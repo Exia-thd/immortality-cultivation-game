@@ -561,8 +561,8 @@ export function buildDungeonWorld(
       const midTx = Math.round((r.txMin + r.txMax) * 0.5);
       const midTz = Math.round((r.tzMin + r.tzMax) * 0.5);
 
-      for (let tx = r.txMin; tx <= r.txMax; tx++) {
-        for (let tz = r.tzMin; tz <= r.tzMax; tz++) {
+      {
+        for (const { tx, tz } of r.tiles) {
           let fKey: 'floor_tile_large' | 'floor_tile_large_rocks' | 'floor_tile_big_grate' = 'floor_tile_large';
           if (r.hasCenterPit && Math.abs(tx - midTx) <= 1 && Math.abs(tz - midTz) <= 1) {
             fKey = 'floor_tile_big_grate';
@@ -1019,6 +1019,8 @@ export function buildDungeonWorld(
           ? '#6b21a8'
           : r.role === 'side_treasure'
             ? '#654321'
+            : r.role === 'rest'
+              ? '#14532d'
             : biome.minimapRoomColor,
   }));
 

@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import { buildLandmark } from './world/landmarks';
+import { createTrailNetwork } from './world/trailMask';
 import { getSolidColliderSurfaceHeight } from '../core/collision';
 import { mulberry32 } from '../core/dungeonGenerator';
 import { BoxCollider2D } from '../core/types';
@@ -363,26 +365,20 @@ export function buildOpenZone(
     : new THREE.Color(zone.accentHex);
   const peakSnowCol = new THREE.Color(zoneId === 'volcanic_basin' ? 0x6b2e1e : 0xeef6ff);
   const roadCol = new THREE.Color(
-    zoneId === 'volcanic_basin' ? 0x7c5a4c : zoneId === 'snow_peaks' ? 0xdbeafe : 0xddd0b4
+    zoneId === 'volcanic_basin' ? 0x5d463c : zoneId === 'snow_peaks' ? 0x9fb0bf : zoneId === 'thunder_ruins' ? 0x77738c : 0xa8966f
   );
   const bedCol = new THREE.Color(
     zone.liquidStyle === 'lava' ? 0x9a3412 : zone.liquidStyle === 'ice' ? 0xbae6fd : 0x3b8694
   );
   const tmpCol = new THREE.Color();
 
-  const isOnCompassRoad = (vx: number, vz: number): number => {
-    let best = 0;
-    for (const p of blueprint.portals) {
-      const lenSq = p.x * p.x + p.z * p.z;
-      if (lenSq < 1) continue;
-      const t = Math.max(0, Math.min(1, (vx * p.x + vz * p.z) / lenSq));
-      const d = Math.hypot(vx - p.x * t, vz - p.z * t);
-      if (d < 8.5) {
-        best = Math.max(best, 1 - d / 8.5);
-      }
-    }
-    return best;
-  };
+  const trails = createTrailNetwork(
+    blueprint.portals.map((p) => [[0, 0], [p.x, p.z]] as const),
+    blueprint.paths,
+    terrainSize
+  );
+  const isOnCompassRoad = trails.strength;
+  disposables.push(trails.mask);
 
   for (let i = 0; i < posAttr.count; i++) {
     const vx = posAttr.getX(i);
@@ -404,8 +400,6 @@ export function buildOpenZone(
       tmpCol.lerp(peakSnowCol, peakF);
     }
 
-    const roadF = isOnCompassRoad(vx, vz);
-    if (roadF > 0.05) tmpCol.lerp(roadCol, roadF * 0.58);
     if (dist < 32) {
       const plazaF = 1 - Math.max(0, (dist - 18) / 14);
       tmpCol.lerp(roadCol, plazaF * 0.42);
@@ -461,6 +455,7 @@ export function buildOpenZone(
     shoreHex: zone.liquidStyle === 'lava' ? 0x7c2d12 : zone.liquidStyle === 'ice' ? 0xdbeafe : 0xdccaa5,
     waterLevel: WATER_LEVEL,
     hasWater: zone.liquidStyle !== 'none',
+    trail: { mask: trails.mask, colorHex: roadCol.getHex(), worldSize: terrainSize },
   });
   const terrainMesh = new THREE.Mesh(terrainGeo, terrainMat);
   terrainMesh.receiveShadow = true;
@@ -494,6 +489,7 @@ export function buildOpenZone(
   // =========================================================================
   // 2. ANIMATED GLSL LIQUID SHADER (1,500m River Canyon / Alpine Lake / Magma)
   // =========================================================================
+  let liquidMesh: THREE.Mesh | null = null;
   let liquidUpdater: ((elapsed: number, sunDir?: THREE.Vector3) => void) | null = null;
   let aquaticFish: AquaticLifeSystem | null = null;
   if (zone.liquidStyle !== 'none') {
@@ -503,6 +499,7 @@ export function buildOpenZone(
     const waterMesh = new THREE.Mesh(waterGeo, liquid.material);
     waterMesh.position.y = WATER_LEVEL;
     worldGroup.add(waterMesh);
+    liquidMesh = waterMesh;
     liquidUpdater = liquid.update;
     disposables.push(waterGeo, liquid.material);
 
@@ -788,7 +785,17 @@ export function buildOpenZone(
 
     const dragonStatue = assets.cloneScenery('Dragon', 6.8, true);
     if (dragonStatue) {
-      dragonStatue.position.set(16, getGroundHeight(16, -14), -14);
+      const dy = getGroundHeight(16, -14);
+      const plinthGeo = new THREE.CylinderGeometry(4.4, 5.2, 2.6, 8);
+      const plinthMat = new THREE.MeshStandardMaterial({ color: 0x9a9384, map: stoneTilesPbr?.map ?? null, roughness: 0.85 });
+      const plinth = new THREE.Mesh(plinthGeo, plinthMat);
+      plinth.position.set(16, dy + 0.9, -14);
+      plinth.castShadow = true;
+      plinth.receiveShadow = true;
+      worldGroup.add(plinth);
+      disposables.push(plinthGeo, plinthMat);
+      addBoxCollider('sanc-dragon-plinth', 16, -14, 3.9, 3.9, dy - 0.5, dy + 2.2, { walkableTop: true, skipClearCheck: true });
+      dragonStatue.position.set(16, dy + 2.2, -14);
       dragonStatue.rotation.y = -Math.PI * 0.22;
       worldGroup.add(dragonStatue);
       occluderObjects.push(dragonStatue);
@@ -971,6 +978,30 @@ export function buildOpenZone(
     occluderObjects.push(cliffGazebo);
     addMeshCollider(cliffGazebo, `pl-gazebo-${idx}`, 0.88, { walkableTop: true, ignoreCamera: true, skipClearCheck: true });
   });
+
+  const landmarkGlows: THREE.MeshBasicMaterial[] = [];
+  for (const lm of blueprint.landmarks) {
+    const built = buildLandmark(assets, lm.prefab);
+    // Rest on the lowest ground under the footprint so nothing floats on a slope.
+    let ly = getGroundHeight(lm.x, lm.z);
+    for (let i = 0; i < 8; i++) {
+      const a = (i / 8) * Math.PI * 2;
+      ly = Math.min(ly, getGroundHeight(lm.x + Math.cos(a) * 7, lm.z + Math.sin(a) * 7) + 1.2);
+    }
+    const rotY = lm.rotY ?? 0;
+    built.root.position.set(lm.x, ly, lm.z);
+    built.root.rotation.y = rotY;
+    worldGroup.add(built.root);
+    occluderObjects.push(built.root);
+    if (built.glow) landmarkGlows.push(built.glow);
+    disposables.push(built);
+    built.solids.forEach((s, i) => {
+      addBoxCollider(`${lm.id}-${i}`, lm.x + s.x, lm.z + s.z, s.halfX, s.halfZ, ly + s.minY, ly + s.maxY, {
+        walkableTop: true,
+        skipClearCheck: true,
+      });
+    });
+  }
 
   // Regional Male & Female Elders (Sanctuary features BOTH Female Immortal & Male Hanfu Elder!)
   const elderInstances = blueprint.elders.map((spec) => {
@@ -1210,7 +1241,7 @@ export function buildOpenZone(
       skipClearCheck: true,
     });
 
-    if (!skyIsl) {
+    if (!skyIsl && !cb.hidden) {
       const bfx = cb.x + 2.6;
       const bfz = cb.z + 1.8;
       const bfy = getGroundHeight(bfx, bfz);
@@ -1258,6 +1289,7 @@ export function buildOpenZone(
       opened: false,
       openProgress: 0,
       sealedByIds: sealedIds,
+      hidden: cb.hidden,
     });
   }
 
@@ -1435,6 +1467,8 @@ export function buildOpenZone(
     for (const c of blueprint.chests) if (Math.hypot(x - c.x, z - c.z) < 14) return true;
     for (const s of blueprint.shrines) if (Math.hypot(x - s.x, z - s.z) < 9) return true;
     for (const a of blueprint.altars) if (Math.hypot(x - a.x, z - a.z) < 9) return true;
+    for (const l of blueprint.landmarks) if (Math.hypot(x - l.x, z - l.z) < 24) return true;
+    for (const p of blueprint.pois) if (Math.hypot(x - p.x, z - p.z) < 9) return true;
     return false;
   };
 
@@ -1863,6 +1897,8 @@ export function buildOpenZone(
     sharedStyleUniforms.uPlayerPos.value.copy(playerPos);
     sunLight.intensity = THREE.MathUtils.lerp(sunLight.intensity, sunTargetInt, a);
     hemi.intensity = THREE.MathUtils.lerp(hemi.intensity, hemiTargetInt, a);
+    const glowTarget = timeOfDay === 'night' ? 1.5 : timeOfDay === 'sunset' ? 1.15 : 0.8;
+    for (const g of landmarkGlows) g.color.setScalar(THREE.MathUtils.lerp(g.color.r, glowTarget, a));
 
     return zone.name;
   };
@@ -1904,12 +1940,16 @@ export function buildOpenZone(
     },
   ];
 
-  return {
+  const result: WorldBuildResult = {
     blueprint,
     isOpenWorld: true,
     zoneId,
     liquidStyle: zone.liquidStyle,
     waterLevel: WATER_LEVEL,
+    setLiquidLevel: (y: number) => {
+      result.waterLevel = y;
+      if (liquidMesh) liquidMesh.position.y = y;
+    },
     getGroundHeight,
     getWalkableHeight,
     colliders: blueprint.colliders,
@@ -1967,4 +2007,5 @@ export function buildOpenZone(
       for (const d of disposables) d.dispose();
     },
   };
+  return result;
 }

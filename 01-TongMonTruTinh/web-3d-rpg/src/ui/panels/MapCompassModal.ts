@@ -1,5 +1,7 @@
 import * as THREE from 'three';
 import { findNextMapByEnvironment, MAX_MAP_ID } from '../../core/dungeonGenerator';
+import { FLOOR_BANDS } from '../../core/dungeonAssembler';
+import { DungeonProgress, formatClock } from '../../core/dungeonRun';
 import { DungeonBlueprint } from '../../core/worldTypes';
 import {
   getOpenWorldRegion,
@@ -30,7 +32,8 @@ export class MapCompassModal {
     unlockedWaypoints: ReadonlySet<string> = new Set(['wp-sanctuary']),
     currentZoneId: OpenWorldRegionId = 'sanctuary',
     localWaypoints: readonly WaypointInstance[] = [],
-    radarData?: WorldMapRadarData
+    radarData?: WorldMapRadarData,
+    dungeon?: DungeonProgress
   ): void {
     let chosenDiff: DifficultyId = player.difficulty;
     const isOpenWorld = blueprint.mapId === 0;
@@ -51,6 +54,13 @@ export class MapCompassModal {
       islands: true,
       rivers: true,
     };
+
+    const records = `<div class="realm-records">${FLOOR_BANDS.map((b) => {
+      const best = dungeon?.best[b.id];
+      return `<div><span>${b.label} (${b.from}–${b.to})</span><strong>${best ? formatClock(best) : '—'}</strong></div>`;
+    }).join('')}${(Object.keys(DIFFICULTIES) as DifficultyId[])
+      .map((d) => `<div><span>Cao nhất · ${DIFFICULTIES[d].label}</span><strong>${dungeon?.highest[d] ? `#${dungeon.highest[d]}` : '—'}</strong></div>`)
+      .join('')}</div>`;
 
     const redrawCanvas = () => {
       const canvas = this.hud.modalEl.querySelector('#bns-world-canvas') as HTMLCanvasElement | null;
@@ -112,6 +122,7 @@ export class MapCompassModal {
                  <div style="font-size:12px;color:#38bdf8;font-weight:800;letter-spacing:1.6px">LA BÀN TRUYỀN TỐNG BÍ CẢNH · 1 → 9,999 TẦNG</div>
                  <h3 style="margin:6px 0 4px;font-size:24px;color:#fde68a">Tháp Bí Cảnh Vô Tận</h3>
                  <p style="margin:0 0 14px;color:#cbd5e1;font-size:13px">Tầng cao nhất đã vượt qua: <strong style="color:#fbbf24">Tầng #${player.highestMapCleared}</strong> · Chọn tầng hoặc loại địa hình để truyền tống ngay.</p>
+                 ${records}
                  <div class="map-input-row" style="max-width:440px;margin:0 auto 12px">
                    <input id="compass-map-input" class="map-input" type="number" min="1" max="${MAX_MAP_ID}" value="${Math.min(MAX_MAP_ID, Math.max(1, player.currentMapId + 1))}" />
                    <button id="compass-go" class="btn-primary" style="padding:10px 24px">⚡ Vào Bí Cảnh</button>

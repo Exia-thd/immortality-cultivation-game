@@ -1,4 +1,6 @@
 import { getMapScaling, mulberry32 } from './dungeonGenerator';
+import { ZONE_LAYOUTS } from '../data/zones';
+import type { CampSpec, LandmarkSpec, PathSpec, PoiKind } from '../data/zones/types';
 import {
   AltarBlueprint,
   ChestBlueprint,
@@ -139,6 +141,17 @@ export interface OpenZoneBlueprint extends DungeonBlueprint {
   elders: ElderPlacementSpec[];
   dungeonPortalPos: { x: number; z: number } | null;
   campChests: Array<{ chestId: string; guardIds: string[] }>;
+  landmarks: LandmarkSpec[];
+  pois: PoiBlueprint[];
+  paths: readonly PathSpec[];
+}
+
+/** A point of interest after it was nudged onto dry land. */
+export interface PoiBlueprint {
+  id: string;
+  kind: PoiKind;
+  x: number;
+  z: number;
 }
 
 /**
@@ -199,7 +212,7 @@ export const OPEN_WORLD_REGIONS: readonly OpenWorldRegion[] = [
     miniBossModel: 'Ninja',
     bossName: 'Trúc Lâm Ma Tướng',
     bossModel: 'Brute',
-    bossPos: { x: 340, z: -340 },
+    bossPos: ZONE_LAYOUTS.bamboo_forest.bossPos,
   },
   {
     id: 'peach_valley',
@@ -227,7 +240,7 @@ export const OPEN_WORLD_REGIONS: readonly OpenWorldRegion[] = [
     miniBossModel: 'Paladin',
     bossName: 'Huyết Hầu Sơn Vương',
     bossModel: 'Maw',
-    bossPos: { x: -350, z: -360 },
+    bossPos: ZONE_LAYOUTS.peach_valley.bossPos,
   },
   {
     id: 'snow_peaks',
@@ -255,7 +268,7 @@ export const OPEN_WORLD_REGIONS: readonly OpenWorldRegion[] = [
     miniBossModel: 'Warrok',
     bossName: 'Tuyết Sơn Ma Hoàng',
     bossModel: 'Brute',
-    bossPos: { x: 0, z: -410 },
+    bossPos: ZONE_LAYOUTS.snow_peaks.bossPos,
   },
   {
     id: 'volcanic_basin',
@@ -283,7 +296,7 @@ export const OPEN_WORLD_REGIONS: readonly OpenWorldRegion[] = [
     miniBossModel: 'Mutant',
     bossName: 'Xích Viêm Ma Đế',
     bossModel: 'Demon',
-    bossPos: { x: 360, z: 345 },
+    bossPos: ZONE_LAYOUTS.volcanic_basin.bossPos,
   },
   {
     id: 'thunder_ruins',
@@ -311,7 +324,7 @@ export const OPEN_WORLD_REGIONS: readonly OpenWorldRegion[] = [
     miniBossModel: 'Wizard',
     bossName: 'Khô Mộc Yêu Vương',
     bossModel: 'Pumpkinhulk',
-    bossPos: { x: 335, z: -350 },
+    bossPos: ZONE_LAYOUTS.thunder_ruins.bossPos,
   },
 ] as const;
 
@@ -387,110 +400,12 @@ export const ZONE_PORTALS: Record<OpenWorldRegionId, readonly ZonePortalBlueprin
 
 /** Unique Regional Mountain Plateaus & Landmarks for each of the 6 Open Zones (ZERO copy-paste!) */
 export function getZonePlateaus(zoneId: OpenWorldRegionId): PlateauSpec[] {
-  switch (zoneId) {
-    case 'sanctuary':
-      return [
-        { id: 'sanctuary-p1', name: 'Đỉnh Vọng Vân (Đông Bắc)', x: 360, z: -345, radius: 64, height: 26, monument: 'BellStructure' },
-        { id: 'sanctuary-p2', name: 'Kiếm Đài Thanh Phong (Tây Bắc)', x: -380, z: -315, radius: 62, height: 24, monument: 'Dragon' },
-        { id: 'sanctuary-p3', name: 'Linh Dược Viên (Đông Nam)', x: 345, z: 375, radius: 58, height: 20, monument: 'MainAltar' },
-        { id: 'sanctuary-p4', name: 'Tàng Kinh Cổ Các (Tây Nam)', x: -375, z: 345, radius: 58, height: 22, monument: 'ArchBanner' },
-      ];
-    case 'bamboo_forest':
-      return [
-        { id: 'bamboo-p1', name: 'Trúc Lâm Ma Điện (Đông Bắc)', x: 340, z: -340, radius: 68, height: 28, monument: 'MainAltar' },
-        { id: 'bamboo-p2', name: 'Thanh Trúc Cổ Đình (Tây Bắc)', x: -370, z: -375, radius: 58, height: 24, monument: 'ArchBanner' },
-        { id: 'bamboo-p3', name: 'U Tuyền Trúc Khê (Đông Nam)', x: 405, z: 325, radius: 56, height: 21, monument: 'Shrine' },
-        { id: 'bamboo-p4', name: 'Kiếm Sư Tĩnh Thất (Tây Nam)', x: -345, z: 350, radius: 58, height: 23, monument: 'BellStructure' },
-      ];
-    case 'peach_valley':
-      return [
-        { id: 'peach-p1', name: 'Huyết Hầu Sơn Đỉnh (Tây Bắc)', x: -350, z: -360, radius: 68, height: 27, monument: 'MainAltar' },
-        { id: 'peach-p2', name: 'Anh Đào Nguyệt Các (Đông Bắc)', x: 365, z: -335, radius: 60, height: 23, monument: 'ArchBanner' },
-        { id: 'peach-p3', name: 'Hồ Tiên Hoa Viên (Đông Nam)', x: 345, z: 370, radius: 58, height: 20, monument: 'Shrine' },
-        { id: 'peach-p4', name: 'Hoàng Hôn Cổ Tự (Tây Nam)', x: -385, z: 315, radius: 58, height: 24, monument: 'Dragon' },
-      ];
-    case 'snow_peaks':
-      return [
-        { id: 'snow-p1', name: 'Băng Hoàng Tuyết Điện (Chính Bắc)', x: 0, z: -410, radius: 70, height: 34, monument: 'MainAltar' },
-        { id: 'snow-p2', name: 'Hàn Băng Tháp Chuông (Đông Bắc)', x: 385, z: -295, radius: 58, height: 30, monument: 'BellStructure' },
-        { id: 'snow-p3', name: 'Băng Tinh Tuyết Lĩnh (Tây Nam)', x: -385, z: 335, radius: 58, height: 28, monument: 'Shrine' },
-        { id: 'snow-p4', name: 'Sương Phong Cổ Đạo (Đông Nam)', x: 355, z: 355, radius: 56, height: 27, monument: 'ArchBanner' },
-      ];
-    case 'volcanic_basin':
-      return [
-        { id: 'volcano-p1', name: 'Xích Viêm Ma Đàn (Đông Nam)', x: 360, z: 345, radius: 70, height: 30, monument: 'Dragon' },
-        { id: 'volcano-p2', name: 'Hỏa Long Luyện Đỉnh (Đông Bắc)', x: 380, z: -355, radius: 60, height: 27, monument: 'MainAltar' },
-        { id: 'volcano-p3', name: 'Dung Nham Đoạn Nhai (Tây Bắc)', x: -370, z: -325, radius: 58, height: 26, monument: 'ArchBanner' },
-        { id: 'volcano-p4', name: 'Hắc Diệu Phế Tích (Tây Nam)', x: -355, z: 370, radius: 56, height: 23, monument: 'Shrine' },
-      ];
-    case 'thunder_ruins':
-      return [
-        { id: 'thunder-p1', name: 'Cửu Thiên Lôi Đàn (Đông Bắc)', x: 335, z: -350, radius: 70, height: 34, monument: 'MainAltar' },
-        { id: 'thunder-p2', name: 'Tử Tiêu Long Điện (Tây Bắc)', x: -380, z: -345, radius: 60, height: 31, monument: 'Dragon' },
-        { id: 'thunder-p3', name: 'Thái Cổ Lôi Chung (Đông Nam)', x: 370, z: 355, radius: 58, height: 29, monument: 'BellStructure' },
-        { id: 'thunder-p4', name: 'Lôi Trận Cổ Môn (Tây Nam)', x: -355, z: 360, radius: 56, height: 27, monument: 'ArchBanner' },
-      ];
-  }
+  return ZONE_LAYOUTS[zoneId].plateaus;
 }
 
 /** Unique Walkable Floating Sky Islands (Tiên Đảo Lơ Lửng!) per 2,000m Zone */
 export function getZoneFloatingIslands(zoneId: OpenWorldRegionId): FloatingIslandSpec[] {
-  switch (zoneId) {
-    case 'sanctuary':
-      return [
-        { id: 'sanctuary-sky-1', name: 'Tiên Đảo Bồng Lai', x: 165, z: -155, y: 34, radius: 22 },
-        { id: 'sanctuary-sky-2', name: 'Tiên Đảo Vân Hải', x: -185, z: 150, y: 40, radius: 21 },
-        { id: 'sanctuary-sky-3', name: 'Tiên Đảo Thanh Tiêu', x: -30, z: -430, y: 48, radius: 24 },
-        { id: 'sanctuary-sky-4', name: 'Tiên Đảo Linh Hạc', x: 245, z: 440, y: 42, radius: 20 },
-        { id: 'sanctuary-sky-5', name: 'Tiên Đảo Cửu Vân', x: 520, z: -140, y: 52, radius: 22 },
-        { id: 'sanctuary-sky-6', name: 'Tiên Đảo Tịch Nguyệt', x: -510, z: -110, y: 46, radius: 21 },
-      ];
-    case 'bamboo_forest':
-      return [
-        { id: 'bamboo-sky-1', name: 'Trúc Ảnh Phù Đảo', x: 155, z: -170, y: 36, radius: 21 },
-        { id: 'bamboo-sky-2', name: 'Thanh Phong Đảo', x: -210, z: -145, y: 42, radius: 22 },
-        { id: 'bamboo-sky-3', name: 'Bích Ngọc Không Đảo', x: 240, z: 220, y: 38, radius: 20 },
-        { id: 'bamboo-sky-4', name: 'Ẩn Sĩ Kiếm Đảo', x: -180, z: 430, y: 46, radius: 22 },
-        { id: 'bamboo-sky-5', name: 'Trúc Hải Thiên Đảo', x: 520, z: 120, y: 50, radius: 22 },
-        { id: 'bamboo-sky-6', name: 'Vân Trúc Đỉnh Đảo', x: -500, z: 150, y: 48, radius: 20 },
-      ];
-    case 'peach_valley':
-      return [
-        { id: 'peach-sky-1', name: 'Đào Hoa Không Các', x: 185, z: -140, y: 35, radius: 22 },
-        { id: 'peach-sky-2', name: 'Hồng Nhan Tiên Đảo', x: -175, z: 180, y: 41, radius: 21 },
-        { id: 'peach-sky-3', name: 'Nguyệt Hoa Đảo', x: -20, z: -435, y: 47, radius: 23 },
-        { id: 'peach-sky-4', name: 'Hồ Điệp Vân Đảo', x: 230, z: 410, y: 39, radius: 20 },
-        { id: 'peach-sky-5', name: 'Lạc Anh Phù Đảo', x: 515, z: -120, y: 51, radius: 22 },
-        { id: 'peach-sky-6', name: 'Tiên Hồ Không Đảo', x: -505, z: -140, y: 46, radius: 20 },
-      ];
-    case 'snow_peaks':
-      return [
-        { id: 'snow-sky-1', name: 'Băng Tinh Phù Đảo', x: 180, z: -160, y: 44, radius: 22 },
-        { id: 'snow-sky-2', name: 'Tuyết Liên Đảo', x: -195, z: -175, y: 48, radius: 22 },
-        { id: 'snow-sky-3', name: 'Hàn Nguyệt Đảo', x: 210, z: 245, y: 42, radius: 21 },
-        { id: 'snow-sky-4', name: 'Cực Quang Không Đảo', x: -225, z: 250, y: 50, radius: 21 },
-        { id: 'snow-sky-5', name: 'Huyền Băng Thiên Đảo', x: 525, z: 80, y: 54, radius: 22 },
-        { id: 'snow-sky-6', name: 'Tuyết Vực Cổ Đảo', x: -520, z: -90, y: 52, radius: 21 },
-      ];
-    case 'volcanic_basin':
-      return [
-        { id: 'volcano-sky-1', name: 'Xích Diễm Phù Thạch', x: 170, z: -170, y: 38, radius: 21 },
-        { id: 'volcano-sky-2', name: 'Hỏa Phượng Không Đảo', x: -200, z: 160, y: 44, radius: 22 },
-        { id: 'volcano-sky-3', name: 'Viêm Long Đỉnh Đảo', x: -25, z: -425, y: 49, radius: 23 },
-        { id: 'volcano-sky-4', name: 'Luyện Đan Phù Đảo', x: 225, z: 440, y: 42, radius: 20 },
-        { id: 'volcano-sky-5', name: 'Hỏa Ngục Phù Đảo', x: 520, z: -115, y: 52, radius: 22 },
-        { id: 'volcano-sky-6', name: 'Xích Long Không Đảo', x: -510, z: 135, y: 48, radius: 20 },
-      ];
-    case 'thunder_ruins':
-      return [
-        { id: 'thunder-sky-1', name: 'Cửu Lôi Phù Đảo', x: 185, z: -155, y: 46, radius: 22 },
-        { id: 'thunder-sky-2', name: 'Tử Điện Không Đảo', x: -200, z: -155, y: 50, radius: 22 },
-        { id: 'thunder-sky-3', name: 'Thiên Kiếp Đảo', x: 215, z: 235, y: 44, radius: 21 },
-        { id: 'thunder-sky-4', name: 'Thái Cổ Tinh Đảo', x: -215, z: 245, y: 52, radius: 23 },
-        { id: 'thunder-sky-5', name: 'Lôi Đế Không Đảo', x: 525, z: 110, y: 56, radius: 22 },
-        { id: 'thunder-sky-6', name: 'Tử Lôi Thiên Đảo', x: -515, z: -120, y: 54, radius: 21 },
-      ];
-  }
+  return ZONE_LAYOUTS[zoneId].floatingIslands;
 }
 
 /** Male & Female Regional Elders (Thanh Vân Sơn Môn hosts BOTH a Female & Male Elder!) */
@@ -529,7 +444,7 @@ export function getZoneElders(zoneId: OpenWorldRegionId): ElderPlacementSpec[] {
           title: 'Trưởng Lão Kimono Trúc Lâm',
           gender: 'male',
           modelKey: 'VrmXianYi',
-          greeting: 'Rừng trúc này ẩn chứa Trúc Lâm Ma Tướng ở đỉnh Đông Bắc. Hãy rèn Bạt Đao thuật cho thuần thục!',
+          greeting: 'Rừng trúc này ẩn chứa Trúc Lâm Ma Tướng ở đỉnh Tây Bắc. Hãy rèn Bạt Đao thuật cho thuần thục!',
           x: 12,
           z: 18,
           rotY: -0.4,
@@ -543,7 +458,7 @@ export function getZoneElders(zoneId: OpenWorldRegionId): ElderPlacementSpec[] {
           title: 'Hồ Tiên Cổ Trang Đào Hoa Cốc',
           gender: 'female',
           modelKey: 'VrmFoxFairy',
-          greeting: 'Đào Hoa Tiên Cốc đẹp như mộng nhưng Huyết Hầu Sơn Vương đang chiếm cứ đỉnh Tây Bắc!',
+          greeting: 'Đào Hoa Tiên Cốc đẹp như mộng nhưng Huyết Hầu Sơn Vương đang chiếm cứ đỉnh Chính Bắc!',
           x: -12,
           z: 18,
           rotY: 0.4,
@@ -571,7 +486,7 @@ export function getZoneElders(zoneId: OpenWorldRegionId): ElderPlacementSpec[] {
           title: 'Trưởng Lão Xích Diễm Hỏa Cốc',
           gender: 'male',
           modelKey: 'VrmChina',
-          greeting: 'Xích Viêm Ma Đế ẩn mình tại đỉnh Đông Nam! Dùng hệ Thủy kích Bốc Hơi ×2.0 sẽ dễ dàng hạ gục hắn!',
+          greeting: 'Xích Viêm Ma Đế ẩn mình tại đỉnh Chính Nam! Dùng hệ Thủy kích Bốc Hơi ×2.0 sẽ dễ dàng hạ gục hắn!',
           x: -12,
           z: 16,
           rotY: 0.35,
@@ -585,7 +500,7 @@ export function getZoneElders(zoneId: OpenWorldRegionId): ElderPlacementSpec[] {
           title: 'Trưởng Lão Thái Cổ Lôi Đỉnh',
           gender: 'female',
           modelKey: 'VrmElderFemale',
-          greeting: 'Ngươi đã đặt chân tới Thánh Đỉnh cuối cùng! Khô Mộc Yêu Vương đang chờ ở Cửu Thiên Lôi Đàn Đông Bắc!',
+          greeting: 'Ngươi đã đặt chân tới Thánh Đỉnh cuối cùng! Khô Mộc Yêu Vương đang chờ ở Cửu Thiên Lôi Đàn phương Bắc!',
           x: 12,
           z: 16,
           rotY: -0.35,
@@ -680,6 +595,25 @@ function getBridgeFactor(bridges: readonly BridgeSpec[], x: number, z: number): 
     }
   }
   return maxF;
+}
+
+/** 1 on a footpath, falling to 0 nine metres away. */
+function getPathFactor(zoneId: OpenWorldRegionId, x: number, z: number): number {
+  let best = 81;
+  for (const path of ZONE_LAYOUTS[zoneId].paths) {
+    for (let i = 1; i < path.length; i++) {
+      const [ax, az] = path[i - 1];
+      const [bx, bz] = path[i];
+      if (x < Math.min(ax, bx) - 9 || x > Math.max(ax, bx) + 9 || z < Math.min(az, bz) - 9 || z > Math.max(az, bz) + 9) continue;
+      const ex = bx - ax;
+      const ez = bz - az;
+      const t = Math.max(0, Math.min(1, ((x - ax) * ex + (z - az) * ez) / (ex * ex + ez * ez)));
+      best = Math.min(best, (x - ax - ex * t) ** 2 + (z - az - ez * t) ** 2);
+    }
+  }
+  if (best >= 81) return 0;
+  const f = Math.min(1, (9 - Math.sqrt(best)) / 5);
+  return f * f * (3 - 2 * f);
 }
 
 /** Ridged multifractal peak helper for dramatic Wuxia mountain spines */
@@ -788,10 +722,26 @@ export function getZoneTerrainHeight(zoneId: OpenWorldRegionId, x: number, z: nu
     h = h * (1 - bridgeF) + 0.9 * bridgeF;
   }
 
+  // Footpaths stay walkable: causeways through ponds, shallow fords across rivers. Landmarks get dry footing.
+  const pathF = getPathFactor(zoneId, x, z);
+  if (pathF > 0) {
+    const floor = riverDist < 20 ? WATER_LEVEL - 0.12 : 0.5;
+    if (h < floor) h += (floor - h) * pathF;
+  }
+  for (const lm of ZONE_LAYOUTS[zoneId].landmarks) {
+    const d = Math.hypot(x - lm.x, z - lm.z);
+    if (d < 40 && h < 1.6) {
+      const t = Math.min(1, (40 - d) / 18);
+      h += (1.6 - h) * t * t * (3 - 2 * t);
+    }
+  }
+
   // 5. Monumental natural outer mountain ring beyond playable border
   if (distCenter > OPEN_ZONE_PLAYABLE_RADIUS - 22) {
-    const rimT = Math.max(0, (distCenter - (OPEN_ZONE_PLAYABLE_RADIUS - 22)) / 56);
-    h += rimT * rimT * 56;
+    // Capped: an uncapped quadratic grew into a 5 km wall that hid the sky from everywhere in the zone.
+    const rimT = (distCenter - (OPEN_ZONE_PLAYABLE_RADIUS - 22)) / 70;
+    const rise = Math.min(1, rimT);
+    h += rise * rise * (3 - 2 * rise) * (34 + ridgeBig * 46 + ridgeMed * 10);
   }
 
   return h;
@@ -813,6 +763,29 @@ export function getWalkableSurfaceHeight(
     }
   }
   return surfaceY;
+}
+
+const ALTAR_LABELS = {
+  atk: 'Tế Đàn Kiếm Khí (+25% Công)',
+  speed: 'Tế Đàn Khinh Công (+20% Tốc Độ)',
+  crit: 'Tế Đàn Thiên Cơ (+25% Bạo Kích)',
+} as const;
+
+/** -1 near the camp and gates, 0 in the heartland, +1 on the frontier and around the World Boss. */
+export type DangerTier = -1 | 0 | 1;
+
+const DANGER_SCALE: Record<DangerTier, { hp: number; atk: number; reward: number }> = {
+  [-1]: { hp: 0.75, atk: 0.8, reward: 0.85 },
+  0: { hp: 1, atk: 1, reward: 1 },
+  1: { hp: 1.35, atk: 1.2, reward: 1.5 },
+};
+
+export function getDangerTier(zoneId: OpenWorldRegionId, x: number, z: number): DangerTier {
+  const boss = ZONE_LAYOUTS[zoneId].bossPos;
+  if (boss && Math.hypot(x - boss.x, z - boss.z) < 150) return 1;
+  if (Math.hypot(x, z) < 200) return -1;
+  if (ZONE_PORTALS[zoneId].some((p) => Math.hypot(x - p.x, z - p.z) < 200)) return -1;
+  return Math.hypot(x, z) > 600 ? 1 : 0;
 }
 
 /**
@@ -874,26 +847,8 @@ export function generateOpenZoneBlueprint(
   const colliders: BoxCollider2D[] = [];
   const affixes: EliteAffix[] = ['cuong_bao', 'thiet_giap', 'toc_hanh', 'huyet_thuc'];
 
-  // 1. 15 Monster Camps across inner valleys, scenic plateaus & vast 2km outer frontier!
   const bossPt = zone.bossPos;
-  const rawCampSpots: Array<{ x: number; z: number; count: number; gold: boolean }> = [
-    { x: 74, z: -64, count: 3, gold: false },
-    { x: -78, z: -68, count: 3, gold: false },
-    { x: 78, z: 72, count: 3, gold: false },
-    { x: -82, z: 76, count: 3, gold: false },
-    { x: plateaus[1].x, z: plateaus[1].z + 12, count: 4, gold: true },
-    { x: plateaus[2].x - 10, z: plateaus[2].z, count: 4, gold: true },
-    { x: plateaus[3].x + 10, z: plateaus[3].z - 10, count: 4, gold: true },
-    { x: 275, z: -48, count: 4, gold: false },
-    { x: -275, z: 54, count: 4, gold: true },
-    // Outer 2km Frontier Camps (streamed progressively only when player explores outward!)
-    { x: 520, z: -240, count: 4, gold: true },
-    { x: -530, z: -210, count: 4, gold: false },
-    { x: 540, z: 230, count: 4, gold: false },
-    { x: -510, z: 260, count: 4, gold: true },
-    { x: 120, z: -590, count: 4, gold: true },
-    { x: -130, z: 595, count: 4, gold: true },
-  ];
+  const layout = ZONE_LAYOUTS[zoneId];
 
   // Strict dry-land validation so ZERO chests, destructibles, shrines, altars, waypoints, hazards, or monsters
   // EVER spawn underwater (neither inside rivers nor inside low natural valley ponds/lakes)!
@@ -919,8 +874,8 @@ export function generateOpenZoneBlueprint(
   };
 
   // Keep camp spots strictly on dry land & clear of rivers/ponds/boss plateau
-  const campSpots: Array<{ x: number; z: number; count: number; gold: boolean }> = [];
-  for (const c of rawCampSpots) {
+  const campSpots: CampSpec[] = [];
+  for (const c of layout.camps) {
     if (bossPt && Math.hypot(c.x - bossPt.x, c.z - bossPt.z) < 55) continue;
     const dry = nudgeToDryLand(c.x, c.z, 0.9);
     if (!dry) continue;
@@ -930,6 +885,7 @@ export function generateOpenZoneBlueprint(
 
   campSpots.forEach((camp, idx) => {
     const guardIds: string[] = [];
+    const danger = DANGER_SCALE[getDangerTier(zoneId, camp.x, camp.z)];
     for (let m = 0; m < camp.count; m++) {
       const ang = (m / camp.count) * Math.PI * 2 + idx * 0.5;
       const dist = 5.0 + (m % 2) * 2.2;
@@ -946,11 +902,11 @@ export function generateOpenZoneBlueprint(
         zone: 'hall',
         x: dryGuard.x,
         z: dryGuard.z,
-        hpScale: scaling.hpScale * (0.9 + zone.tierLevel * 0.1),
-        atkScale: scaling.atkScale * (0.9 + zone.tierLevel * 0.08),
+        hpScale: scaling.hpScale * (0.9 + zone.tierLevel * 0.1) * danger.hp,
+        atkScale: scaling.atkScale * (0.9 + zone.tierLevel * 0.08) * danger.atk,
         speedScale: scaling.speedScale,
         cooldownScale: scaling.cooldownScale,
-        rewardScale: scaling.rewardScale,
+        rewardScale: scaling.rewardScale * danger.reward,
         eliteAffix: isElite ? affixes[(idx + m) % affixes.length] : undefined,
       });
     }
@@ -961,15 +917,15 @@ export function generateOpenZoneBlueprint(
       x: camp.x,
       z: camp.z,
       rotY: idx * 0.7,
-      isGold: camp.gold,
+      isGold: Boolean(camp.gold),
       grantsKey: false,
-      stoneReward: Math.round((camp.gold ? 115 : 65) * scaling.rewardScale),
+      stoneReward: Math.round((camp.gold ? 115 : 65) * scaling.rewardScale * danger.reward),
       pillReward: camp.gold ? 2 : 1,
     });
     campChests.push({ chestId, guardIds });
   });
 
-  // 2. 4 Floating Sky Island Treasure Chests
+  // 2. Floating Sky Island Treasure Chests
   floatingIslands.forEach((isl, idx) => {
     chests.push({
       id: `z-${zoneId}-skychest-${idx}`,
@@ -984,12 +940,8 @@ export function generateOpenZoneBlueprint(
     });
   });
 
-  // 3. 2 Scenic Mini-Bosses guarding secondary mountain plateaus
-  const miniPositions: Array<{ x: number; z: number; suffix: string }> = [
-    { x: plateaus[1].x + 12, z: plateaus[1].z - 12, suffix: plateaus[1].name },
-    { x: plateaus[3].x - 10, z: plateaus[3].z + 10, suffix: plateaus[3].name },
-  ];
-  miniPositions.forEach((mp, idx) => {
+  // 3. Mini-Bosses guarding secondary plateaus
+  layout.miniBosses.forEach((mp, idx) => {
     enemySpawns.push({
       id: `z-${zoneId}-miniboss-${idx}`,
       kind: 'miniboss',
@@ -1001,7 +953,7 @@ export function generateOpenZoneBlueprint(
       speedScale: scaling.speedScale,
       cooldownScale: scaling.cooldownScale,
       rewardScale: scaling.rewardScale * 1.5,
-      customName: `${zone.miniBossName} (${mp.suffix})`,
+      customName: `${zone.miniBossName} (${mp.place})`,
       modelKeyOverride: zone.miniBossModel,
     });
   });
@@ -1024,7 +976,7 @@ export function generateOpenZoneBlueprint(
     });
   }
 
-  // 5. 5 Teleport Waypoints (1 Safe Central Camp + 4 Unique Regional Plateaus, strictly dry land!)
+  // 5. Teleport Waypoints (Safe Central Camp + every plateau, strictly dry land!)
   const waypoints: WaypointBlueprint[] = [
     {
       id: `wp-${zoneId}`,
@@ -1047,38 +999,19 @@ export function generateOpenZoneBlueprint(
     }),
   ];
 
-  // 6. 5 Healing Shrines & 4 Buff Altars (strictly on dry land!)
-  const shrineCoords: Array<[number, number]> = [
-    [22, 24],
-    [-38, -36],
-    [plateaus[1].x - 22, plateaus[1].z - 12],
-    [plateaus[2].x + 18, plateaus[2].z - 16],
-    [plateaus[3].x - 18, plateaus[3].z - 16],
-  ];
-  shrineCoords.forEach(([x, z], i) => {
+  // 6. Healing Shrines & Buff Altars (strictly on dry land!)
+  layout.shrines.forEach(([x, z], i) => {
     const dry = nudgeToDryLand(x, z, 0.85);
     if (dry) shrines.push({ id: `z-${zoneId}-shrine-${i}`, x: dry.x, z: dry.z });
   });
 
-  const rawAltars: Array<{ id: string; buffKind: 'atk' | 'speed' | 'crit'; label: string; x: number; z: number }> = [
-    { id: `z-${zoneId}-altar-atk`, buffKind: 'atk', label: 'Tế Đàn Kiếm Khí (+25% Công)', x: -34, z: 38 },
-    { id: `z-${zoneId}-altar-spd`, buffKind: 'speed', label: 'Tế Đàn Khinh Công (+20% Tốc Độ)', x: 38, z: -34 },
-    { id: `z-${zoneId}-altar-crit`, buffKind: 'crit', label: 'Tế Đàn Thiên Cơ (+25% Bạo Kích)', x: 245, z: 32 },
-    { id: `z-${zoneId}-altar-atk2`, buffKind: 'atk', label: 'Tế Đàn Chiến Thần (+25% Công)', x: -245, z: -32 },
-  ];
-  for (const al of rawAltars) {
+  layout.altars.forEach((al, i) => {
     const dry = nudgeToDryLand(al.x, al.z, 0.85);
-    if (dry) altars.push({ ...al, x: dry.x, z: dry.z });
-  }
+    if (dry) altars.push({ id: `z-${zoneId}-altar-${i}`, buffKind: al.buffKind, label: ALTAR_LABELS[al.buffKind], x: dry.x, z: dry.z });
+  });
 
   // 7. Biome Environmental Hazards (strictly dry land, away from Safe Plaza & water!)
-  const hazardCoords: Array<[number, number]> = [
-    [68, -96],
-    [-76, 98],
-    [225, 82],
-    [-228, -82],
-  ];
-  hazardCoords.forEach(([x, z], i) => {
+  layout.hazards.forEach(([x, z], i) => {
     if (!isStrictlyDry(x, z, 0.85)) return;
     hazards.push({
       id: `z-${zoneId}-hz-${i}`,
@@ -1093,21 +1026,81 @@ export function generateOpenZoneBlueprint(
   });
 
   // 8. Destructible Spirit Crates & Barrels (strictly on dry land — NEVER underwater!)
-  for (let i = 0; i < 26; i++) {
-    const ang = (i / 26) * Math.PI * 2 + 0.25;
-    const rad = 46 + (i % 5) * 72;
-    const dx = Math.cos(ang) * rad;
-    const dz = Math.sin(ang) * rad;
-    if (!isStrictlyDry(dx, dz, 0.9)) continue;
+  // Supplies stand where people stop: beside camps and along the trails.
+  const crateSpots: Array<{ x: number; z: number }> = [];
+  campSpots.forEach((c, i) => {
+    const a = i * 2.4;
+    crateSpots.push({ x: c.x + Math.cos(a) * 11, z: c.z + Math.sin(a) * 11 });
+    if (c.gold) crateSpots.push({ x: c.x + Math.cos(a + 0.3) * 12.5, z: c.z + Math.sin(a + 0.3) * 12.5 });
+  });
+  for (const path of layout.paths) {
+    for (let i = 1; i < path.length - 1; i += 2) crateSpots.push({ x: path[i][0] + 5.5, z: path[i][1] + 4 });
+  }
+  crateSpots.forEach((c, i) => {
+    if (!isStrictlyDry(c.x, c.z, 0.9)) return;
     destructibles.push({
       id: `z-${zoneId}-ds-${i}`,
-      x: dx,
-      z: dz,
+      x: c.x,
+      z: c.z,
       rotY: rng() * Math.PI * 2,
       propKey: i % 2 === 0 ? 'barrel_large_decorated' : 'crates_stacked',
       stoneReward: Math.round(16 * scaling.rewardScale),
     });
-  }
+  });
+
+  const findTrenchFloor = (x: number, z: number): { x: number; z: number } | null => {
+    for (let ring = 0; ring <= 16; ring++) {
+      for (let k = 0; k < Math.max(1, ring * 6); k++) {
+        const a = (k / Math.max(1, ring * 6)) * Math.PI * 2;
+        const nx = x + Math.cos(a) * ring * 6;
+        const nz = z + Math.sin(a) * ring * 6;
+        const h = getZoneTerrainHeight(zoneId, nx, nz);
+        if (h > -3.5 && h < WATER_LEVEL - 0.8 && Math.hypot(nx, nz) < OPEN_ZONE_PLAYABLE_RADIUS - 40) return { x: nx, z: nz };
+      }
+    }
+    return null;
+  };
+
+  const pois: PoiBlueprint[] = [];
+  layout.pois.forEach((p, i) => {
+    // Fire Valley caches lie on the trench floor on purpose: low tide uncovers them.
+    const at = zoneId === 'volcanic_basin' && p.kind === 'mechanic' ? findTrenchFloor(p.x, p.z) : nudgeToDryLand(p.x, p.z, 0.9);
+    if (!at) return;
+    const id = `z-${zoneId}-poi-${i}`;
+    pois.push({ id, kind: p.kind, x: at.x, z: at.z });
+    const danger = DANGER_SCALE[getDangerTier(zoneId, at.x, at.z)];
+    if (p.kind === 'hidden_chest') {
+      chests.push({
+        id: `${id}-chest`,
+        label: `Rương Ẩn · ${zone.name}`,
+        x: at.x,
+        z: at.z,
+        rotY: i,
+        isGold: true,
+        grantsKey: false,
+        stoneReward: Math.round(140 * scaling.rewardScale * danger.reward),
+        pillReward: 2,
+        hidden: true,
+      });
+    } else if (p.kind === 'rare_herb') {
+      for (let g = 0; g < 2; g++) {
+        const spot = nudgeToDryLand(at.x + (g ? 6 : -6), at.z + 5, 0.7) ?? at;
+        enemySpawns.push({
+          id: `${id}-guard-${g}`,
+          kind: zone.mobPool[(i + g) % zone.mobPool.length],
+          zone: 'hall',
+          x: spot.x,
+          z: spot.z,
+          hpScale: scaling.hpScale * (0.9 + zone.tierLevel * 0.1) * danger.hp,
+          atkScale: scaling.atkScale * (0.9 + zone.tierLevel * 0.08) * danger.atk,
+          speedScale: scaling.speedScale,
+          cooldownScale: scaling.cooldownScale,
+          rewardScale: scaling.rewardScale * danger.reward,
+          eliteAffix: g === 0 ? affixes[i % affixes.length] : undefined,
+        });
+      }
+    }
+  });
 
   const dungeonPortalPos = zoneId === 'sanctuary' ? { x: 0, z: -20 } : null;
   const primaryElder = elders[0];
@@ -1126,6 +1119,9 @@ export function generateOpenZoneBlueprint(
     elders,
     dungeonPortalPos,
     campChests,
+    landmarks: layout.landmarks,
+    pois,
+    paths: layout.paths,
     mapId: 0,
     difficulty,
     biome,

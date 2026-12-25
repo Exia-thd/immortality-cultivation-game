@@ -2,6 +2,7 @@ import { DialogueRunner, StateAction } from '../core/quest/dialogue';
 import { GameEventBus } from '../core/quest/eventBus';
 import {
   addItem,
+  evaluateCondition,
   failQuest,
   getCurrentObjective,
   getQuestStatus,
@@ -13,6 +14,7 @@ import {
 } from '../core/quest/questEngine';
 import {
   ALL_INPUT_GROUPS,
+  ConditionRule,
   InputGroup,
   ItemId,
   L10n,
@@ -106,6 +108,12 @@ export class QuestOrchestrator {
 
   isActive(questId: string): boolean {
     return getQuestStatus(this.progress.journal, questId) === 'active';
+  }
+
+  /** True when every rule holds (an empty list always does). */
+  meets(rules: readonly ConditionRule[] = []): boolean {
+    const ctx = this.context();
+    return rules.every((r) => evaluateCondition(r, this.progress.journal, ctx, QUEST_DEFS));
   }
 
   hasFlag(key: string): boolean {

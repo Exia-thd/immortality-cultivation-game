@@ -5,7 +5,7 @@ export const ENCOUNTER_QUEST_ID = 'enc_tu_si';
 export const ESCORT_QUEST_ID = 'comp_tieu_minh';
 /** The single hero new saves earn through play. Saves made before Phase 1 keep the full roster. */
 export const COMPANION_REWARD_HERO = 'AnhTu' as const;
-export const ESCORT_DESTINATION = { x: -375, z: 345, radius: 34 };
+export const ESCORT_DESTINATION = { x: -240, z: 470, radius: 34 };
 
 export const QUEST_LIST: readonly QuestDef[] = [
   {
@@ -145,7 +145,7 @@ export const QUEST_LIST: readonly QuestDef[] = [
         id: 'guardian',
         text: { vi: 'Hạ một Sơn Môn Hộ Pháp', en: 'Defeat a Gate Guardian' },
         spec: { kind: 'kill', count: 1, zoneId: 'sanctuary', tag: 'miniboss' },
-        marker: { zoneId: 'sanctuary', x: -368, z: -327 },
+        marker: { zoneId: 'sanctuary', x: -316, z: -134 },
       },
     ],
     rewards: { xp: 160, spiritStones: 110 },
@@ -210,6 +210,114 @@ export const QUEST_LIST: readonly QuestDef[] = [
       },
     ],
     rewards: { xp: 180, spiritStones: 80, unlockHero: COMPANION_REWARD_HERO, unlockInputs: ['party'] },
+  },
+  {
+    id: 'mech_linh_mach',
+    type: 'side',
+    title: { vi: 'Hơi Thở Của Núi', en: 'Breath of the Mountain' },
+    summary: { vi: 'Địa Sư muốn thử xem ngươi có cảm được linh mạch chảy dưới chân không.', en: 'The geomancer wants to see if you can feel the veins beneath your feet.' },
+    giverNpcId: 'guide_sanctuary',
+    zoneId: 'sanctuary',
+    prerequisites: [],
+    objectives: [
+      {
+        id: 'learn',
+        text: { vi: 'Hấp thụ 2 Linh Mạch [E]', en: 'Absorb 2 Spirit Veins [E]' },
+        spec: { kind: 'signal', key: 'mechanic:linh_mach', count: 2 },
+        marker: { zoneId: 'sanctuary', x: 46, z: 128 },
+      },
+    ],
+    rewards: { xp: 120, spiritStones: 100, items: [{ itemId: 'tien_thao', count: 1 }] },
+  },
+  {
+    id: 'mech_danh_len',
+    type: 'side',
+    title: { vi: 'Bóng Trong Trúc', en: 'Shadow in the Bamboo' },
+    summary: { vi: 'Nấp trong bụi trúc dày, chờ lính tuần quay lưng rồi ra đòn.', en: 'Hide in a thicket, wait for a sentry to turn away, then strike.' },
+    giverNpcId: 'guide_bamboo_forest',
+    zoneId: 'bamboo_forest',
+    prerequisites: [],
+    objectives: [
+      {
+        id: 'learn',
+        text: { vi: 'Đánh lén 3 yêu ma chưa phát hiện ra ngươi', en: 'Ambush 3 demons that have not noticed you' },
+        spec: { kind: 'signal', key: 'mechanic:danh_len', count: 3 },
+        marker: { zoneId: 'bamboo_forest', x: 40, z: 74 },
+      },
+    ],
+    rewards: { xp: 200, spiritStones: 160, items: [{ itemId: 'tien_thao', count: 1 }] },
+  },
+  {
+    id: 'mech_da_ho',
+    type: 'side',
+    title: { vi: 'Trăng Trên Vườn Đào', en: 'Moon Over the Orchard' },
+    summary: { vi: 'Ban đêm nguyệt đàn thức giấc. Gọi hồ linh ra và vượt qua chúng.', en: 'At night the moon altars wake. Call the fox spirits and best them.' },
+    giverNpcId: 'guide_peach_valley',
+    zoneId: 'peach_valley',
+    prerequisites: [],
+    objectives: [
+      {
+        id: 'learn',
+        text: { vi: 'Vượt qua Dạ Hồ Tinh tại một Nguyệt Đàn (ban đêm [T])', en: 'Best the Night Foxes at a Moon Altar (at night [T])' },
+        spec: { kind: 'signal', key: 'mechanic:da_ho', count: 1 },
+        marker: { zoneId: 'peach_valley', x: 70, z: 170 },
+      },
+    ],
+    rewards: { xp: 320, spiritStones: 240, items: [{ itemId: 'tien_thao', count: 1 }] },
+  },
+  {
+    id: 'mech_suoi_am',
+    type: 'side',
+    title: { vi: 'Giữ Lửa', en: 'Keeping the Fire' },
+    summary: { vi: 'Hàn khí ngấm dần vào xương. Học cách đi từ đống lửa này sang đống lửa khác.', en: 'The cold sinks into the bone. Learn to travel from fire to fire.' },
+    giverNpcId: 'guide_snow_peaks',
+    zoneId: 'snow_peaks',
+    prerequisites: [],
+    objectives: [
+      {
+        id: 'learn',
+        text: { vi: 'Sưởi cho Hàn Khí tan hết 2 lần', en: 'Warm up until the Cold is gone, twice' },
+        spec: { kind: 'signal', key: 'mechanic:suoi_am', count: 2 },
+        marker: { zoneId: 'snow_peaks', x: 60, z: -210 },
+      },
+    ],
+    rewards: { xp: 460, spiritStones: 320, items: [{ itemId: 'tien_thao', count: 1 }] },
+  },
+  {
+    id: 'mech_trieu_rut',
+    type: 'side',
+    title: { vi: 'Đếm Nhịp Dung Nham', en: 'Counting the Tide' },
+    summary: { vi: 'Khi dung nham rút, đáy rãnh lộ ra những rương bị nuốt năm xưa.', en: 'When the lava ebbs, the trench floor shows chests swallowed long ago.' },
+    giverNpcId: 'guide_volcanic_basin',
+    zoneId: 'volcanic_basin',
+    prerequisites: [],
+    objectives: [
+      {
+        id: 'learn',
+        text: { vi: 'Mở 1 Rương Đáy Nham lúc triều rút', en: 'Open 1 trench cache at low tide' },
+        spec: { kind: 'signal', key: 'mechanic:trieu_rut', count: 1 },
+        marker: { zoneId: 'volcanic_basin', x: -110, z: 150 },
+      },
+    ],
+    rewards: { xp: 620, spiritStones: 420, items: [{ itemId: 'tien_thao', count: 1 }] },
+  },
+  {
+    id: 'mech_dan_loi',
+    type: 'side',
+    title: { vi: 'Mượn Tay Trời', en: 'Borrowing Heaven’s Hand' },
+    summary: { vi: 'Đứng cạnh Lôi Trụ, sét sẽ đánh vào trụ và giật tất cả yêu ma quanh đó.', en: 'Stand near a rod and the lightning takes the rod, shocking every demon around it.' },
+    giverNpcId: 'guide_thunder_ruins',
+    zoneId: 'thunder_ruins',
+    prerequisites: [],
+    objectives: [
+      {
+        id: 'learn',
+        text: { vi: 'Dẫn 2 tia Thiên Lôi vào Lôi Trụ hoặc yêu ma', en: 'Guide 2 bolts into a rod or a demon' },
+        spec: { kind: 'signal', key: 'mechanic:dan_loi', count: 2 },
+        marker: { zoneId: 'thunder_ruins', x: 70, z: -40 },
+      },
+    ],
+    rewards: { xp: 800, spiritStones: 560, items: [{ itemId: 'tien_thao', count: 1 }] },
   },
 ];
 

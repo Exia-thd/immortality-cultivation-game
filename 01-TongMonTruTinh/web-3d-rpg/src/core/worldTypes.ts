@@ -17,6 +17,7 @@ export type RoomRole =
   | 'sanctum'
   | 'side_treasure'
   | 'miniboss'
+  | 'rest'
   | 'boss';
 
 export interface RoomDef {
@@ -31,6 +32,8 @@ export interface RoomDef {
   minZ: number;
   maxZ: number;
   hasCenterPit?: boolean;
+  /** Floor tiles; chambers are not always full rectangles. */
+  tiles: Array<{ tx: number; tz: number }>;
   pillars: Array<{ x: number; z: number }>;
 }
 
@@ -52,6 +55,8 @@ export interface ChestBlueprint {
   grantsKey: boolean;
   stoneReward: number;
   pillReward: number;
+  /** Off the minimap and without the usual campfire. */
+  hidden?: boolean;
 }
 
 export interface HazardBlueprint {

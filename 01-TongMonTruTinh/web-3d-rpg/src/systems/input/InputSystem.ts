@@ -16,6 +16,7 @@ export class InputSystem {
       wardrobe: () => meta.openWardrobeModal(),
       save: () => session.openSaveModal(),
       questLog: () => story.openQuestLog(),
+      gear: () => this.app.gear.openModal(),
     };
     menus[action]();
   }
@@ -51,6 +52,7 @@ export class InputSystem {
       interact: () => app.interaction.tryInteract(),
       weaponMount: () => app.avatar.toggleWeaponMount(),
       recenterCamera: () => app.cameraRig.recenterBehind(app.playerYaw),
+      demonCore: () => app.gear.castCore(),
       timeOfDay: () => void app.zones.cycleTimeOfDay(),
       toggleHud: () => {
         const hidden = app.hud.toggleHudVisibility();

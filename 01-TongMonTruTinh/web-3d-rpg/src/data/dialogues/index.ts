@@ -1,6 +1,8 @@
 import type { DialogueChoice, DialogueGraph, DialogueNode, StateAction } from '../../core/quest/dialogue';
 import type { ConditionRule, L10n } from '../../core/quest/questTypes';
+import type { OpenWorldRegionId } from '../../core/openWorldGenerator';
 import { NPCS } from '../quests/npcs';
+import { STELE_LORE, steleDialogueId } from '../zones/lore';
 
 const t = (vi: string, en: string): L10n => ({ vi, en });
 const questIs = (key: string, expectedValue: string): ConditionRule => ({ key, operator: 'QuestIs', expectedValue });
@@ -210,6 +212,123 @@ const wounded: DialogueGraph = {
   ],
 };
 
+/** The six guides who teach the signature mechanic of their zone. */
+const guides = [
+  questGiver({
+    graphId: 'guide_sanctuary',
+    speaker: npcName('guide_sanctuary'),
+    questId: 'mech_linh_mach',
+    offer: t("Đứng yên. Nghe thấy không? Dưới chân ngươi có một con sông không ướt. Tìm chỗ đất nứt phát sáng, đứng lên đó và hít sâu.", "Stand still. Hear it? A river that is not wet runs beneath you. Find the glowing cracks, stand on them and breathe deep."),
+    accept: t("Để ta thử.", "I will try."),
+    accepted: t("Mạch cạn thì chờ. Núi cần năm phút để thở lại.", "When a vein runs dry, wait. The mountain needs five minutes to breathe again."),
+    active: t("Vết nứt màu ngọc, đứng cho yên. Đừng nhúc nhích lúc đang hấp thụ.", "Jade-coloured cracks. Keep still while you absorb."),
+    done: t("Ngươi nghe được núi rồi đấy. Mệt thì cứ về với linh mạch.", "You can hear the mountain now. Return to the veins whenever you are weary."),
+    idle: t("Ngươi nghe được núi rồi đấy. Mệt thì cứ về với linh mạch.", "You can hear the mountain now. Return to the veins whenever you are weary."),
+  }),
+  questGiver({
+    graphId: 'guide_bamboo_forest',
+    speaker: npcName('guide_bamboo_forest'),
+    questId: 'mech_danh_len',
+    offer: t("Suỵt. Lính tuần ở đây nhìn rất xa phía trước mà mù phía sau. Vào bụi trúc dày, chúng sẽ quên ngươi.", "Shh. The sentries here see far ahead and nothing behind. Step into a thicket and they forget you."),
+    accept: t("Dạy ta cách ra đòn.", "Teach me to strike."),
+    accepted: t("Ra đòn khi chúng còn chưa biết. Một nhát bằng hai nhát rưỡi.", "Strike before they know. One cut lands like two and a half."),
+    active: t("Kiên nhẫn. Chờ nó quay lưng.", "Patience. Wait until it turns away."),
+    done: t("Giờ thì rừng này cũng che cho ngươi.", "Now the forest hides you too."),
+    idle: t("Giờ thì rừng này cũng che cho ngươi.", "Now the forest hides you too."),
+  }),
+  questGiver({
+    graphId: 'guide_peach_valley',
+    speaker: npcName('guide_peach_valley'),
+    questId: 'mech_da_ho',
+    offer: t("Ban ngày ai cũng khen cốc này đẹp. Ban đêm thì chẳng ai ở lại mà khen. Muốn biết vì sao, hãy ngồi thiền ở nguyệt đàn tới khi trăng lên.", "By day everyone praises this valley. By night no one stays to praise it. To learn why, meditate at a moon altar until moonrise."),
+    accept: t("Ta không sợ hồ ly.", "I am not afraid of foxes."),
+    accepted: t("Hồ linh thử lòng người, không ăn thịt người. Nhưng chúng đánh đau lắm.", "The foxes test you, they do not eat you. They do hit hard, though."),
+    active: t("Nguyệt đàn có vầng trăng đá. Trăng chỉ sáng ban đêm.", "Look for a stone moon. It only shines at night."),
+    done: t("Vậy là ngươi thấy cả hai mặt của Đào Hoa Cốc rồi.", "So you have seen both faces of the valley."),
+    idle: t("Vậy là ngươi thấy cả hai mặt của Đào Hoa Cốc rồi.", "So you have seen both faces of the valley."),
+  }),
+  questGiver({
+    graphId: 'guide_snow_peaks',
+    speaker: npcName('guide_snow_peaks'),
+    questId: 'mech_suoi_am',
+    offer: t("Tuyết ở đây không giết ngay. Nó làm ngươi chậm, rồi mệt, rồi muốn nằm xuống. Đừng nằm. Đi tới đống lửa kế tiếp.", "The snow here does not kill at once. It slows you, tires you, then tempts you to lie down. Do not. Walk to the next fire."),
+    accept: t("Ta sẽ giữ lửa.", "I will keep the fire."),
+    accepted: t("Lửa to có vòng sáng. Lửa ở trại yêu ma cũng ấm, nếu ngươi dám mượn.", "The big fires have a bright ring. Demon campfires are warm too, if you dare borrow one."),
+    active: t("Thấy tay tê thì quay lại sưởi, đừng cố.", "When your hands go numb, go back and warm up."),
+    done: t("Người hệ Hỏa chịu lạnh giỏi hơn. Nhớ lấy khi chọn đồng đội.", "Fire cultivators bear the cold better. Remember that when choosing companions."),
+    idle: t("Người hệ Hỏa chịu lạnh giỏi hơn. Nhớ lấy khi chọn đồng đội.", "Fire cultivators bear the cold better. Remember that when choosing companions."),
+  }),
+  questGiver({
+    graphId: 'guide_volcanic_basin',
+    speaker: npcName('guide_volcanic_basin'),
+    questId: 'mech_trieu_rut',
+    offer: t("Ta đếm triều này đã bốn mươi năm. Rút, dâng, đầy, cạn. Lúc rút, đáy rãnh có rương của những kẻ đếm sai.", "I have counted this tide for forty years. Ebb, rise, full, fall. At low tide the trench holds the chests of those who miscounted."),
+    accept: t("Ta sẽ đếm cho đúng.", "I will count correctly."),
+    accepted: t("Nhìn đồng hồ triều. Đất rung là phải leo lên ngay.", "Watch the tide gauge. When the ground shakes, climb."),
+    active: t("Rãnh ở phía Tây và phía Bắc. Chỉ xuống khi triều đã rút hẳn.", "The trenches are west and north. Go down only once the tide is fully out."),
+    done: t("Đếm giỏi. Rương sẽ đầy lại, còn mạng thì không.", "Well counted. Chests refill. Lives do not."),
+    idle: t("Đếm giỏi. Rương sẽ đầy lại, còn mạng thì không.", "Well counted. Chests refill. Lives do not."),
+  }),
+  questGiver({
+    graphId: 'guide_thunder_ruins',
+    speaker: npcName('guide_thunder_ruins'),
+    questId: 'mech_dan_loi',
+    offer: t("Trời ở đây ghét kẻ đứng giữa đồng. Thấy vòng tím bám theo mình thì chạy tới Lôi Trụ, dụ cả lũ yêu ma theo.", "Heaven here hates whoever stands in the open. When the violet ring follows you, run to a rod and bring the demons along."),
+    accept: t("Mượn sét của trời à? Được.", "Borrow lightning from heaven? Fine."),
+    accepted: t("Vòng hóa đỏ là sét sắp xuống. Trong vòng trụ thì ngươi an toàn, chúng thì không.", "Red means the bolt is coming. Inside the rod circle you are safe. They are not."),
+    active: t("Người hệ Lôi còn uống được cả sét. Ghen tị thật.", "Thunder cultivators can even drink the bolt. How enviable."),
+    done: t("Tốt. Từ nay trời đánh ai là do ngươi chọn.", "Good. From now on, you choose whom heaven strikes."),
+    idle: t("Tốt. Từ nay trời đánh ai là do ngươi chọn.", "Good. From now on, you choose whom heaven strikes."),
+  }),
+];
+
+function monologue(graphId: string, speaker: L10n, ...lines: L10n[]): DialogueGraph {
+  return {
+    graphId,
+    entryNodeId: 'start',
+    nodes: [
+      { id: 'start', type: 'Start', nextNodeId: 'l0' },
+      ...lines.map((text, i) => speech(`l${i}`, speaker, text, i + 1 < lines.length ? `l${i + 1}` : 'end')),
+      END,
+    ],
+  };
+}
+
+const nightFox = monologue(
+  'guide_peach_valley_night',
+  npcName('guide_peach_valley_night'),
+  t('Ngươi tìm cô bé coi vườn à? Cô ấy ngủ rồi. Ban đêm vườn này là của ta.', 'Looking for the orchard girl? She is asleep. At night the orchard is mine.'),
+  t('Tới nguyệt đàn đi. Con cháu ta đang chán, chúng muốn chơi.', 'Go to a moon altar. My children are bored and want to play.')
+);
+
+const reunion: DialogueGraph = {
+  graphId: 'cultivator_reunion',
+  entryNodeId: 'start',
+  nodes: [
+    { id: 'start', type: 'Start', nextNodeId: 'met' },
+    { id: 'met', type: 'ConditionBranch', conditions: [{ key: 'karma_good', operator: 'HasFlag' }], trueNodeId: 'good', falseNodeId: 'other' },
+    { id: 'good', type: 'ConditionBranch', conditions: [{ key: 'reunion_paid', operator: 'NotFlag' }], trueNodeId: 'good1', falseNodeId: 'good3' },
+    speech('good1', npcName('cultivator_reunion'), t('Là ngươi! Viên đan hôm đó cứu ta một mạng. Ta mở được một vườn thuốc nhỏ ở đây rồi.', 'It is you! That pill saved my life. I keep a small medicine garden here now.'), 'good2'),
+    act('good2', 'good3', { actionType: 'SetFlag', key: 'reunion_paid' }, { actionType: 'GiveReward', key: 'spiritStones', value: '400' }),
+    speech('good3', npcName('cultivator_reunion'), t('Cứ ghé uống trà. Người tốt trên đường này không nhiều.', 'Come by for tea. Kind people are rare on this road.'), 'end'),
+    { id: 'other', type: 'ConditionBranch', conditions: [{ key: 'karma_evil', operator: 'HasFlag' }], trueNodeId: 'evil', falseNodeId: 'left' },
+    speech('evil', npcName('cultivator_reunion'), t('...Ta nhớ mặt ngươi. Linh thạch thì ngươi cầm rồi, còn gì nữa để lấy đâu.', '...I remember your face. You already have my stones. There is nothing left to take.'), 'end'),
+    speech('left', npcName('cultivator_reunion'), t('Hôm ấy ngươi quay lưng đi. Không sao, ta tự bò dậy được. Chỉ là ta vẫn nhớ.', 'You turned away that day. It is fine, I crawled up by myself. I simply remember.'), 'end'),
+    END,
+  ],
+};
+
+const mingSnow = monologue(
+  'disciple_ming_snow',
+  npcName('disciple_ming_snow'),
+  t('Sư huynh sư tỷ! Muội được vào nội môn rồi, tự mình leo tới đây đó!', 'Senior! I made it into the inner sect and climbed all the way here by myself!'),
+  t('Đi theo mấy đống lửa có vòng sáng nhé. Muội đã thêm củi cho từng đống.', 'Follow the fires with the bright rings. I added wood to every one of them.')
+);
+
+const steles = Object.entries(STELE_LORE).flatMap(([zone, texts]) =>
+  texts.map((text, i) => monologue(steleDialogueId(zone as OpenWorldRegionId, i), t('Bia Đá Cổ', 'Ancient Stele'), text))
+);
+
 export const DIALOGUES: Readonly<Record<string, DialogueGraph>> = Object.fromEntries(
-  [elder, herbalist, smith, board, disciple, wounded].map((g) => [g.graphId, g])
+  [elder, herbalist, smith, board, disciple, wounded, ...guides, nightFox, reunion, mingSnow, ...steles].map((g) => [g.graphId, g])
 );

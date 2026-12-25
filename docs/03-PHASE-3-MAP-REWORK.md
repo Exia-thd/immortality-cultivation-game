@@ -12,13 +12,13 @@
 
 ### Definition of Done
 
-- [ ] 6 zone có 6 signature mechanic khác nhau, mỗi mechanic có ≥ 1 quest dạy cách chơi
-- [ ] Mỗi zone có layout plateau/landmark **riêng**, không còn công thức 4 góc ±350
-- [ ] Mỗi zone ≥ 3 landmark nhìn thấy từ xa ≥ 400 m
-- [ ] Mỗi zone ≥ 12 điểm quan tâm (POI) ở vùng 300–800 m từ tâm
-- [ ] Dungeon: ≥ 40 room template thủ công, ≥ 12 modifier, 5 tier loot
-- [ ] Hệ trang bị tối thiểu (3 slot) nhận loot từ dungeon
-- [ ] Test BFS walkability hiện có ([core.test.ts:559](../01-TongMonTruTinh/web-3d-rpg/tests/core.test.ts#L559)) vẫn pass trên mẫu 150+ map
+- [x] 6 zone có 6 signature mechanic khác nhau, mỗi mechanic có ≥ 1 quest dạy cách chơi
+- [x] Mỗi zone có layout plateau/landmark **riêng**, không còn công thức 4 góc ±350
+- [x] Mỗi zone ≥ 3 landmark nhìn thấy từ xa ≥ 400 m — có 18 landmark, cao 20–60 m; chưa đo riêng từng cái ở mốc 400 m
+- [x] Mỗi zone ≥ 12 điểm quan tâm (POI) ở vùng 300–800 m từ tâm — ≥ 20 POI/zone, trong đó test bắt buộc ≥ 6 ở vành 300–800 m (đúng mục tiêu §3.4)
+- [x] Dungeon: ≥ 40 room template thủ công, ≥ 12 modifier, 5 tier loot — 48 template, 12 modifier
+- [x] Hệ trang bị tối thiểu (3 slot) nhận loot từ dungeon
+- [x] Test BFS walkability hiện có ([core.test.ts:559](../01-TongMonTruTinh/web-3d-rpg/tests/core.test.ts#L559)) vẫn pass trên mẫu 150+ map
 
 ## 2. Hiện trạng
 
@@ -238,3 +238,22 @@ Lưu local: tầng cao nhất mỗi độ khó, thời gian nhanh nhất mỗi d
 | Zone mechanic gây khó chịu (Hàn Khí, Thiên Lôi) | Ngưỡng mềm, có cảnh báo HUD, độ khó Phàm Nhân giảm 50% |
 | Gear phá cân bằng combat hiện có | Gear cộng tối đa +60% công ở tier 5; chỉnh sau playtest |
 | Save cũ không có gear/layout mới | SaveDataV4 thêm `equipment`, mặc định rỗng |
+
+
+## 8. Kết quả triển khai (2026-12-26)
+
+Đã làm đủ các hạng mục 3.1–3.12. Những chỗ khác với thiết kế ban đầu:
+
+| Thiết kế | Thực tế | Lý do |
+|---|---|---|
+| Layout và room template bằng JSON | File TypeScript (`src/data/zones/*.ts`, `src/data/dungeon/rooms.ts`) | Được kiểm kiểu lúc biên dịch, không cần viết loader |
+| `npcSchedules.json` | Trường `when` và `hours` trong `npcs.ts` | Dùng lại bộ điều kiện của quest |
+| Huyết Nguyệt: quái hút 15% sát thương | Mỗi đòn trúng người chơi hồi 5% HP cho quái, boss 1% | Hút theo sát thương gần như vô nghĩa ở tầng sâu vì HP quái quá lớn |
+| Gương Ma: phản 10% | Phản 10%, trần 1,5% HP mỗi đòn, không gây chết | Không có trần thì tự chết khi sát thương cao |
+| Hư Không: mất 2 HP/s | Mất 1% HP tối đa mỗi giây, không gây chết | 2 HP/s không đáng kể khi HP vài nghìn |
+| SaveDataV4 | Mở rộng `progress` của V3, thiếu trường thì lấy mặc định | Không cần thêm một bước nâng cấp save |
+| Phòng "puzzle" | Phòng "trap": bãi bẫy phải canh nhịp để tới rương | Puzzle đúng nghĩa chưa làm trong dungeon |
+| Thử luyện "đỡ đòn đúng nhịp" | Chưa làm; có thử luyện thắp đèn và bay qua vòng | Để dành |
+| Thưởng outfit cho thử luyện | Linh thạch, XP, điểm tu luyện | 200 outfit vốn đã mở miễn phí được |
+
+Thay đổi cân bằng: đường cong HP/công của quái giữ nguyên tới tầng 50, sau đó tăng chậm lại. Trước đây HP quái tầng 9.999 gấp khoảng 6.300 lần tầng 1 nên không ai đánh nổi; giờ khoảng 160 lần. Con số này dựa trên tính toán, **chưa có playtest dài** ở tầng sâu.

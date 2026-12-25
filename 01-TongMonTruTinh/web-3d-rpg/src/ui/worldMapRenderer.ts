@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import { ZONE_LAYOUTS } from '../data/zones';
+import { tr } from '../core/i18n';
 import {
   getOpenWorldRegion,
   getZoneBridges,
@@ -29,7 +31,7 @@ export interface WorldMapFilterState {
 export interface WorldMapRadarData {
   playerPos: THREE.Vector3;
   playerYaw: number;
-  chests?: readonly { position: THREE.Vector3; opened: boolean }[];
+  chests?: readonly { position: THREE.Vector3; opened: boolean; hidden?: boolean }[];
   shrines?: readonly { position: THREE.Vector3; used: boolean }[];
   elders?: readonly { position: THREE.Vector3; name: string }[];
   questMarkers?: ReadonlyArray<{ x: number; z: number }>;
@@ -611,6 +613,16 @@ export function renderRegionDetailedMap(
     ctx.stroke();
   }
 
+  ctx.strokeStyle = 'rgba(221, 199, 160, 0.42)';
+  ctx.lineWidth = 2;
+  ctx.setLineDash([6, 4]);
+  for (const path of ZONE_LAYOUTS[opts.zoneId].paths) {
+    ctx.beginPath();
+    path.forEach(([x, z], i) => (i ? ctx.lineTo(toMapX(x), toMapY(z)) : ctx.moveTo(toMapX(x), toMapY(z))));
+    ctx.stroke();
+  }
+  ctx.setLineDash([]);
+
   // Red Bridges
   if (opts.filters.rivers) {
     for (const br of getZoneBridges(opts.zoneId)) {
@@ -661,6 +673,20 @@ export function renderRegionDetailedMap(
     }
   }
 
+  ctx.textAlign = 'center';
+  for (const lm of ZONE_LAYOUTS[opts.zoneId].landmarks) {
+    const lx = toMapX(lm.x);
+    const ly = toMapY(lm.z);
+    ctx.fillStyle = '#fde68a';
+    ctx.beginPath();
+    ctx.moveTo(lx, ly - 9);
+    ctx.lineTo(lx + 5, ly + 5);
+    ctx.lineTo(lx - 5, ly + 5);
+    ctx.fill();
+    ctx.font = 'bold 10px sans-serif';
+    ctx.fillText(tr(lm.name.vi, lm.name.en), lx, ly + 17);
+  }
+
   // Central Safe Plaza
   ctx.fillStyle = 'rgba(251, 191, 36, 0.28)';
   ctx.strokeStyle = '#fbbf24';
@@ -701,7 +727,7 @@ export function renderRegionDetailedMap(
     if (opts.filters.chests && opts.radarData.chests) {
       ctx.fillStyle = '#fbbf24';
       for (const ch of opts.radarData.chests) {
-        if (ch.opened) continue;
+        if (ch.opened || ch.hidden) continue;
         const x = toMapX(ch.position.x);
         const y = toMapY(ch.position.z);
         ctx.fillRect(x - 3.5, y - 3.5, 7, 7);
