@@ -162,6 +162,8 @@ import { EnemyEntity, EnemyManager } from './enemyController';
 import { HudManager } from '../ui/hudManager';
 import { QuestUi } from '../ui/questUi';
 import { ITEMS, rollEnemyDrops } from '../data/quests/items';
+import { ULTIMATE_SPECS, UltimateSpec } from '../data/ultimates';
+import { CooldownTracker } from '../systems/combat/CooldownTracker';
 import { COMPANION_REWARD_HERO, ESCORT_QUEST_ID } from '../data/quests/quests';
 import { QuestOrchestrator } from './questOrchestrator';
 import { getZoneNpcModelKeys, QuestWorld } from './questWorld';
@@ -229,15 +231,9 @@ export class GameApp {
   private mode: 'loading' | 'title' | 'playing' = 'loading';
   private readonly keys = new Set<string>();
 
-  private basicCd = 0;
-  private verticalCd = 0;
-  private plungeLightningCd = 0;
+  private readonly cds = new CooldownTracker();
   private comboStep = 0;
   private comboResetTimer = 0;
-  private skillCds: [number, number, number] = [0, 0, 0];
-  private ultCd = 0;
-  private chargeCd = 0;
-  private extraSkillCd = 0;
   private skillForge: SkillForgeState = createInitialSkillForgeState();
   private wardrobe: OutfitWardrobeState = createInitialWardrobeState();
   private chargeActive = false;
@@ -251,7 +247,6 @@ export class GameApp {
   private hitStopTimer = 0;
   private partyRoster: Record<HeroClassId, PartyMemberState> = createPartyRoster(this.player);
   private activeSquad: HeroClassId[] = buildDefaultSquadFor('KiemTu');
-  private partySwapCd = 0;
   private isSwappingParty = false;
   private currentSaveSlot: SaveSlotId = getLastUsedSaveSlot();
   private playTimeSeconds = 0;
@@ -262,14 +257,8 @@ export class GameApp {
     strikesLeft: number;
     timer: number;
   }> = [];
-  private dashCd = 0;
   private dashTimer = 0;
   private dashDir = new THREE.Vector3(0, 0, -1);
-  private invulnTimer = 0;
-  private dodgeWindowTimer = 0;
-  private perfectDodgeCd = 0;
-  private parryTimer = 0;
-  private parryCd = 0;
   private lastTime = 0;
   private elapsed = 0;
   private frostSlowTimer = 0;
@@ -1709,9 +1698,9 @@ export class GameApp {
       activeM.maxHp = this.player.maxHp;
       activeM.mp = this.player.mp;
       activeM.maxMp = this.player.maxMp;
-      activeM.skillCds = [...this.skillCds] as [number, number, number];
-      activeM.ultCd = this.ultCd;
-      activeM.chargeCd = this.chargeCd;
+      activeM.skillCds = [...this.cds.skills] as [number, number, number];
+      activeM.ultCd = this.cds.ult;
+      activeM.chargeCd = this.cds.charge;
     }
     this.currentSaveSlot = slot;
     saveProgressToSlot(slot, {
@@ -2030,10 +2019,7 @@ export class GameApp {
         }
       }
     }
-    this.skillCds = [0, 0, 0];
-    this.ultCd = 0;
-    this.chargeCd = 0;
-    this.extraSkillCd = 0;
+    this.cds.resetAbilities();
     this.skillForge = cloneSkillForgeState(saved.skillForge);
     this.wardrobe = cloneWardrobeState(saved.wardrobe);
 
@@ -2088,10 +2074,7 @@ export class GameApp {
     this.quests.progress = createNewGameProgress(lockedHeroes);
     this.activeSquad = buildDefaultSquadFor(classId);
     this.partyRoster = createPartyRoster(this.player);
-    this.skillCds = [0, 0, 0];
-    this.ultCd = 0;
-    this.chargeCd = 0;
-    this.extraSkillCd = 0;
+    this.cds.resetAbilities();
     this.skillForge = createInitialSkillForgeState();
     this.wardrobe = createInitialWardrobeState();
     if (!(this.sanctuaryPristine && this.world?.isOpenWorld && this.currentZoneId === 'sanctuary' && difficulty === 'tu_la')) {
@@ -2226,15 +2209,15 @@ export class GameApp {
     this.keys.clear();
     this.bufferedAction = null;
     this.dashTimer = 0;
-    this.dashCd = 0;
-    this.invulnTimer = 2.2;
+    this.cds.dash = 0;
+    this.cds.invuln = 2.2;
     this.lockedEnemy = null;
     this.activeThunderStorms.length = 0;
     this.cameraRig.setLockTarget(null);
     this.player.hp = this.player.maxHp;
     this.player.mp = this.player.maxMp;
     this.player.bladeForm = 0;
-    this.chargeCd = 0;
+    this.cds.charge = 0;
     this.cancelChargeSkill(true);
     syncPartyStatsToProgression(this.partyRoster, this.player, true);
     this.hengdao?.setForm(0);
@@ -2561,7 +2544,7 @@ export class GameApp {
   }
 
   private tryDash(): void {
-    if (this.dashCd > 0 || this.player.hp <= 0) return;
+    if (this.cds.dash > 0 || this.player.hp <= 0) return;
     // When swimming, Shift smoothly triggers Lăng Ba Vi Bộ water-running instead of rolling underwater!
     if (this.qinggong.mode === 'swim') return;
     // Instant Dodge-Cancel: breaks out of ANY attack, charge-up, or recovery animation cleanly!
@@ -2573,11 +2556,11 @@ export class GameApp {
     this.bufferedAction = null;
     this.lungeVel.set(0, 0, 0);
 
-    this.dashCd = 1.15;
+    this.cds.dash = 1.15;
     this.dashTimer = 0.28;
-    this.invulnTimer = 0.46;
-    this.dodgeWindowTimer = 0.36;
-    this.parryTimer = 0;
+    this.cds.invuln = 0.46;
+    this.cds.dodgeWindow = 0.36;
+    this.cds.parryWindow = 0;
 
     const move = this.getInputDirection();
     if (move.lengthSq() > 0.01) {
@@ -2598,7 +2581,7 @@ export class GameApp {
    * - Trying to parry a RED Unblockable attack -> Guard Break (1.25x dmg); must Dodge [Shift / RMB]!
    */
   private tryParry(): void {
-    if (this.parryCd > 0 || this.parryTimer > 0 || this.player.hp <= 0) return;
+    if (this.cds.parry > 0 || this.cds.parryWindow > 0 || this.player.hp <= 0) return;
     if (this.qinggong.mode !== 'ground') return;
     if (!this.quests.requireInput('mastery')) return;
 
@@ -2611,8 +2594,8 @@ export class GameApp {
     this.dashTimer = 0;
 
     this.drawWeaponToHand(2.6);
-    this.parryTimer = PARRY_WINDOW_SECONDS;
-    this.parryCd = PARRY_WHIFF_COOLDOWN;
+    this.cds.parryWindow = PARRY_WINDOW_SECONDS;
+    this.cds.parry = PARRY_WHIFF_COOLDOWN;
 
     this.playerAnimator?.playOnce('castRaise', 0.36, 1.85, 0.04);
     this.audio.playParryRaise();
@@ -2628,7 +2611,7 @@ export class GameApp {
         this.hengdao?.triggerSlashTrail(0.9);
         this.playerAnimator?.cancelOneShot();
         this.audio.playSlash();
-        if (this.plungeLightningCd <= 0) {
+        if (this.cds.plungeLightning <= 0) {
           this.vfx.spawnAirStepRing(this.playerPos, 0xfbbf24, 2.4);
           this.hud.spawnFloatingNumber(
             this.playerPos.clone().add(new THREE.Vector3(0, 2.1, 0)),
@@ -2640,7 +2623,7 @@ export class GameApp {
           this.vfx.spawnAirStepRing(this.playerPos, 0x94a3b8, 1.5);
           this.hud.spawnFloatingNumber(
             this.playerPos.clone().add(new THREE.Vector3(0, 2.1, 0)),
-            `⬇️ Đáp Nhanh (Sét hồi ${this.plungeLightningCd.toFixed(1)}s)`,
+            `⬇️ Đáp Nhanh (Sét hồi ${this.cds.plungeLightning.toFixed(1)}s)`,
             '#94a3b8',
             15
           );
@@ -2655,7 +2638,7 @@ export class GameApp {
       }
       return;
     }
-    if (this.basicCd > 0 || this.dashTimer > 0) {
+    if (this.cds.basic > 0 || this.dashTimer > 0) {
       this.bufferedAction = { kind: 'basic', ttl: 0.22 };
       return;
     }
@@ -2668,11 +2651,11 @@ export class GameApp {
       this.queueOrBasicAttack();
       return;
     }
-    if (this.verticalCd > 0) {
+    if (this.cds.vertical > 0) {
       this.hud.pulseSkillError('rmb');
       return;
     }
-    if (this.basicCd > 0 || this.dashTimer > 0) {
+    if (this.cds.basic > 0 || this.dashTimer > 0) {
       this.bufferedAction = { kind: 'vertical', ttl: 0.24 };
       return;
     }
@@ -2681,13 +2664,13 @@ export class GameApp {
 
   /** Right-Click Slow Heavy Vertical Long-Line Cleave (Phá Không Trường Trảm — 1 thick ~13m vertical line straight ahead + 3.5s CD!) */
   private tryVerticalAttack(): void {
-    if (this.basicCd > 0 || this.verticalCd > 0 || this.player.hp <= 0) return;
+    if (this.cds.basic > 0 || this.cds.vertical > 0 || this.player.hp <= 0) return;
     const cls = HERO_CLASSES[this.player.classId];
     const bladeCfg = BLADE_FORMS[this.player.bladeForm];
     const hasteMult = this.player.hasteTimer > 0 ? 0.72 : 1.0;
     const cfg = RMB_HEAVY_CLEAVE_CONFIG;
-    this.basicCd = Math.max(cfg.recoveryLockSec, cls.basicAttackCooldown * 2.15) * hasteMult;
-    this.verticalCd = cfg.cooldownSec * hasteMult;
+    this.cds.basic = Math.max(cfg.recoveryLockSec, cls.basicAttackCooldown * 2.15) * hasteMult;
+    this.cds.vertical = cfg.cooldownSec * hasteMult;
     this.comboStep = 0;
     this.comboResetTimer = 1.4;
 
@@ -2745,14 +2728,14 @@ export class GameApp {
   }
 
   private tryBasicAttack(): void {
-    if (this.basicCd > 0 || this.player.hp <= 0) return;
+    if (this.cds.basic > 0 || this.player.hp <= 0) return;
     this.skillHitWindow = 0;
     const cls = HERO_CLASSES[this.player.classId];
     const arch = getHeroCombatArchetype(this.player.classId, cls.element);
     const dao = computeDaoFruitBonuses(this.ownedDaoFruits);
     const bladeCfg = BLADE_FORMS[this.player.bladeForm];
     const hasteMult = (this.player.hasteTimer > 0 ? 0.72 : 1.0) / arch.attackSpeedMult;
-    this.basicCd = cls.basicAttackCooldown * hasteMult;
+    this.cds.basic = cls.basicAttackCooldown * hasteMult;
     this.combatFocusTimer = Math.max(this.combatFocusTimer, 6.0);
 
     const finCfg = LMB_FINISHER_WIDE_CONFIG;
@@ -2762,7 +2745,7 @@ export class GameApp {
 
     const isFinisher = hitIdx === finCfg.finisherHitIndex;
     if (isFinisher) {
-      this.basicCd = Math.max(0.52, cls.basicAttackCooldown * 1.55) * hasteMult;
+      this.cds.basic = Math.max(0.52, cls.basicAttackCooldown * 1.55) * hasteMult;
     }
 
     const effectiveRange = cls.basicAttackRange + bladeCfg.rangeBonus + (isFinisher ? finCfg.rangeBonus : 0);
@@ -2848,7 +2831,7 @@ export class GameApp {
       radius: scaled.radius,
     };
 
-    if (this.skillCds[idx] > 0) {
+    if (this.cds.skills[idx] > 0) {
       this.hud.pulseSkillError(String(slot));
       return;
     }
@@ -2858,7 +2841,7 @@ export class GameApp {
     }
 
     this.player.mp -= skill.mpCost;
-    this.skillCds[idx] = skill.cooldown;
+    this.cds.skills[idx] = skill.cooldown;
     this.skillHitWindow = 2;
     this.drawWeaponToHand(3.0);
     this.hengdao?.triggerSlashTrail(0.78);
@@ -2972,7 +2955,7 @@ export class GameApp {
         this.playerAnimator?.playOnce('dodge', 0.38, 1.6);
         this.audio.playDash();
         this.audio.playElectricCrack();
-        this.invulnTimer = 0.48;
+        this.cds.invuln = 0.48;
         gainBladeSpirit(this.player, 18);
         const start = this.playerPos.clone();
         const steps = 6;
@@ -3107,7 +3090,7 @@ export class GameApp {
    */
   private castHeroUltimate(): void {
     if (this.player.hp <= 0 || !this.world || !this.quests.requireInput('ultimate')) return;
-    if (this.ultCd > 0) {
+    if (this.cds.ult > 0) {
       this.hud.pulseSkillError('4');
       return;
     }
@@ -3127,7 +3110,7 @@ export class GameApp {
     }
 
     this.player.mp -= ult.mpCost;
-    this.ultCd = ult.cooldown;
+    this.cds.ult = ult.cooldown;
     this.drawWeaponToHand(3.6);
     this.hengdao?.triggerSlashTrail(1.0);
     this.playerAnimator?.playOnce('castRaise', 0.55, 1.35);
@@ -3151,297 +3134,52 @@ export class GameApp {
       22
     );
 
-    switch (ult.kind) {
-      case 'thunder_ancestor': {
-        this.audio.playThunderAncestorUlt();
-        this.vfx.spawnThunderAuraBurst(this.playerPos, ult.colorHex);
-        this.activeThunderStorms.push({ center, radius: ult.radius, strikesLeft: 7, timer: 0 });
-        break;
-      }
-      case 'frost_domain': {
-        this.audio.playBreakthrough();
-        this.audio.playElementalReaction('melt');
-        for (const e of this.enemies.enemies) {
-          if (e.state !== 'dead' && e.position.distanceTo(center) <= ult.radius + 1.0) {
-            if (!e.archetype.isBoss) e.stunTimer = Math.max(e.stunTimer, 2.8);
-            this.dealDamageToEnemy(e, ult.damageMultiplier, 'Kim', 0.35);
-          }
-        }
-        break;
-      }
-      case 'phoenix_flame': {
-        this.audio.playLightning(true);
-        this.audio.playElementalReaction('overload');
-        for (const e of this.enemies.enemies) {
-          if (e.state !== 'dead' && e.position.distanceTo(center) <= ult.radius + 1.0) {
-            e.burningTimer = Math.max(e.burningTimer, 5.5);
-            e.burningTickTimer = 0.45;
-            this.dealDamageToEnemy(e, ult.damageMultiplier, 'Hoa', 0.3);
-          }
-        }
-        break;
-      }
-      case 'lotus_bloom': {
-        this.audio.playBreakthrough();
-        this.audio.playHeal();
-        healActiveSquad(this.partyRoster, this.activeSquad, this.player, 0.45);
-        this.applyRadiusDamage(center, ult.radius, ult.damageMultiplier, 'Moc');
-        this.hud.showToast('🌿 Thanh Đế Vạn Hoa Kiếm Trận đã hồi 45% HP cho toàn bộ Đội Hình 4 Nữ Tu!');
-        break;
-      }
-      case 'water_dragon': {
-        this.audio.playGateOpen();
-        this.audio.playHeal();
-        healActiveSquad(this.partyRoster, this.activeSquad, this.player, 0.3);
-        for (const e of this.enemies.enemies) {
-          if (e.state !== 'dead' && e.position.distanceTo(center) <= ult.radius + 1.0) {
-            if (!e.archetype.isBoss) e.stunTimer = Math.max(e.stunTimer, 1.4);
-            this.dealDamageToEnemy(e, ult.damageMultiplier, 'Thuy', 0.25);
-          }
-        }
-        break;
-      }
-      case 'blood_moon': {
-        this.audio.playSlash();
-        this.audio.playChargeRelease(3);
-        let hits = 0;
-        for (const e of this.enemies.enemies) {
-          if (e.state !== 'dead' && e.position.distanceTo(center) <= ult.radius + 1.0) {
-            hits++;
-            this.dealDamageToEnemy(e, ult.damageMultiplier, 'Hoa', 1.0);
-          }
-        }
-        if (hits > 0) {
-          const heal = Math.round(this.player.maxHp * Math.min(0.48, hits * 0.12));
-          this.player.hp = Math.min(this.player.maxHp, this.player.hp + heal);
-        }
-        break;
-      }
-      case 'golden_meteor': {
-        this.audio.playBreakthrough();
-        this.audio.playChargeRelease(3);
-        for (const e of this.enemies.enemies) {
-          if (e.state !== 'dead' && e.position.distanceTo(center) <= ult.radius + 1.2) {
-            if (!e.archetype.isBoss) e.stunTimer = Math.max(e.stunTimer, 2.5);
-            e.defShredTimer = Math.max(e.defShredTimer, 9.0);
-            this.dealDamageToEnemy(e, ult.damageMultiplier, 'Tho', 0.45);
-          }
-        }
-        break;
-      }
-      case 'starlight_rain': {
-        this.audio.playThunderAncestorUlt();
-        this.vfx.spawnSwordRain(center, ult.radius * 0.85, ult.colorHex);
-        this.applyRadiusDamage(center, ult.radius, ult.damageMultiplier, 'Kim');
-        break;
-      }
-      case 'cat_flash_dance': {
-        this.audio.playSlash();
-        this.audio.playHeal();
-        const heal = Math.round(this.player.maxHp * 0.28);
-        this.player.hp = Math.min(this.player.maxHp, this.player.hp + heal);
-        for (const e of this.enemies.enemies) {
-          if (e.state !== 'dead' && e.position.distanceTo(center) <= ult.radius + 1.0) {
-            if (!e.archetype.isBoss) e.stunTimer = Math.max(e.stunTimer, 1.8);
-            this.dealDamageToEnemy(e, ult.damageMultiplier, 'Kim', 1.0);
-          }
-        }
-        break;
-      }
-      case 'kimono_iaido': {
-        this.audio.playSlash();
-        this.audio.playLightning(true);
-        this.vfx.spawnThunderAuraBurst(this.playerPos, ult.colorHex);
-        for (const e of this.enemies.enemies) {
-          if (e.state !== 'dead' && e.position.distanceTo(center) <= ult.radius + 1.1) {
-            if (!e.archetype.isBoss) e.stunTimer = Math.max(e.stunTimer, 2.4);
-            this.dealDamageToEnemy(e, ult.damageMultiplier, 'Loi', 0.65);
-          }
-        }
-        break;
-      }
-      case 'dragon_emperor_seal': {
-        this.audio.playBreakthrough();
-        this.audio.playElementalReaction('overload');
-        this.player.shieldTimer = Math.max(this.player.shieldTimer, 7.5);
-        for (const e of this.enemies.enemies) {
-          if (e.state !== 'dead' && e.position.distanceTo(center) <= ult.radius + 1.2) {
-            e.burningTimer = Math.max(e.burningTimer, 5.5);
-            e.burningTickTimer = 0.45;
-            if (!e.archetype.isBoss) e.stunTimer = Math.max(e.stunTimer, 2.0);
-            this.dealDamageToEnemy(e, ult.damageMultiplier, 'Hoa', 0.4);
-          }
-        }
-        break;
-      }
-      case 'abyss_armor_breaker': {
-        this.audio.playChargeRelease(3);
-        let hits = 0;
-        for (const e of this.enemies.enemies) {
-          if (e.state !== 'dead' && e.position.distanceTo(center) <= ult.radius + 1.1) {
-            hits++;
-            e.defShredTimer = Math.max(e.defShredTimer, 9.0);
-            this.dealDamageToEnemy(e, ult.damageMultiplier, 'Ma', 1.0);
-          }
-        }
-        if (hits > 0) {
-          const heal = Math.round(this.player.maxHp * Math.min(0.45, hits * 0.12));
-          this.player.hp = Math.min(this.player.maxHp, this.player.hp + heal);
-        }
-        break;
-      }
-      case 'tropical_wave': {
-        this.audio.playGateOpen();
-        this.audio.playHeal();
-        healActiveSquad(this.partyRoster, this.activeSquad, this.player, 0.3);
-        for (const e of this.enemies.enemies) {
-          if (e.state !== 'dead' && e.position.distanceTo(center) <= ult.radius + 1.0) {
-            if (!e.archetype.isBoss) e.stunTimer = Math.max(e.stunTimer, 1.5);
-            this.dealDamageToEnemy(e, ult.damageMultiplier, 'Thuy', 0.35);
-          }
-        }
-        break;
-      }
-      case 'ocean_breeze_vortex': {
-        this.audio.playBreakthrough();
-        this.audio.playHeal();
-        this.player.hasteTimer = Math.max(this.player.hasteTimer, 7.0);
-        healActiveSquad(this.partyRoster, this.activeSquad, this.player, 0.35);
-        this.applyRadiusDamage(center, ult.radius, ult.damageMultiplier, 'Moc');
-        break;
-      }
-      case 'nine_tail_fox_fire': {
-        this.audio.playLightning(true);
-        this.audio.playElementalReaction('overload');
-        let hits = 0;
-        for (const e of this.enemies.enemies) {
-          if (e.state !== 'dead' && e.position.distanceTo(center) <= ult.radius + 1.0) {
-            hits++;
-            e.burningTimer = Math.max(e.burningTimer, 6.0);
-            e.burningTickTimer = 0.45;
-            this.dealDamageToEnemy(e, ult.damageMultiplier, 'Hoa', 1.0);
-          }
-        }
-        if (hits > 0) {
-          this.player.hp = Math.min(this.player.maxHp, this.player.hp + Math.round(this.player.maxHp * 0.3));
-        }
-        break;
-      }
-      case 'dream_butterfly_storm': {
-        this.audio.playThunderAncestorUlt();
-        for (const e of this.enemies.enemies) {
-          if (e.state !== 'dead' && e.position.distanceTo(center) <= ult.radius + 1.0) {
-            if (!e.archetype.isBoss) e.stunTimer = Math.max(e.stunTimer, 2.2);
-            this.dealDamageToEnemy(e, ult.damageMultiplier, 'Loi', 1.0);
-          }
-        }
-        break;
-      }
-      case 'sunflower_radiance': {
-        this.audio.playBreakthrough();
-        this.audio.playHeal();
-        healActiveSquad(this.partyRoster, this.activeSquad, this.player, 0.25);
-        for (const e of this.enemies.enemies) {
-          if (e.state !== 'dead' && e.position.distanceTo(center) <= ult.radius + 1.1) {
-            if (!e.archetype.isBoss) e.stunTimer = Math.max(e.stunTimer, 2.4);
-            e.defShredTimer = Math.max(e.defShredTimer, 9.0);
-            this.dealDamageToEnemy(e, ult.damageMultiplier, 'Tho', 0.45);
-          }
-        }
-        break;
-      }
-      case 'shadow_velvet_storm': {
-        this.audio.playThunderAncestorUlt();
-        this.vfx.spawnThunderDomain(center, ult.radius * 0.9, 1.8, ult.colorHex);
-        for (const e of this.enemies.enemies) {
-          if (e.state !== 'dead' && e.position.distanceTo(center) <= ult.radius + 1.0) {
-            if (!e.archetype.isBoss) e.stunTimer = Math.max(e.stunTimer, 2.2);
-            this.dealDamageToEnemy(e, ult.damageMultiplier, 'Loi', 0.65);
-          }
-        }
-        break;
-      }
-      case 'bikini_tidal_bloom': {
-        this.audio.playGateOpen();
-        this.audio.playHeal();
-        healActiveSquad(this.partyRoster, this.activeSquad, this.player, 0.32);
-        for (const e of this.enemies.enemies) {
-          if (e.state !== 'dead' && e.position.distanceTo(center) <= ult.radius + 1.0) {
-            if (!e.archetype.isBoss) e.stunTimer = Math.max(e.stunTimer, 1.8);
-            this.dealDamageToEnemy(e, ult.damageMultiplier, 'Thuy', 0.4);
-          }
-        }
-        break;
-      }
-      case 'midnight_cat_inferno': {
-        this.audio.playLightning(true);
-        this.audio.playElementalReaction('overload');
-        let hits = 0;
-        for (const e of this.enemies.enemies) {
-          if (e.state !== 'dead' && e.position.distanceTo(center) <= ult.radius + 1.0) {
-            hits++;
-            e.burningTimer = Math.max(e.burningTimer, 6.0);
-            e.burningTickTimer = 0.45;
-            this.dealDamageToEnemy(e, ult.damageMultiplier, 'Hoa', 0.8);
-          }
-        }
-        if (hits > 0) {
-          this.player.hp = Math.min(this.player.maxHp, this.player.hp + Math.round(this.player.maxHp * 0.28));
-        }
-        break;
-      }
-      case 'sakura_charm_tempest': {
-        this.audio.playBreakthrough();
-        this.audio.playHeal();
-        healActiveSquad(this.partyRoster, this.activeSquad, this.player, 0.35);
-        this.applyRadiusDamage(center, ult.radius, ult.damageMultiplier, 'Moc');
-        break;
-      }
-      case 'amethyst_blade_sanctum': {
-        this.audio.playThunderAncestorUlt();
-        this.vfx.spawnSwordRain(center, ult.radius * 0.9, ult.colorHex);
-        this.player.shieldTimer = Math.max(this.player.shieldTimer, 6.0);
-        for (const e of this.enemies.enemies) {
-          if (e.state !== 'dead' && e.position.distanceTo(center) <= ult.radius + 1.0) {
-            if (!e.archetype.isBoss) e.stunTimer = Math.max(e.stunTimer, 2.4);
-            this.dealDamageToEnemy(e, ult.damageMultiplier, 'Kim', 0.5);
-          }
-        }
-        break;
-      }
-      case 'phoenix_empress_ascension': {
-        this.audio.playBreakthrough();
-        this.audio.playElementalReaction('overload');
-        healActiveSquad(this.partyRoster, this.activeSquad, this.player, 0.35);
-        this.player.shieldTimer = Math.max(this.player.shieldTimer, 6.5);
-        for (const e of this.enemies.enemies) {
-          if (e.state !== 'dead' && e.position.distanceTo(center) <= ult.radius + 1.2) {
-            e.burningTimer = Math.max(e.burningTimer, 6.5);
-            e.burningTickTimer = 0.45;
-            if (!e.archetype.isBoss) e.stunTimer = Math.max(e.stunTimer, 2.2);
-            this.dealDamageToEnemy(e, ult.damageMultiplier, 'Hoa', 0.65);
-          }
-        }
-        break;
-      }
-      case 'abyssal_empress_domain': {
-        this.audio.playThunderAncestorUlt();
-        this.audio.playElementalReaction('melt');
-        for (const e of this.enemies.enemies) {
-          if (e.state !== 'dead' && e.position.distanceTo(center) <= ult.radius + 1.2) {
-            if (!e.archetype.isBoss) e.stunTimer = Math.max(e.stunTimer, 3.0);
-            e.defShredTimer = Math.max(e.defShredTimer, 10.0);
-            this.dealDamageToEnemy(e, ult.damageMultiplier, 'Kim', 0.75);
-          }
-        }
-        break;
-      }
-    }
+    this.applyUltimateSpec(ULTIMATE_SPECS[ult.kind], ult, center);
 
     this.vfx.spawnElementalOrbs(center, 4, ult.colorHex, 8, 5);
     if (this.partyRoster[this.player.classId]) {
       this.partyRoster[this.player.classId].burstEnergy = 0;
     }
+  }
+
+  private applyUltimateSpec(
+    spec: UltimateSpec,
+    ult: { damageMultiplier: number; radius: number; colorHex: number },
+    center: THREE.Vector3
+  ): void {
+    for (const [cue, ...args] of spec.sounds) (this.audio[cue] as (...a: unknown[]) => void)(...args);
+    if (spec.thunderAura) this.vfx.spawnThunderAuraBurst(this.playerPos, ult.colorHex);
+    if (spec.thunderDomain) this.vfx.spawnThunderDomain(center, ult.radius * 0.9, 1.8, ult.colorHex);
+    if (spec.swordRainRadius) this.vfx.spawnSwordRain(center, ult.radius * spec.swordRainRadius, ult.colorHex);
+    if (spec.stormStrikes) {
+      this.activeThunderStorms.push({ center, radius: ult.radius, strikesLeft: spec.stormStrikes, timer: 0 });
+    }
+    if (spec.shieldSeconds) this.player.shieldTimer = Math.max(this.player.shieldTimer, spec.shieldSeconds);
+    if (spec.hasteSeconds) this.player.hasteTimer = Math.max(this.player.hasteTimer, spec.hasteSeconds);
+    if (spec.healSquad) healActiveSquad(this.partyRoster, this.activeSquad, this.player, spec.healSquad);
+
+    let hits = 0;
+    const hit = spec.hit;
+    if (hit) {
+      for (const e of this.enemies.enemies) {
+        if (e.state === 'dead' || e.position.distanceTo(center) > ult.radius + hit.pad) continue;
+        hits += 1;
+        if (hit.stun && !e.archetype.isBoss) e.stunTimer = Math.max(e.stunTimer, hit.stun);
+        if (hit.shred) e.defShredTimer = Math.max(e.defShredTimer, hit.shred);
+        if (hit.burn) {
+          e.burningTimer = Math.max(e.burningTimer, hit.burn);
+          e.burningTickTimer = 0.45;
+        }
+        this.dealDamageToEnemy(e, ult.damageMultiplier, hit.element, hit.critBonus);
+      }
+    }
+    if (spec.area) this.applyRadiusDamage(center, ult.radius, ult.damageMultiplier, spec.area.element);
+
+    const healPct = (spec.healSelf ?? 0) + (spec.lifesteal ? Math.min(spec.lifesteal.max, hits * spec.lifesteal.perHit) : 0);
+    if (healPct > 0) {
+      this.player.hp = Math.min(this.player.maxHp, this.player.hp + Math.round(this.player.maxHp * healPct));
+    }
+    if (spec.toast) this.hud.showToast(spec.toast);
   }
 
   private spawnExtraVfxStyle(
@@ -3482,7 +3220,7 @@ export class GameApp {
   /** [X] Casts either the equipped Immortal Scroll (Bí Kíp) or a Player-Forged Fused Skill (Hợp Kích)! */
   private castExtraSkill(): void {
     if (this.player.hp <= 0 || !this.world || !this.quests.requireInput('ultimate')) return;
-    if (this.extraSkillCd > 0) {
+    if (this.cds.extraSkill > 0) {
       this.hud.pulseSkillError('x');
       return;
     }
@@ -3493,7 +3231,7 @@ export class GameApp {
     }
 
     this.player.mp -= info.mpCost;
-    this.extraSkillCd = info.cooldown;
+    this.cds.extraSkill = info.cooldown;
     this.drawWeaponToHand(3.2);
     this.hengdao?.triggerSlashTrail(0.95);
     this.playerAnimator?.playOnce('castRaise', 0.48, 1.45);
@@ -3576,10 +3314,10 @@ export class GameApp {
   private async quickSwapParty(targetClass: HeroClassId): Promise<void> {
     if (this.mode !== 'playing' || this.isZoneLoading || this.isSwappingParty) return;
     if (this.player.classId === targetClass) return;
-    if (this.partySwapCd > 0) return;
+    if (this.cds.partySwap > 0) return;
     if (!this.quests.requireInput('party') || !this.quests.requireHero(targetClass)) return;
 
-    const activeCds = { skillCds: this.skillCds, ultCd: this.ultCd, chargeCd: this.chargeCd };
+    const activeCds = { skillCds: this.cds.skills, ultCd: this.cds.ult, chargeCd: this.cds.charge };
     const res = swapActivePartyMember(this.partyRoster, this.player, activeCds, targetClass);
     if (!res.swapped) {
       if (res.reason === 'fainted') {
@@ -3591,11 +3329,11 @@ export class GameApp {
     this.isSwappingParty = true;
     try {
       this.cancelChargeSkill(true);
-      this.skillCds = activeCds.skillCds;
-      this.ultCd = activeCds.ultCd;
-      this.chargeCd = activeCds.chargeCd;
-      this.partySwapCd = 0.85;
-      this.invulnTimer = Math.max(this.invulnTimer, 0.35);
+      this.cds.skills = activeCds.skillCds;
+      this.cds.ult = activeCds.ultCd;
+      this.cds.charge = activeCds.chargeCd;
+      this.cds.partySwap = 0.85;
+      this.cds.invuln = Math.max(this.cds.invuln, 0.35);
 
       const hero = HERO_CLASSES[targetClass];
       const badge = ELEMENT_BADGES[hero.element];
@@ -3624,7 +3362,7 @@ export class GameApp {
 
       if (assist.triggered && attackingEnemy && attackingEnemy.state !== 'dead') {
         this.combatFocusTimer = Math.max(this.combatFocusTimer, 8.0);
-        this.invulnTimer = Math.max(this.invulnTimer, 0.85);
+        this.cds.invuln = Math.max(this.cds.invuln, 0.85);
         this.hitStopTimer = Math.max(this.hitStopTimer, 0.11);
         this.combatSlowMoTimer = Math.max(this.combatSlowMoTimer, assist.slowMoDuration);
         this.cameraRig.triggerCinematicZoom(0.45, -8, -1.2);
@@ -3691,7 +3429,7 @@ export class GameApp {
       this.hud.pulseSkillError('5');
       return;
     }
-    if (this.chargeCd > 0) {
+    if (this.cds.charge > 0) {
       this.hud.pulseSkillError('5');
       return;
     }
@@ -3802,7 +3540,7 @@ export class GameApp {
     const res = computeChargedSkillRelease(elapsed);
     const actualMp = Math.min(this.player.mp, res.mpCost);
     this.player.mp = Math.max(0, this.player.mp - actualMp);
-    this.chargeCd = res.cooldown;
+    this.cds.charge = res.cooldown;
 
     const nearest = this.findCombatTarget(res.range);
     if (nearest && this.lockedEnemy === nearest) {
@@ -4242,14 +3980,14 @@ export class GameApp {
 
     const outcome = resolveDefenseOutcome({
       signal,
-      parryActive: this.parryTimer > 0,
-      dodgeActive: this.dodgeWindowTimer > 0,
+      parryActive: this.cds.parryWindow > 0,
+      dodgeActive: this.cds.dodgeWindow > 0,
     });
 
     if (outcome.kind === 'perfect_dodge') {
-      if (this.perfectDodgeCd <= 0) {
-        this.perfectDodgeCd = 0.45;
-        this.dashCd = Math.max(0, this.dashCd - 0.5);
+      if (this.cds.perfectDodge <= 0) {
+        this.cds.perfectDodge = 0.45;
+        this.cds.dash = Math.max(0, this.cds.dash - 0.5);
         this.hitStopTimer = Math.max(this.hitStopTimer, 0.055);
         gainBladeSpirit(this.player, outcome.bladeSpiritGain);
         this.player.mp = Math.min(this.player.maxMp, this.player.mp + outcome.mpGain);
@@ -4267,9 +4005,9 @@ export class GameApp {
     }
 
     if (outcome.kind === 'parried') {
-      this.parryTimer = 0;
-      if (outcome.resetParryCd) this.parryCd = 0;
-      this.invulnTimer = Math.max(this.invulnTimer, 0.55);
+      this.cds.parryWindow = 0;
+      if (outcome.resetParryCd) this.cds.parry = 0;
+      this.cds.invuln = Math.max(this.cds.invuln, 0.55);
       this.hitStopTimer = Math.max(this.hitStopTimer, 0.09);
       this.cameraRig.addShake(0.32);
       sharedStyleUniforms.uImpactPulse.value = Math.max(sharedStyleUniforms.uImpactPulse.value, 0.78);
@@ -4310,9 +4048,9 @@ export class GameApp {
     }
 
     if (outcome.kind === 'guard_broken') {
-      this.parryTimer = 0;
-      this.parryCd = PARRY_GUARD_BREAK_COOLDOWN;
-      this.invulnTimer = 0;
+      this.cds.parryWindow = 0;
+      this.cds.parry = PARRY_GUARD_BREAK_COOLDOWN;
+      this.cds.invuln = 0;
       this.audio.playGuardBreak();
       this.vfx.spawnGuardBreakShatter(this.playerPos);
       this.cameraRig.addShake(0.38);
@@ -4322,7 +4060,7 @@ export class GameApp {
         '#ef4444',
         20
       );
-    } else if (this.invulnTimer > 0) {
+    } else if (this.cds.invuln > 0) {
       return;
     }
 
@@ -4338,7 +4076,7 @@ export class GameApp {
     });
 
     this.player.hp = Math.max(0, this.player.hp - res.amount);
-    this.invulnTimer = 0.35;
+    this.cds.invuln = 0.35;
     this.cameraRig.addShake(0.24);
     this.audio.playHit(false);
     this.hud.spawnFloatingNumber(this.playerPos.clone().add(new THREE.Vector3(0, 2.3, 0)), `-${res.amount}`, '#f43f5e', 19);
@@ -4531,7 +4269,7 @@ export class GameApp {
     }
 
     this.drawWeaponToHand(3.6);
-    this.invulnTimer = Math.max(this.invulnTimer, 0.9);
+    this.cds.invuln = Math.max(this.cds.invuln, 0.9);
     this.hitStopTimer = 0.14;
     this.combatSlowMoTimer = 0.36;
     this.combatFocusTimer = Math.max(this.combatFocusTimer, 8.0);
@@ -4780,16 +4518,16 @@ export class GameApp {
       } else {
         const dist = Math.hypot(this.playerPos.x - p.position.x, this.playerPos.z - p.position.z);
         if (dist <= p.radius + 0.55) {
-          if (this.parryTimer > 0) {
+          if (this.cds.parryWindow > 0) {
             // Deflect enemy projectile right back at the enemy for 2.2x damage!
             p.fromPlayer = true;
             p.velocity.negate().multiplyScalar(1.65);
             p.damage = Math.round(Math.max(p.damage * 2.2, computePlayerAttack(this.player) * 1.4));
             p.color = 0x38bdf8;
             p.life = Math.max(p.life, 2.0);
-            this.parryTimer = 0;
-            this.parryCd = 0;
-            this.invulnTimer = Math.max(this.invulnTimer, 0.35);
+            this.cds.parryWindow = 0;
+            this.cds.parry = 0;
+            this.cds.invuln = Math.max(this.cds.invuln, 0.35);
             this.hitStopTimer = Math.max(this.hitStopTimer, 0.06);
             gainBladeSpirit(this.player, 18);
             this.player.mp = Math.min(this.player.maxMp, this.player.mp + 15);
@@ -5055,6 +4793,735 @@ export class GameApp {
     });
   }
 
+  private tickTribulation(dt: number, simDt: number): void {
+    if (!this.world) return;
+    // Phase 3: Tick Playable Heavenly Tribulation (Độ Kiếp Thiên Lôi & Tâm Ma)
+    const targetTribDark = this.tribulation?.active ? 1.0 : 0.0;
+    sharedStyleUniforms.uTribulationDarkness.value = THREE.MathUtils.lerp(
+      sharedStyleUniforms.uTribulationDarkness.value,
+      targetTribDark,
+      1 - Math.exp(-2.8 * dt)
+    );
+    if (this.tribulation?.active && this.player.hp > 0) {
+      const tribRes = tickTribulationTrial(this.tribulation, simDt, { x: this.playerPos.x, z: this.playerPos.z });
+      if (tribRes.spawnHeartDemon) {
+        const sx = this.playerPos.x + Math.sin(this.playerYaw) * 6.5;
+        const sz = this.playerPos.z + Math.cos(this.playerYaw) * 6.5;
+        this.enemies.spawnHeartDemon(
+          sx,
+          sz,
+          HERO_CLASSES[this.player.classId].modelKey,
+          this.player.maxHp,
+          computePlayerAttack(this.player),
+          this.tribulation.targetRealmName
+        );
+        this.hud.showToast('👁️ TÂM MA PHÂN THÂN XUẤT HIỆN! Hãy chém hạ chính bóng ma của ngươi!');
+      }
+      if (tribRes.spawnWarningAt) {
+        const wPos = new THREE.Vector3(
+          tribRes.spawnWarningAt.x,
+          this.world.getGroundHeight(tribRes.spawnWarningAt.x, tribRes.spawnWarningAt.z),
+          tribRes.spawnWarningAt.z
+        );
+        this.vfx.spawnTelegraph(wPos, tribRes.spawnWarningAt.radius, 1.15, 0, () => { }, 0xa855f7);
+        this.audio.playElectricCrack();
+      }
+      if (tribRes.strikeNowAt) {
+        const sPos = new THREE.Vector3(
+          tribRes.strikeNowAt.x,
+          this.world.getGroundHeight(tribRes.strikeNowAt.x, tribRes.strikeNowAt.z),
+          tribRes.strikeNowAt.z
+        );
+        this.vfx.spawnLightningBolt(sPos, 0xc084fc);
+        this.vfx.spawnShockwave(sPos, tribRes.strikeNowAt.radius * 1.25, 0xa855f7, 0.55);
+        this.cameraRig.addShake(0.42);
+        this.audio.playBreakthrough();
+        const pDist = Math.hypot(this.playerPos.x - sPos.x, this.playerPos.z - sPos.z);
+        if (pDist <= tribRes.strikeNowAt.radius + 0.35) {
+          this.damagePlayer(tribRes.strikeNowAt.damage, 'Loi', 'blue');
+        } else {
+          this.hud.spawnFloatingNumber(
+            this.playerPos.clone().add(new THREE.Vector3(0, 2.4, 0)),
+            `⚡ ĐỘ KIẾP ĐỢT ${tribRes.strikeNowAt.waveNumber}/${this.tribulation.totalWaves}!`,
+            '#fde047',
+            18
+          );
+        }
+      }
+      this.hud.updateTribulationBanner(this.tribulation);
+      if (tribRes.completed) {
+        this.tribulation = null;
+        this.completeBreakthroughNow();
+      }
+    } else if (this.tribulation?.active && this.player.hp <= 0) {
+      this.tribulation = null;
+      this.hud.updateTribulationBanner(null);
+    }
+  }
+
+  private tickCombat(dt: number, simDt: number): void {
+    // Hold-LMB (>0.28s) seamlessly enters 3-Tier Charged Skill on ground (guarded 1-shot per hold -> ZERO spam!)
+    if (
+      this.lmbHolding &&
+      !this.lmbChargeAttempted &&
+      !this.chargeActive &&
+      this.qinggong.mode === 'ground' &&
+      !this.hud.isModalOpen() &&
+      performance.now() - this.lmbDownTime >= 280
+    ) {
+      this.lmbChargeAttempted = true;
+      this.startChargeSkill();
+    }
+
+    this.cds.tick(dt, simDt);
+    this.player.shieldTimer = Math.max(0, this.player.shieldTimer - simDt);
+    this.player.hasteTimer = Math.max(0, this.player.hasteTimer - simDt);
+
+    // Tick off-field party cooldowns & sync active heroine snapshot
+    tickPartyOffField(this.partyRoster, this.player.classId, simDt);
+    const activeMember = this.partyRoster[this.player.classId];
+    if (activeMember) {
+      activeMember.hp = this.player.hp;
+      activeMember.maxHp = this.player.maxHp;
+      activeMember.mp = this.player.mp;
+      activeMember.maxMp = this.player.maxMp;
+      activeMember.skillCds = [...this.cds.skills] as [number, number, number];
+      activeMember.ultCd = this.cds.ult;
+      activeMember.chargeCd = this.cds.charge;
+    }
+
+    this.updateChargeSkill(simDt);
+
+    if (this.comboResetTimer > 0) {
+      this.comboResetTimer -= dt;
+      if (this.comboResetTimer <= 0) this.comboStep = 0;
+    }
+
+    // Flush buffered combat input the exact millisecond cooldown/dash finishes!
+    if (this.bufferedAction) {
+      this.bufferedAction.ttl -= dt;
+      if (this.bufferedAction.ttl <= 0) {
+        this.bufferedAction = null;
+      } else if (this.dashTimer <= 0) {
+        const act = this.bufferedAction.kind;
+        if (act === 'basic' && this.cds.basic <= 0) {
+          this.bufferedAction = null;
+          this.tryBasicAttack();
+        } else if (act === 'vertical' && this.cds.basic <= 0 && this.cds.vertical <= 0) {
+          this.bufferedAction = null;
+          this.tryVerticalAttack();
+        } else if (act === 's1' || act === 's2' || act === 's3') {
+          this.bufferedAction = null;
+          this.castSkill(Number(act[1]) as 1 | 2 | 3);
+        }
+      }
+    }
+
+    if (this.player.hp > 0) {
+      const mpRate = this.mapBuffSpeed ? 11.5 : 8.5;
+      this.player.mp = Math.min(this.player.maxMp, this.player.mp + mpRate * dt);
+      const bladeTick = tickBladeSpirit(this.player, dt);
+      if (bladeTick.reverted) {
+        this.hengdao?.setForm(0);
+        this.hud.showToast('Đao Ý đã cạn — Trảm Yêu Hoành Đao thu về hình thái Tĩnh Đao.');
+      }
+    }
+  }
+
+  private animateLocomotion(dt: number, baseSpeed: number, turnDelta: number, isSprinting: boolean): void {
+    if (!this.world) return;
+    const waterLevel = this.world.waterLevel;
+    const isLavaZone = this.world.liquidStyle === 'lava';
+    // Emit trailing wind streaks while soaring, feather-gliding, or Lăng Ba Vi Bộ water-running!
+    const horizSpd = Math.hypot(this.playerVel.x, this.playerVel.z);
+    if (
+      (this.qinggong.mode === 'soar' && horizSpd > 4.0) ||
+      (this.qinggong.mode === 'air' && this.qinggong.glideActive) ||
+      (this.qinggong.mode === 'water_run' && horizSpd > 5.5)
+    ) {
+      this.windStreakTimer -= dt;
+      if (this.windStreakTimer <= 0) {
+        this.windStreakTimer =
+          this.qinggong.mode === 'water_run'
+            ? 0.075
+            : this.qinggong.mode === 'air'
+              ? 0.14
+              : this.qinggong.soarBoostActive
+                ? 0.045
+                : 0.085;
+        const fwd = new THREE.Vector3(Math.sin(this.playerYaw), 0, Math.cos(this.playerYaw));
+        this.vfx.spawnWindStreak(
+          this.playerPos,
+          fwd,
+          this.qinggong.mode === 'water_run'
+            ? isLavaZone
+              ? 0xfbbf24
+              : 0x5eead4
+            : this.qinggong.soarBoostActive
+              ? 0x38bdf8
+              : 0x99f6e4
+        );
+      }
+    }
+
+    // Smooth animation controller: Ground / Wading / Swimming / Lăng Ba Vi Bộ / Aerial!
+    const speedRatio = horizSpd / Math.max(0.1, baseSpeed);
+    if (this.qinggong.mode === 'swim' || this.qinggong.mode === 'water_run') {
+      this.playerAnimator?.updateWaterState(this.qinggong.mode, horizSpd, this.qinggong.swimBobPhase);
+      this.waterVfxTimer -= dt;
+      if (this.waterVfxTimer <= 0) {
+        const wY = waterLevel ?? this.playerPos.y;
+        if (this.qinggong.mode === 'water_run') {
+          this.waterVfxTimer = 0.16;
+          this.vfx.spawnWaterStepLotus(this.playerPos.x, wY, this.playerPos.z, isLavaZone);
+          this.audio.playWaterStep(true);
+        } else if (horizSpd > 0.45) {
+          this.waterVfxTimer = 0.34;
+          this.vfx.spawnWaterRipple(this.playerPos.x, wY, this.playerPos.z, 2.45);
+          this.audio.playSwimStroke();
+        } else {
+          this.waterVfxTimer = 0.82;
+          this.vfx.spawnWaterRipple(this.playerPos.x, wY, this.playerPos.z, 1.85);
+        }
+      }
+    } else if (this.qinggong.mode === 'ground') {
+      this.playerAnimator?.updateLocomotion(speedRatio);
+      // Rhythmic surface-aware footstep SFX + shallow water wading ripples!
+      if (horizSpd > 1.8 && this.dashTimer <= 0) {
+        this.footstepTimer -= dt;
+        if (this.footstepTimer <= 0) {
+          this.footstepTimer = isSprinting ? 0.27 : 0.39;
+          if (this.qinggong.isWading && waterLevel !== undefined) {
+            this.vfx.spawnWaterRipple(this.playerPos.x, waterLevel, this.playerPos.z, 1.65);
+            this.audio.playWaterStep(false);
+          } else {
+            const surface = !this.world.isOpenWorld
+              ? 'stone'
+              : this.currentZoneId === 'snow_peaks'
+                ? 'snow'
+                : Math.hypot(this.playerPos.x, this.playerPos.z) < 25
+                  ? 'stone'
+                  : 'grass';
+            this.audio.playFootstep(surface, isSprinting);
+          }
+        }
+      } else {
+        this.footstepTimer = 0.08;
+      }
+    } else {
+      this.playerAnimator?.updateAerialState(
+        this.qinggong.mode,
+        horizSpd,
+        this.qinggong.soarBoostActive,
+        this.qinggong.glideActive
+      );
+    }
+
+    // Dynamic FOV: tight dramatic zoom-in during Charged Skill, or boost when dashing/soaring/Lăng Ba Vi Bộ!
+    if (this.chargeActive) {
+      this.cameraRig.setChargeZoom(this.chargeElapsed / CHARGE_MAX_SECONDS);
+    } else {
+      this.cameraRig.setBoostFov(
+        this.dashTimer > 0 ||
+        this.qinggong.mode === 'water_run' ||
+        (isSprinting && speedRatio > 0.7) ||
+        this.qinggong.soarBoostActive ||
+        (this.qinggong.mode === 'soar' && horizSpd > 12) ||
+        this.player.bladeForm === 2
+      );
+    }
+
+    // Graceful banking & pitch for Soaring, Lăng Ba Vi Bộ water-skimming, and Horizontal Swimming!
+    const bankScale =
+      this.qinggong.mode === 'soar' ? 0.22 : this.qinggong.mode === 'water_run' ? 0.16 : 0.09;
+    const maxBank =
+      this.qinggong.mode === 'soar' ? 0.34 : this.qinggong.mode === 'water_run' ? 0.22 : 0.08;
+    const swimRoll =
+      this.qinggong.mode === 'swim' && horizSpd > 0.45
+        ? Math.sin(this.qinggong.swimBobPhase) * 0.14
+        : 0;
+    const targetBank =
+      THREE.MathUtils.clamp(-turnDelta * bankScale * Math.min(1.5, speedRatio), -maxBank, maxBank) + swimRoll;
+    const targetFlightPitch =
+      this.qinggong.mode === 'swim'
+        ? horizSpd > 0.45
+          ? 0.92 // Sleek horizontal breaststroke/freestyle swim posture!
+          : 0.14 // Gentle upright treading water posture
+        : this.qinggong.mode === 'water_run'
+          ? 0.24 // Agile forward Wuxia Lăng Ba Vi Bộ sprint lean!
+          : this.qinggong.mode === 'air' && this.qinggong.glideActive
+            ? horizSpd > 1.5
+              ? 0.15
+              : 0.05
+            : this.qinggong.mode === 'soar' && horizSpd > 3.5
+              ? this.qinggong.soarBoostActive
+                ? 0.34
+                : 0.22
+              : 0;
+    this.currentBankAngle = THREE.MathUtils.lerp(this.currentBankAngle, targetBank, 1 - Math.exp(-10 * dt));
+    this.currentFlightPitch = THREE.MathUtils.lerp(this.currentFlightPitch, targetFlightPitch, 1 - Math.exp(-8.5 * dt));
+    if (this.playerAuraRing) {
+      this.playerAuraRing.visible =
+        this.qinggong.mode === 'ground' &&
+        !this.qinggong.isWading &&
+        this.graphicsQuality !== 'ultra';
+    }
+    if (this.playerVisualTilt) {
+      this.playerVisualTilt.rotation.z = this.currentBankAngle;
+      this.playerVisualTilt.rotation.x = this.currentFlightPitch;
+    }
+  }
+
+  private updateLocomotion(dt: number): void {
+    if (!this.world) return;
+    // =====================================================================
+    // FLUID AAA LOCOMOTION + WHERE WINDS MEET QINGGONG JUMP / FLIGHT / PLUNGE
+    // =====================================================================
+    let turnDelta = 0;
+    const cls = HERO_CLASSES[this.player.classId];
+    const hasteFactor = this.player.hasteTimer > 0 ? 1.25 : 1.0;
+    const altarSpdFactor = this.mapBuffSpeed ? 1.2 : 1.0;
+    const slowFactor = this.frostSlowTimer > 0 ? 0.68 : 1.0;
+    const shiftHeld = this.keys.has('ShiftLeft') || this.keys.has('ShiftRight');
+    const isSprinting =
+      shiftHeld &&
+      this.qinggong.mode === 'ground' &&
+      !this.playerAnimator?.isLocked() &&
+      this.dashTimer <= 0;
+    const sprintFactor = isSprinting ? 1.48 : 1.0;
+    const groundMaxSpd = cls.moveSpeed * hasteFactor * altarSpdFactor * slowFactor * sprintFactor;
+
+    if (this.player.hp > 0 && !this.hud.isModalOpen()) {
+      this.waterToastCd = Math.max(0, this.waterToastCd - dt);
+      const move = this.getInputDirection();
+      const groundY =
+        this.world.getWalkableHeight?.(this.playerPos.x, this.playerPos.z, this.playerPos.y) ??
+        this.world.getGroundHeight(this.playerPos.x, this.playerPos.z);
+      const liquidStyle = this.world.liquidStyle ?? 'none';
+      const waterLevel = this.world.waterLevel;
+      const isLavaZone = liquidStyle === 'lava';
+
+      // Step vertical Qinggong, Water Buoyancy, Swimming & Lăng Ba Vi Bộ (Thủy Thượng Phiêu) physics!
+      const qRes = stepQinggongPhysics(this.qinggong, {
+        dt,
+        currentY: this.playerPos.y,
+        groundY,
+        isOpenWorld: this.world.isOpenWorld,
+        moveLen: move.length(),
+        cameraPitch: this.cameraRig.pitch,
+        ascendHeld: this.keys.has('Space'),
+        descendHeld: this.keys.has('ControlLeft') || this.keys.has('ControlRight'),
+        boostHeld: shiftHeld,
+        waterLevel,
+        liquidStyle,
+      });
+
+      if (qRes.enteredWater) {
+        this.vfx.spawnWaterSplash(
+          this.playerPos.x,
+          qRes.waterSurfaceY,
+          this.playerPos.z,
+          qRes.splashStrength,
+          isLavaZone
+        );
+        this.audio.playWaterSplash(qRes.splashStrength);
+        if (qRes.splashStrength > 0.65) {
+          this.cameraRig.addShake(0.18 * qRes.splashStrength);
+        }
+        if (this.qinggong.mode === 'swim' && this.waterToastCd <= 0) {
+          this.waterToastCd = 6.0;
+          this.hud.showToast('🌊 Đang bơi! Giữ [Shift] + Di chuyển để thi triển Lăng Ba Vi Bộ · [Space] Nhảy khỏi nước!');
+        }
+      }
+
+      if (qRes.waterRunStarted) {
+        this.vfx.spawnWaterStepLotus(this.playerPos.x, qRes.waterSurfaceY, this.playerPos.z, isLavaZone);
+        this.vfx.spawnWaterSplash(this.playerPos.x, qRes.waterSurfaceY, this.playerPos.z, 0.56, isLavaZone);
+        this.audio.playWaterStep(true);
+        if (this.waterToastCd <= 0) {
+          this.waterToastCd = 4.5;
+          this.hud.spawnFloatingNumber(
+            this.playerPos.clone().add(new THREE.Vector3(0, 2.3, 0)),
+            isLavaZone ? '🔥 Đạp Hỏa Lăng Ba!' : '🪷 Lăng Ba Vi Bộ!',
+            isLavaZone ? '#fbbf24' : '#5eead4',
+            18
+          );
+        }
+      }
+
+      if (qRes.lavaBurned) {
+        this.vfx.spawnWaterSplash(this.playerPos.x, qRes.waterSurfaceY, this.playerPos.z, 0.65, true);
+        this.audio.playLavaSizzle();
+        this.damagePlayer(Math.max(8, Math.round(this.player.maxHp * 0.06)), 'Hoa');
+        if (this.waterToastCd <= 0) {
+          this.waterToastCd = 3.0;
+          this.hud.showToast('🔥 Nham thạch bỏng rát! Giữ [Shift] Lăng Ba Vi Bộ hoặc [Space]/[G] Khinh Công!');
+        }
+      }
+
+      if (qRes.staminaDepleted) {
+        this.hud.showToast(
+          this.qinggong.mode === 'swim'
+            ? 'Khí Lực Lăng Ba đã cạn — Hạ xuống bơi lội hồi phục!'
+            : 'Khí Lực Khinh Công đã cạn — Đang hạ cánh hồi phục!'
+        );
+      }
+
+      const waterSpeedFactor =
+        this.qinggong.mode === 'water_run'
+          ? 1.62
+          : this.qinggong.mode === 'swim'
+            ? 0.54
+            : this.qinggong.isWading
+              ? 0.82
+              : 1.0;
+      const baseMoveSpd = cls.moveSpeed * hasteFactor * altarSpdFactor * slowFactor;
+      const activeMaxSpd =
+        this.qinggong.mode === 'soar'
+          ? Math.max(groundMaxSpd, qRes.soarSpeed)
+          : this.qinggong.mode === 'plunge'
+            ? 3.0
+            : this.qinggong.mode === 'water_run' || this.qinggong.mode === 'swim'
+              ? baseMoveSpd * waterSpeedFactor
+              : groundMaxSpd * waterSpeedFactor;
+
+      if (this.dashTimer > 0) {
+        this.dashTimer -= dt;
+        this.playerVel.copy(this.dashDir).multiplyScalar(17.8);
+      } else {
+        const swingFactor = this.chargeActive
+          ? 0.36
+          : this.playerAnimator?.isLocked() && this.qinggong.mode === 'ground'
+            ? 0.65
+            : 1.0;
+        const desiredVx = move.x * activeMaxSpd * swingFactor;
+        const desiredVz = move.z * activeMaxSpd * swingFactor;
+
+        const isOnIce =
+          liquidStyle === 'ice' &&
+          waterLevel !== undefined &&
+          this.qinggong.mode === 'ground' &&
+          groundY <= waterLevel + 0.08;
+        const accelRate =
+          this.qinggong.mode === 'soar'
+            ? 8.5
+            : this.qinggong.mode === 'swim'
+              ? 7.5
+              : this.qinggong.mode === 'water_run'
+                ? 16
+                : isOnIce
+                  ? 10.5
+                  : this.qinggong.mode === 'air'
+                    ? 14
+                    : move.lengthSq() > 0.001
+                      ? 36
+                      : 26;
+        const lerpT = 1 - Math.exp(-accelRate * dt);
+        this.playerVel.x = THREE.MathUtils.lerp(this.playerVel.x, desiredVx, lerpT);
+        this.playerVel.z = THREE.MathUtils.lerp(this.playerVel.z, desiredVz, lerpT);
+
+        if (move.lengthSq() > 0.001 && (!this.playerAnimator?.isLocked() || this.qinggong.mode !== 'ground')) {
+          const targetYaw = Math.atan2(move.x, move.z);
+          let diff = targetYaw - this.playerYaw;
+          while (diff > Math.PI) diff -= Math.PI * 2;
+          while (diff < -Math.PI) diff += Math.PI * 2;
+          const turnRate =
+            this.qinggong.mode === 'soar' ? 8.5 : this.qinggong.mode === 'swim' ? 7.2 : 13.5;
+          const stepYaw = diff * Math.min(1, dt * turnRate);
+          this.playerYaw += stepYaw;
+          turnDelta = diff;
+        }
+      }
+
+      // Decay combat lunge velocity smoothly
+      this.lungeVel.multiplyScalar(Math.exp(-13 * dt));
+
+      this.playerPos.x += (this.playerVel.x + this.lungeVel.x) * dt;
+      this.playerPos.z += (this.playerVel.z + this.lungeVel.z) * dt;
+
+      // Always resolve 3D height-aware collisions: blocks walls, cliffs, boulders, trees & pavilions at their true height,
+      // while allowing flight cleanly ABOVE low rocks/trees and standing cleanly ON TOP of walkable boulders/cliffs!
+      const resolved = resolveCircleCollisions(
+        this.playerPos.x,
+        this.playerPos.z,
+        0.55,
+        this.world.colliders,
+        qRes.nextY
+      );
+      this.playerPos.x = resolved.x;
+      this.playerPos.z = resolved.z;
+
+      // Keep player smoothly inside the vast Open Zone playable boundary even while flying or swimming!
+      if (this.world.isOpenWorld) {
+        const rMax = OPEN_ZONE_PLAYABLE_RADIUS - 3;
+        const distFromOrigin = Math.hypot(this.playerPos.x, this.playerPos.z);
+        if (distFromOrigin > rMax) {
+          const s = rMax / distFromOrigin;
+          this.playerPos.x *= s;
+          this.playerPos.z *= s;
+        }
+      }
+
+      const rawFinalGroundY =
+        this.world.getWalkableHeight?.(this.playerPos.x, this.playerPos.z, qRes.nextY) ??
+        this.world.getGroundHeight(this.playerPos.x, this.playerPos.z);
+      const finalGroundY =
+        liquidStyle === 'ice' && waterLevel !== undefined
+          ? Math.max(rawFinalGroundY, waterLevel)
+          : rawFinalGroundY;
+      this.playerPos.y = Math.max(finalGroundY, qRes.nextY);
+
+      // Handle Landing & Aerial Plunge Slam AoE Impact (with 6s Lightning/Damage Cooldown!)
+      if (qRes.landed) {
+        if (qRes.plungeImpactMultiplier > 0) {
+          const plungeRes = resolvePlungeImpact(qRes.plungeImpactMultiplier, this.cds.plungeLightning);
+          if (plungeRes.spawnsLightning && plungeRes.dealsDamage) {
+            this.cds.plungeLightning = plungeRes.nextCooldown;
+            const bladeCfg = BLADE_FORMS[this.player.bladeForm];
+            const plungeCol = this.player.bladeForm > 0 ? bladeCfg.colorHex : 0xa855f7;
+            this.audio.playLightning(true);
+            this.cameraRig.addShake(0.42);
+            this.vfx.spawnLightningBolt(this.playerPos, plungeCol, 1.4, true);
+            this.vfx.spawnThunderDomain(this.playerPos, 6.2, 1.25, plungeCol);
+            this.vfx.spawnShockwave(this.playerPos, 6.2, plungeCol, 0.65);
+            this.vfx.spawnBurst(this.playerPos.clone().add(new THREE.Vector3(0, 0.6, 0)), plungeCol, 24);
+            this.playerAnimator?.playOnce('attack3', 0.34, 1.5, 0.05);
+            this.applyRadiusDamage(this.playerPos, 5.6, qRes.plungeImpactMultiplier, 'Loi');
+            gainBladeSpirit(this.player, 24);
+          } else {
+            // On cooldown: clean drop landing only — ZERO lightning VFX and ZERO AoE damage!
+            this.vfx.spawnAirStepRing(this.playerPos, 0xcbd5e1, 1.45);
+            this.playerAnimator?.playOnce('attack3', 0.26, 1.6, 0.05);
+            this.hud.spawnFloatingNumber(
+              this.playerPos.clone().add(new THREE.Vector3(0, 2.2, 0)),
+              `⏳ Không Trung Trảm hồi chiêu (${this.cds.plungeLightning.toFixed(1)}s)`,
+              '#94a3b8',
+              15
+            );
+          }
+        } else {
+          this.vfx.spawnAirStepRing(this.playerPos, 0xcbd5e1, 1.35);
+        }
+      }
+
+      this.animateLocomotion(dt, cls.moveSpeed, turnDelta, isSprinting);
+    } else {
+      this.playerVel.multiplyScalar(Math.exp(-18 * dt));
+      this.playerAnimator?.updateLocomotion(0);
+    }
+
+    if (this.playerRoot) {
+      this.playerRoot.position.copy(this.playerPos);
+      this.playerRoot.rotation.y = this.playerYaw;
+    }
+    // Restrained realistic front face key-fill (preserves deep PBR shadow contrast!)
+    this.playerFillLight.position.set(
+      this.playerPos.x + Math.sin(this.playerYaw) * 1.45,
+      this.playerPos.y + 1.95,
+      this.playerPos.z + Math.cos(this.playerYaw) * 1.45
+    );
+    this.playerFillLight.intensity = this.timeOfDay === 'night' ? 0.58 : this.timeOfDay === 'sunset' ? 0.44 : 0.34;
+    if (this.playerShieldMesh) {
+      this.playerShieldMesh.visible = this.player.shieldTimer > 0;
+      this.playerShieldMesh.rotation.y += dt * 1.6;
+    }
+    this.playerAnimator?.update(dt);
+    if (this.weaponMount === 'hand' && this.weaponDrawTimer < 500) {
+      this.weaponDrawTimer = Math.max(0, this.weaponDrawTimer - dt);
+      if (this.weaponDrawTimer <= 0 && !this.playerAnimator?.isLocked()) {
+        this.attachHengdaoTo('back', true);
+      }
+    }
+    this.hengdao?.update(dt);
+  }
+
+  private updateEnemies(dt: number, bossGateLocked: boolean): void {
+    if (!this.world) return;
+    const bp = this.world.blueprint;
+    this.enemies.update(
+      dt,
+      this.playerPos,
+      this.player.hp > 0,
+      this.world.colliders,
+      bp.bossBounds,
+      bossGateLocked,
+      this.player.difficulty,
+      {
+        onMeleeHitPlayer: (enemy, dmg, signal) => this.damagePlayer(dmg, enemy.archetype.element, signal, enemy),
+        onSkillHitPlayer: (dmg, elem, signal, attacker) => this.damagePlayer(dmg, elem, signal, attacker),
+        onAttackSignal: (signal) => this.audio.playAttackWarning(signal),
+        onBossSummonMinions: (origin) => {
+          const count = this.player.difficulty === 'dia_nguc' ? 3 : 2;
+          const bossSpawn = bp.enemySpawns.find((s) => s.kind === 'boss');
+          const hs = bossSpawn?.hpScale ?? 1.5;
+          const as = bossSpawn?.atkScale ?? 1.3;
+          for (let i = 0; i < count; i++) {
+            const ox = (i - (count - 1) * 0.5) * 3.5;
+            this.enemies.spawnQuickSummon(`summon-${i}-${Date.now()}`, i % 2 === 0 ? 'rogue' : 'minion', origin.x + ox, origin.z + 2.5, hs, as);
+          }
+        },
+        onBossRoarToast: (text) => {
+          this.hud.showToast(text);
+          this.cameraRig.addShake(0.32);
+        },
+        onSkillCallout: (pos, text, colorCss) => {
+          this.hud.spawnFloatingNumber(pos.clone().add(new THREE.Vector3(0, 2.55, 0)), text, colorCss, 15);
+        },
+      },
+      this.world.isOpenWorld
+    );
+  }
+
+  private validateLockTarget(): void {
+    // Validate Target Lock-On (auto-clear if target died or fled > 34m)
+    if (this.lockedEnemy) {
+      const lockDist = Math.hypot(
+        this.lockedEnemy.position.x - this.playerPos.x,
+        this.lockedEnemy.position.z - this.playerPos.z
+      );
+      if (this.lockedEnemy.state === 'dead' || lockDist > 34) {
+        this.lockedEnemy = null;
+        this.cameraRig.setLockTarget(null);
+      }
+    }
+  }
+
+  private tickEnemyStatus(simDt: number): void {
+    // Tick Genshin Elemental Auras, Superconduct DEF Shred & Burning DoT on alive enemies!
+    for (const e of this.enemies.enemies) {
+      if (e.state === 'dead') continue;
+      if (e.auraTimer > 0) {
+        e.auraTimer = Math.max(0, e.auraTimer - simDt);
+        if (e.auraTimer <= 0) e.auraElement = null;
+      }
+      if (e.defShredTimer > 0) {
+        e.defShredTimer = Math.max(0, e.defShredTimer - simDt);
+      }
+      if (e.burningTimer > 0) {
+        e.burningTimer = Math.max(0, e.burningTimer - simDt);
+        e.burningTickTimer -= simDt;
+        if (e.burningTickTimer <= 0) {
+          e.burningTickTimer = 0.65;
+          const burnDmg = Math.max(6, Math.round(computePlayerAttack(this.player) * 0.42));
+          const { killed } = this.enemies.damageEnemy(e, burnDmg);
+          this.vfx.spawnBurst(e.position.clone().add(new THREE.Vector3(0, 1.1, 0)), 0xf97316, 4);
+          this.hud.spawnFloatingNumber(
+            e.position.clone().add(new THREE.Vector3((Math.random() - 0.5) * 0.5, e.archetype.targetHeight + 0.25, 0)),
+            `🔥 ${burnDmg}`,
+            '#fb923c',
+            15
+          );
+          if (killed) this.onEnemyKilled(e);
+        }
+      }
+    }
+  }
+
+  private refreshHud(dt: number, boss: EnemyEntity | undefined, playerInBossZone: boolean): void {
+    if (!this.world) return;
+    const bp = this.world.blueprint;
+    // Throttle DOM HUD updates (~15 Hz) and 2D Minimap redraws (~12 Hz) to avoid 60 FPS layout/paint overhead!
+    this.hudAccumTime += dt;
+    if (this.hudAccumTime >= 0.066 || this.chargeActive) {
+      this.hudAccumTime = 0;
+      const interact = this.hud.isModalOpen() ? null : this.findNearestInteractable();
+      const chargeEval = evaluateChargeTier(this.chargeElapsed);
+      this.hud.updateHud(
+        this.player,
+        bp,
+        {
+          rmb: this.cds.vertical,
+          s1: this.cds.skills[0],
+          s2: this.cds.skills[1],
+          s3: this.cds.skills[2],
+          ult: this.cds.ult,
+          charge: this.cds.charge,
+          extra: this.cds.extraSkill,
+          parry: this.cds.parry,
+          parryActive: this.cds.parryWindow > 0,
+          dash: this.cds.dash,
+        },
+        interact?.label ?? null,
+        boss,
+        playerInBossZone,
+        this.world.isOpenWorld ? this.currentRegionName : undefined,
+        this.timeOfDay,
+        {
+          stamina: this.qinggong.stamina,
+          maxStamina: this.qinggong.maxStamina,
+          mode: this.qinggong.mode,
+          altitude: Math.max(0, this.playerPos.y - this.world.getGroundHeight(this.playerPos.x, this.playerPos.z)),
+          isWading: this.qinggong.isWading,
+          gliding: this.qinggong.glideActive,
+          liquidStyle: this.world.liquidStyle ?? 'none',
+        },
+        {
+          active: this.chargeActive,
+          progress: chargeEval.progress,
+          tier: chargeEval.tier,
+          inPerfectWindow: chargeEval.inPerfectWindow,
+        },
+        this.partyRoster,
+        this.activeSquad
+      );
+      this.hud.setCombatHudFocus(this.combatFocusTimer > 0 || playerInBossZone || Boolean(this.tribulation?.active));
+    }
+    this.hud.updateWorldOverlays(dt, this.camera, this.enemies.enemies, this.lockedEnemy);
+    this.minimapAccumTime += dt;
+    if (this.minimapAccumTime >= 0.083) {
+      this.minimapAccumTime = 0;
+      this.hud.renderMinimap(
+        bp,
+        this.world.minimapRooms,
+        this.playerPos,
+        this.playerYaw,
+        this.world.elder.position,
+        this.world.chests,
+        this.enemies.enemies,
+        this.world.nextMapPortal.active,
+        this.world.shrines,
+        this.world.altars,
+        this.world.waypoints,
+        this.world.zonePortals,
+        this.enemies.pendingSpawns,
+        this.world.isOpenWorld ? this.questWorld.getMarkers() : []
+      );
+    }
+  }
+
+  private updateTitleScene(dt: number): void {
+    sharedStyleUniforms.uTime.value = this.elapsed;
+    this.updateWorldAnimations(dt);
+    this.playerAnimator?.update(dt);
+    const previewStage = Math.floor((this.elapsed / 3.2) % 3) as 0 | 1 | 2;
+    this.hengdao?.setForm(previewStage);
+    this.hengdao?.update(dt);
+    if (this.playerRoot) {
+      const ret = this.heroSelectReturnState;
+      const anchorX = ret ? ret.pos.x : 0;
+      const anchorZ = ret ? ret.pos.z : 5.0;
+      const waterFloor =
+        this.world?.liquidStyle && this.world.liquidStyle !== 'none' && this.world.waterLevel !== undefined
+          ? this.world.waterLevel + 0.08
+          : -Infinity;
+      const titleY = ret
+        ? Math.max(ret.pos.y, waterFloor)
+        : this.world
+          ? this.world.getGroundHeight(0, 5.0)
+          : 0;
+      this.playerRoot.position.set(anchorX, titleY, anchorZ);
+      this.playerRoot.rotation.y = Math.sin(this.elapsed * 0.55) * 0.65;
+      this.playerFillLight.position.set(anchorX + 0.3, titleY + 1.85, anchorZ + 1.4);
+      this.camera.position.set(anchorX + 0.35, titleY + 1.42, anchorZ + 2.55);
+      this.camera.lookAt(anchorX, titleY + 1.05, anchorZ);
+    } else {
+      this.camera.position.set(0.35, 1.42, 7.55);
+      this.camera.lookAt(0, 1.05, 5.0);
+    }
+    this.audio.updateBgm(dt, false, true);
+    this.renderScene();
+  }
+
   private loop(now: number): void {
     requestAnimationFrame((t) => this.loop(t));
     const dt = Math.min(0.05, Math.max(0.001, (now - this.lastTime) / 1000));
@@ -5062,36 +5529,7 @@ export class GameApp {
     this.elapsed += dt;
 
     if (this.mode === 'title') {
-      sharedStyleUniforms.uTime.value = this.elapsed;
-      this.updateWorldAnimations(dt);
-      this.playerAnimator?.update(dt);
-      const previewStage = Math.floor((this.elapsed / 3.2) % 3) as 0 | 1 | 2;
-      this.hengdao?.setForm(previewStage);
-      this.hengdao?.update(dt);
-      if (this.playerRoot) {
-        const ret = this.heroSelectReturnState;
-        const anchorX = ret ? ret.pos.x : 0;
-        const anchorZ = ret ? ret.pos.z : 5.0;
-        const waterFloor =
-          this.world?.liquidStyle && this.world.liquidStyle !== 'none' && this.world.waterLevel !== undefined
-            ? this.world.waterLevel + 0.08
-            : -Infinity;
-        const titleY = ret
-          ? Math.max(ret.pos.y, waterFloor)
-          : this.world
-            ? this.world.getGroundHeight(0, 5.0)
-            : 0;
-        this.playerRoot.position.set(anchorX, titleY, anchorZ);
-        this.playerRoot.rotation.y = Math.sin(this.elapsed * 0.55) * 0.65;
-        this.playerFillLight.position.set(anchorX + 0.3, titleY + 1.85, anchorZ + 1.4);
-        this.camera.position.set(anchorX + 0.35, titleY + 1.42, anchorZ + 2.55);
-        this.camera.lookAt(anchorX, titleY + 1.05, anchorZ);
-      } else {
-        this.camera.position.set(0.35, 1.42, 7.55);
-        this.camera.lookAt(0, 1.05, 5.0);
-      }
-      this.audio.updateBgm(dt, false, true);
-      this.renderScene();
+      this.updateTitleScene(dt);
       return;
     }
 
@@ -5117,545 +5555,9 @@ export class GameApp {
         sharedStyleUniforms.uImpactPulse.value = Math.max(0, sharedStyleUniforms.uImpactPulse.value - dt * 3.8);
       }
 
-      // Phase 3: Tick Playable Heavenly Tribulation (Độ Kiếp Thiên Lôi & Tâm Ma)
-      const targetTribDark = this.tribulation?.active ? 1.0 : 0.0;
-      sharedStyleUniforms.uTribulationDarkness.value = THREE.MathUtils.lerp(
-        sharedStyleUniforms.uTribulationDarkness.value,
-        targetTribDark,
-        1 - Math.exp(-2.8 * dt)
-      );
-      if (this.tribulation?.active && this.player.hp > 0) {
-        const tribRes = tickTribulationTrial(this.tribulation, simDt, { x: this.playerPos.x, z: this.playerPos.z });
-        if (tribRes.spawnHeartDemon) {
-          const sx = this.playerPos.x + Math.sin(this.playerYaw) * 6.5;
-          const sz = this.playerPos.z + Math.cos(this.playerYaw) * 6.5;
-          this.enemies.spawnHeartDemon(
-            sx,
-            sz,
-            HERO_CLASSES[this.player.classId].modelKey,
-            this.player.maxHp,
-            computePlayerAttack(this.player),
-            this.tribulation.targetRealmName
-          );
-          this.hud.showToast('👁️ TÂM MA PHÂN THÂN XUẤT HIỆN! Hãy chém hạ chính bóng ma của ngươi!');
-        }
-        if (tribRes.spawnWarningAt) {
-          const wPos = new THREE.Vector3(
-            tribRes.spawnWarningAt.x,
-            this.world.getGroundHeight(tribRes.spawnWarningAt.x, tribRes.spawnWarningAt.z),
-            tribRes.spawnWarningAt.z
-          );
-          this.vfx.spawnTelegraph(wPos, tribRes.spawnWarningAt.radius, 1.15, 0, () => { }, 0xa855f7);
-          this.audio.playElectricCrack();
-        }
-        if (tribRes.strikeNowAt) {
-          const sPos = new THREE.Vector3(
-            tribRes.strikeNowAt.x,
-            this.world.getGroundHeight(tribRes.strikeNowAt.x, tribRes.strikeNowAt.z),
-            tribRes.strikeNowAt.z
-          );
-          this.vfx.spawnLightningBolt(sPos, 0xc084fc);
-          this.vfx.spawnShockwave(sPos, tribRes.strikeNowAt.radius * 1.25, 0xa855f7, 0.55);
-          this.cameraRig.addShake(0.42);
-          this.audio.playBreakthrough();
-          const pDist = Math.hypot(this.playerPos.x - sPos.x, this.playerPos.z - sPos.z);
-          if (pDist <= tribRes.strikeNowAt.radius + 0.35) {
-            this.damagePlayer(tribRes.strikeNowAt.damage, 'Loi', 'blue');
-          } else {
-            this.hud.spawnFloatingNumber(
-              this.playerPos.clone().add(new THREE.Vector3(0, 2.4, 0)),
-              `⚡ ĐỘ KIẾP ĐỢT ${tribRes.strikeNowAt.waveNumber}/${this.tribulation.totalWaves}!`,
-              '#fde047',
-              18
-            );
-          }
-        }
-        this.hud.updateTribulationBanner(this.tribulation);
-        if (tribRes.completed) {
-          this.tribulation = null;
-          this.completeBreakthroughNow();
-        }
-      } else if (this.tribulation?.active && this.player.hp <= 0) {
-        this.tribulation = null;
-        this.hud.updateTribulationBanner(null);
-      }
-
-      // Hold-LMB (>0.28s) seamlessly enters 3-Tier Charged Skill on ground (guarded 1-shot per hold -> ZERO spam!)
-      if (
-        this.lmbHolding &&
-        !this.lmbChargeAttempted &&
-        !this.chargeActive &&
-        this.qinggong.mode === 'ground' &&
-        !this.hud.isModalOpen() &&
-        performance.now() - this.lmbDownTime >= 280
-      ) {
-        this.lmbChargeAttempted = true;
-        this.startChargeSkill();
-      }
-
-      this.basicCd = Math.max(0, this.basicCd - simDt);
-      this.verticalCd = Math.max(0, this.verticalCd - simDt);
-      this.plungeLightningCd = Math.max(0, this.plungeLightningCd - simDt);
-      this.dashCd = Math.max(0, this.dashCd - simDt);
-      this.dodgeWindowTimer = Math.max(0, this.dodgeWindowTimer - dt);
-      this.perfectDodgeCd = Math.max(0, this.perfectDodgeCd - dt);
-      this.parryTimer = Math.max(0, this.parryTimer - dt);
-      this.parryCd = Math.max(0, this.parryCd - simDt);
-      this.partySwapCd = Math.max(0, this.partySwapCd - dt);
-      this.chargeCd = Math.max(0, this.chargeCd - simDt);
-      this.invulnTimer = Math.max(0, this.invulnTimer - simDt);
-      this.player.shieldTimer = Math.max(0, this.player.shieldTimer - simDt);
-      this.player.hasteTimer = Math.max(0, this.player.hasteTimer - simDt);
-      for (let i = 0; i < 3; i++) this.skillCds[i] = Math.max(0, this.skillCds[i] - simDt);
-      this.ultCd = Math.max(0, this.ultCd - simDt);
-      this.extraSkillCd = Math.max(0, this.extraSkillCd - simDt);
-
-      // Tick off-field party cooldowns & sync active heroine snapshot
-      tickPartyOffField(this.partyRoster, this.player.classId, simDt);
-      const activeMember = this.partyRoster[this.player.classId];
-      if (activeMember) {
-        activeMember.hp = this.player.hp;
-        activeMember.maxHp = this.player.maxHp;
-        activeMember.mp = this.player.mp;
-        activeMember.maxMp = this.player.maxMp;
-        activeMember.skillCds = [...this.skillCds] as [number, number, number];
-        activeMember.ultCd = this.ultCd;
-        activeMember.chargeCd = this.chargeCd;
-      }
-
-      this.updateChargeSkill(simDt);
-
-      if (this.comboResetTimer > 0) {
-        this.comboResetTimer -= dt;
-        if (this.comboResetTimer <= 0) this.comboStep = 0;
-      }
-
-      // Flush buffered combat input the exact millisecond cooldown/dash finishes!
-      if (this.bufferedAction) {
-        this.bufferedAction.ttl -= dt;
-        if (this.bufferedAction.ttl <= 0) {
-          this.bufferedAction = null;
-        } else if (this.dashTimer <= 0) {
-          const act = this.bufferedAction.kind;
-          if (act === 'basic' && this.basicCd <= 0) {
-            this.bufferedAction = null;
-            this.tryBasicAttack();
-          } else if (act === 'vertical' && this.basicCd <= 0 && this.verticalCd <= 0) {
-            this.bufferedAction = null;
-            this.tryVerticalAttack();
-          } else if (act === 's1' || act === 's2' || act === 's3') {
-            this.bufferedAction = null;
-            this.castSkill(Number(act[1]) as 1 | 2 | 3);
-          }
-        }
-      }
-
-      if (this.player.hp > 0) {
-        const mpRate = this.mapBuffSpeed ? 11.5 : 8.5;
-        this.player.mp = Math.min(this.player.maxMp, this.player.mp + mpRate * dt);
-        const bladeTick = tickBladeSpirit(this.player, dt);
-        if (bladeTick.reverted) {
-          this.hengdao?.setForm(0);
-          this.hud.showToast('Đao Ý đã cạn — Trảm Yêu Hoành Đao thu về hình thái Tĩnh Đao.');
-        }
-      }
-
-      // =====================================================================
-      // FLUID AAA LOCOMOTION + WHERE WINDS MEET QINGGONG JUMP / FLIGHT / PLUNGE
-      // =====================================================================
-      let turnDelta = 0;
-      const cls = HERO_CLASSES[this.player.classId];
-      const hasteFactor = this.player.hasteTimer > 0 ? 1.25 : 1.0;
-      const altarSpdFactor = this.mapBuffSpeed ? 1.2 : 1.0;
-      const slowFactor = this.frostSlowTimer > 0 ? 0.68 : 1.0;
-      const shiftHeld = this.keys.has('ShiftLeft') || this.keys.has('ShiftRight');
-      const isSprinting =
-        shiftHeld &&
-        this.qinggong.mode === 'ground' &&
-        !this.playerAnimator?.isLocked() &&
-        this.dashTimer <= 0;
-      const sprintFactor = isSprinting ? 1.48 : 1.0;
-      const groundMaxSpd = cls.moveSpeed * hasteFactor * altarSpdFactor * slowFactor * sprintFactor;
-
-      if (this.player.hp > 0 && !this.hud.isModalOpen()) {
-        this.waterToastCd = Math.max(0, this.waterToastCd - dt);
-        const move = this.getInputDirection();
-        const groundY =
-          this.world.getWalkableHeight?.(this.playerPos.x, this.playerPos.z, this.playerPos.y) ??
-          this.world.getGroundHeight(this.playerPos.x, this.playerPos.z);
-        const liquidStyle = this.world.liquidStyle ?? 'none';
-        const waterLevel = this.world.waterLevel;
-        const isLavaZone = liquidStyle === 'lava';
-
-        // Step vertical Qinggong, Water Buoyancy, Swimming & Lăng Ba Vi Bộ (Thủy Thượng Phiêu) physics!
-        const qRes = stepQinggongPhysics(this.qinggong, {
-          dt,
-          currentY: this.playerPos.y,
-          groundY,
-          isOpenWorld: this.world.isOpenWorld,
-          moveLen: move.length(),
-          cameraPitch: this.cameraRig.pitch,
-          ascendHeld: this.keys.has('Space'),
-          descendHeld: this.keys.has('ControlLeft') || this.keys.has('ControlRight'),
-          boostHeld: shiftHeld,
-          waterLevel,
-          liquidStyle,
-        });
-
-        if (qRes.enteredWater) {
-          this.vfx.spawnWaterSplash(
-            this.playerPos.x,
-            qRes.waterSurfaceY,
-            this.playerPos.z,
-            qRes.splashStrength,
-            isLavaZone
-          );
-          this.audio.playWaterSplash(qRes.splashStrength);
-          if (qRes.splashStrength > 0.65) {
-            this.cameraRig.addShake(0.18 * qRes.splashStrength);
-          }
-          if (this.qinggong.mode === 'swim' && this.waterToastCd <= 0) {
-            this.waterToastCd = 6.0;
-            this.hud.showToast('🌊 Đang bơi! Giữ [Shift] + Di chuyển để thi triển Lăng Ba Vi Bộ · [Space] Nhảy khỏi nước!');
-          }
-        }
-
-        if (qRes.waterRunStarted) {
-          this.vfx.spawnWaterStepLotus(this.playerPos.x, qRes.waterSurfaceY, this.playerPos.z, isLavaZone);
-          this.vfx.spawnWaterSplash(this.playerPos.x, qRes.waterSurfaceY, this.playerPos.z, 0.56, isLavaZone);
-          this.audio.playWaterStep(true);
-          if (this.waterToastCd <= 0) {
-            this.waterToastCd = 4.5;
-            this.hud.spawnFloatingNumber(
-              this.playerPos.clone().add(new THREE.Vector3(0, 2.3, 0)),
-              isLavaZone ? '🔥 Đạp Hỏa Lăng Ba!' : '🪷 Lăng Ba Vi Bộ!',
-              isLavaZone ? '#fbbf24' : '#5eead4',
-              18
-            );
-          }
-        }
-
-        if (qRes.lavaBurned) {
-          this.vfx.spawnWaterSplash(this.playerPos.x, qRes.waterSurfaceY, this.playerPos.z, 0.65, true);
-          this.audio.playLavaSizzle();
-          this.damagePlayer(Math.max(8, Math.round(this.player.maxHp * 0.06)), 'Hoa');
-          if (this.waterToastCd <= 0) {
-            this.waterToastCd = 3.0;
-            this.hud.showToast('🔥 Nham thạch bỏng rát! Giữ [Shift] Lăng Ba Vi Bộ hoặc [Space]/[G] Khinh Công!');
-          }
-        }
-
-        if (qRes.staminaDepleted) {
-          this.hud.showToast(
-            this.qinggong.mode === 'swim'
-              ? 'Khí Lực Lăng Ba đã cạn — Hạ xuống bơi lội hồi phục!'
-              : 'Khí Lực Khinh Công đã cạn — Đang hạ cánh hồi phục!'
-          );
-        }
-
-        const waterSpeedFactor =
-          this.qinggong.mode === 'water_run'
-            ? 1.62
-            : this.qinggong.mode === 'swim'
-              ? 0.54
-              : this.qinggong.isWading
-                ? 0.82
-                : 1.0;
-        const baseMoveSpd = cls.moveSpeed * hasteFactor * altarSpdFactor * slowFactor;
-        const activeMaxSpd =
-          this.qinggong.mode === 'soar'
-            ? Math.max(groundMaxSpd, qRes.soarSpeed)
-            : this.qinggong.mode === 'plunge'
-              ? 3.0
-              : this.qinggong.mode === 'water_run' || this.qinggong.mode === 'swim'
-                ? baseMoveSpd * waterSpeedFactor
-                : groundMaxSpd * waterSpeedFactor;
-
-        if (this.dashTimer > 0) {
-          this.dashTimer -= dt;
-          this.playerVel.copy(this.dashDir).multiplyScalar(17.8);
-        } else {
-          const swingFactor = this.chargeActive
-            ? 0.36
-            : this.playerAnimator?.isLocked() && this.qinggong.mode === 'ground'
-              ? 0.65
-              : 1.0;
-          const desiredVx = move.x * activeMaxSpd * swingFactor;
-          const desiredVz = move.z * activeMaxSpd * swingFactor;
-
-          const isOnIce =
-            liquidStyle === 'ice' &&
-            waterLevel !== undefined &&
-            this.qinggong.mode === 'ground' &&
-            groundY <= waterLevel + 0.08;
-          const accelRate =
-            this.qinggong.mode === 'soar'
-              ? 8.5
-              : this.qinggong.mode === 'swim'
-                ? 7.5
-                : this.qinggong.mode === 'water_run'
-                  ? 16
-                  : isOnIce
-                    ? 10.5
-                    : this.qinggong.mode === 'air'
-                      ? 14
-                      : move.lengthSq() > 0.001
-                        ? 36
-                        : 26;
-          const lerpT = 1 - Math.exp(-accelRate * dt);
-          this.playerVel.x = THREE.MathUtils.lerp(this.playerVel.x, desiredVx, lerpT);
-          this.playerVel.z = THREE.MathUtils.lerp(this.playerVel.z, desiredVz, lerpT);
-
-          if (move.lengthSq() > 0.001 && (!this.playerAnimator?.isLocked() || this.qinggong.mode !== 'ground')) {
-            const targetYaw = Math.atan2(move.x, move.z);
-            let diff = targetYaw - this.playerYaw;
-            while (diff > Math.PI) diff -= Math.PI * 2;
-            while (diff < -Math.PI) diff += Math.PI * 2;
-            const turnRate =
-              this.qinggong.mode === 'soar' ? 8.5 : this.qinggong.mode === 'swim' ? 7.2 : 13.5;
-            const stepYaw = diff * Math.min(1, dt * turnRate);
-            this.playerYaw += stepYaw;
-            turnDelta = diff;
-          }
-        }
-
-        // Decay combat lunge velocity smoothly
-        this.lungeVel.multiplyScalar(Math.exp(-13 * dt));
-
-        this.playerPos.x += (this.playerVel.x + this.lungeVel.x) * dt;
-        this.playerPos.z += (this.playerVel.z + this.lungeVel.z) * dt;
-
-        // Always resolve 3D height-aware collisions: blocks walls, cliffs, boulders, trees & pavilions at their true height,
-        // while allowing flight cleanly ABOVE low rocks/trees and standing cleanly ON TOP of walkable boulders/cliffs!
-        const resolved = resolveCircleCollisions(
-          this.playerPos.x,
-          this.playerPos.z,
-          0.55,
-          this.world.colliders,
-          qRes.nextY
-        );
-        this.playerPos.x = resolved.x;
-        this.playerPos.z = resolved.z;
-
-        // Keep player smoothly inside the vast Open Zone playable boundary even while flying or swimming!
-        if (this.world.isOpenWorld) {
-          const rMax = OPEN_ZONE_PLAYABLE_RADIUS - 3;
-          const distFromOrigin = Math.hypot(this.playerPos.x, this.playerPos.z);
-          if (distFromOrigin > rMax) {
-            const s = rMax / distFromOrigin;
-            this.playerPos.x *= s;
-            this.playerPos.z *= s;
-          }
-        }
-
-        const rawFinalGroundY =
-          this.world.getWalkableHeight?.(this.playerPos.x, this.playerPos.z, qRes.nextY) ??
-          this.world.getGroundHeight(this.playerPos.x, this.playerPos.z);
-        const finalGroundY =
-          liquidStyle === 'ice' && waterLevel !== undefined
-            ? Math.max(rawFinalGroundY, waterLevel)
-            : rawFinalGroundY;
-        this.playerPos.y = Math.max(finalGroundY, qRes.nextY);
-
-        // Handle Landing & Aerial Plunge Slam AoE Impact (with 6s Lightning/Damage Cooldown!)
-        if (qRes.landed) {
-          if (qRes.plungeImpactMultiplier > 0) {
-            const plungeRes = resolvePlungeImpact(qRes.plungeImpactMultiplier, this.plungeLightningCd);
-            if (plungeRes.spawnsLightning && plungeRes.dealsDamage) {
-              this.plungeLightningCd = plungeRes.nextCooldown;
-              const bladeCfg = BLADE_FORMS[this.player.bladeForm];
-              const plungeCol = this.player.bladeForm > 0 ? bladeCfg.colorHex : 0xa855f7;
-              this.audio.playLightning(true);
-              this.cameraRig.addShake(0.42);
-              this.vfx.spawnLightningBolt(this.playerPos, plungeCol, 1.4, true);
-              this.vfx.spawnThunderDomain(this.playerPos, 6.2, 1.25, plungeCol);
-              this.vfx.spawnShockwave(this.playerPos, 6.2, plungeCol, 0.65);
-              this.vfx.spawnBurst(this.playerPos.clone().add(new THREE.Vector3(0, 0.6, 0)), plungeCol, 24);
-              this.playerAnimator?.playOnce('attack3', 0.34, 1.5, 0.05);
-              this.applyRadiusDamage(this.playerPos, 5.6, qRes.plungeImpactMultiplier, 'Loi');
-              gainBladeSpirit(this.player, 24);
-            } else {
-              // On cooldown: clean drop landing only — ZERO lightning VFX and ZERO AoE damage!
-              this.vfx.spawnAirStepRing(this.playerPos, 0xcbd5e1, 1.45);
-              this.playerAnimator?.playOnce('attack3', 0.26, 1.6, 0.05);
-              this.hud.spawnFloatingNumber(
-                this.playerPos.clone().add(new THREE.Vector3(0, 2.2, 0)),
-                `⏳ Không Trung Trảm hồi chiêu (${this.plungeLightningCd.toFixed(1)}s)`,
-                '#94a3b8',
-                15
-              );
-            }
-          } else {
-            this.vfx.spawnAirStepRing(this.playerPos, 0xcbd5e1, 1.35);
-          }
-        }
-
-        // Emit trailing wind streaks while soaring, feather-gliding, or Lăng Ba Vi Bộ water-running!
-        const horizSpd = Math.hypot(this.playerVel.x, this.playerVel.z);
-        if (
-          (this.qinggong.mode === 'soar' && horizSpd > 4.0) ||
-          (this.qinggong.mode === 'air' && this.qinggong.glideActive) ||
-          (this.qinggong.mode === 'water_run' && horizSpd > 5.5)
-        ) {
-          this.windStreakTimer -= dt;
-          if (this.windStreakTimer <= 0) {
-            this.windStreakTimer =
-              this.qinggong.mode === 'water_run'
-                ? 0.075
-                : this.qinggong.mode === 'air'
-                  ? 0.14
-                  : this.qinggong.soarBoostActive
-                    ? 0.045
-                    : 0.085;
-            const fwd = new THREE.Vector3(Math.sin(this.playerYaw), 0, Math.cos(this.playerYaw));
-            this.vfx.spawnWindStreak(
-              this.playerPos,
-              fwd,
-              this.qinggong.mode === 'water_run'
-                ? isLavaZone
-                  ? 0xfbbf24
-                  : 0x5eead4
-                : this.qinggong.soarBoostActive
-                  ? 0x38bdf8
-                  : 0x99f6e4
-            );
-          }
-        }
-
-        // Smooth animation controller: Ground / Wading / Swimming / Lăng Ba Vi Bộ / Aerial!
-        const speedRatio = horizSpd / Math.max(0.1, cls.moveSpeed);
-        if (this.qinggong.mode === 'swim' || this.qinggong.mode === 'water_run') {
-          this.playerAnimator?.updateWaterState(this.qinggong.mode, horizSpd, this.qinggong.swimBobPhase);
-          this.waterVfxTimer -= dt;
-          if (this.waterVfxTimer <= 0) {
-            const wY = waterLevel ?? this.playerPos.y;
-            if (this.qinggong.mode === 'water_run') {
-              this.waterVfxTimer = 0.16;
-              this.vfx.spawnWaterStepLotus(this.playerPos.x, wY, this.playerPos.z, isLavaZone);
-              this.audio.playWaterStep(true);
-            } else if (horizSpd > 0.45) {
-              this.waterVfxTimer = 0.34;
-              this.vfx.spawnWaterRipple(this.playerPos.x, wY, this.playerPos.z, 2.45);
-              this.audio.playSwimStroke();
-            } else {
-              this.waterVfxTimer = 0.82;
-              this.vfx.spawnWaterRipple(this.playerPos.x, wY, this.playerPos.z, 1.85);
-            }
-          }
-        } else if (this.qinggong.mode === 'ground') {
-          this.playerAnimator?.updateLocomotion(speedRatio);
-          // Rhythmic surface-aware footstep SFX + shallow water wading ripples!
-          if (horizSpd > 1.8 && this.dashTimer <= 0) {
-            this.footstepTimer -= dt;
-            if (this.footstepTimer <= 0) {
-              this.footstepTimer = isSprinting ? 0.27 : 0.39;
-              if (this.qinggong.isWading && waterLevel !== undefined) {
-                this.vfx.spawnWaterRipple(this.playerPos.x, waterLevel, this.playerPos.z, 1.65);
-                this.audio.playWaterStep(false);
-              } else {
-                const surface = !this.world.isOpenWorld
-                  ? 'stone'
-                  : this.currentZoneId === 'snow_peaks'
-                    ? 'snow'
-                    : Math.hypot(this.playerPos.x, this.playerPos.z) < 25
-                      ? 'stone'
-                      : 'grass';
-                this.audio.playFootstep(surface, isSprinting);
-              }
-            }
-          } else {
-            this.footstepTimer = 0.08;
-          }
-        } else {
-          this.playerAnimator?.updateAerialState(
-            this.qinggong.mode,
-            horizSpd,
-            this.qinggong.soarBoostActive,
-            this.qinggong.glideActive
-          );
-        }
-
-        // Dynamic FOV: tight dramatic zoom-in during Charged Skill, or boost when dashing/soaring/Lăng Ba Vi Bộ!
-        if (this.chargeActive) {
-          this.cameraRig.setChargeZoom(this.chargeElapsed / CHARGE_MAX_SECONDS);
-        } else {
-          this.cameraRig.setBoostFov(
-            this.dashTimer > 0 ||
-            this.qinggong.mode === 'water_run' ||
-            (isSprinting && speedRatio > 0.7) ||
-            this.qinggong.soarBoostActive ||
-            (this.qinggong.mode === 'soar' && horizSpd > 12) ||
-            this.player.bladeForm === 2
-          );
-        }
-
-        // Graceful banking & pitch for Soaring, Lăng Ba Vi Bộ water-skimming, and Horizontal Swimming!
-        const bankScale =
-          this.qinggong.mode === 'soar' ? 0.22 : this.qinggong.mode === 'water_run' ? 0.16 : 0.09;
-        const maxBank =
-          this.qinggong.mode === 'soar' ? 0.34 : this.qinggong.mode === 'water_run' ? 0.22 : 0.08;
-        const swimRoll =
-          this.qinggong.mode === 'swim' && horizSpd > 0.45
-            ? Math.sin(this.qinggong.swimBobPhase) * 0.14
-            : 0;
-        const targetBank =
-          THREE.MathUtils.clamp(-turnDelta * bankScale * Math.min(1.5, speedRatio), -maxBank, maxBank) + swimRoll;
-        const targetFlightPitch =
-          this.qinggong.mode === 'swim'
-            ? horizSpd > 0.45
-              ? 0.92 // Sleek horizontal breaststroke/freestyle swim posture!
-              : 0.14 // Gentle upright treading water posture
-            : this.qinggong.mode === 'water_run'
-              ? 0.24 // Agile forward Wuxia Lăng Ba Vi Bộ sprint lean!
-              : this.qinggong.mode === 'air' && this.qinggong.glideActive
-                ? horizSpd > 1.5
-                  ? 0.15
-                  : 0.05
-                : this.qinggong.mode === 'soar' && horizSpd > 3.5
-                  ? this.qinggong.soarBoostActive
-                    ? 0.34
-                    : 0.22
-                  : 0;
-        this.currentBankAngle = THREE.MathUtils.lerp(this.currentBankAngle, targetBank, 1 - Math.exp(-10 * dt));
-        this.currentFlightPitch = THREE.MathUtils.lerp(this.currentFlightPitch, targetFlightPitch, 1 - Math.exp(-8.5 * dt));
-        if (this.playerAuraRing) {
-          this.playerAuraRing.visible =
-            this.qinggong.mode === 'ground' &&
-            !this.qinggong.isWading &&
-            this.graphicsQuality !== 'ultra';
-        }
-        if (this.playerVisualTilt) {
-          this.playerVisualTilt.rotation.z = this.currentBankAngle;
-          this.playerVisualTilt.rotation.x = this.currentFlightPitch;
-        }
-      } else {
-        this.playerVel.multiplyScalar(Math.exp(-18 * dt));
-        this.playerAnimator?.updateLocomotion(0);
-      }
-
-      if (this.playerRoot) {
-        this.playerRoot.position.copy(this.playerPos);
-        this.playerRoot.rotation.y = this.playerYaw;
-      }
-      // Restrained realistic front face key-fill (preserves deep PBR shadow contrast!)
-      this.playerFillLight.position.set(
-        this.playerPos.x + Math.sin(this.playerYaw) * 1.45,
-        this.playerPos.y + 1.95,
-        this.playerPos.z + Math.cos(this.playerYaw) * 1.45
-      );
-      this.playerFillLight.intensity = this.timeOfDay === 'night' ? 0.58 : this.timeOfDay === 'sunset' ? 0.44 : 0.34;
-      if (this.playerShieldMesh) {
-        this.playerShieldMesh.visible = this.player.shieldTimer > 0;
-        this.playerShieldMesh.rotation.y += dt * 1.6;
-      }
-      this.playerAnimator?.update(dt);
-      if (this.weaponMount === 'hand' && this.weaponDrawTimer < 500) {
-        this.weaponDrawTimer = Math.max(0, this.weaponDrawTimer - dt);
-        if (this.weaponDrawTimer <= 0 && !this.playerAnimator?.isLocked()) {
-          this.attachHengdaoTo('back', true);
-        }
-      }
-      this.hengdao?.update(dt);
+      this.tickTribulation(dt, simDt);
+      this.tickCombat(dt, simDt);
+      this.updateLocomotion(dt);
 
       if (this.world.isOpenWorld && this.world.updateAtmosphere) {
         const nextRegion = this.world.updateAtmosphere(this.playerPos, dt, this.timeOfDay);
@@ -5678,84 +5580,15 @@ export class GameApp {
         this.playerPos.z >= bp.bossBounds.minZ &&
         this.playerPos.z <= bp.bossBounds.maxZ;
 
-      this.enemies.update(
-        dt,
-        this.playerPos,
-        this.player.hp > 0,
-        this.world.colliders,
-        bp.bossBounds,
-        bossGateLocked,
-        this.player.difficulty,
-        {
-          onMeleeHitPlayer: (enemy, dmg, signal) => this.damagePlayer(dmg, enemy.archetype.element, signal, enemy),
-          onSkillHitPlayer: (dmg, elem, signal, attacker) => this.damagePlayer(dmg, elem, signal, attacker),
-          onAttackSignal: (signal) => this.audio.playAttackWarning(signal),
-          onBossSummonMinions: (origin) => {
-            const count = this.player.difficulty === 'dia_nguc' ? 3 : 2;
-            const bossSpawn = bp.enemySpawns.find((s) => s.kind === 'boss');
-            const hs = bossSpawn?.hpScale ?? 1.5;
-            const as = bossSpawn?.atkScale ?? 1.3;
-            for (let i = 0; i < count; i++) {
-              const ox = (i - (count - 1) * 0.5) * 3.5;
-              this.enemies.spawnQuickSummon(`summon-${i}-${Date.now()}`, i % 2 === 0 ? 'rogue' : 'minion', origin.x + ox, origin.z + 2.5, hs, as);
-            }
-          },
-          onBossRoarToast: (text) => {
-            this.hud.showToast(text);
-            this.cameraRig.addShake(0.32);
-          },
-          onSkillCallout: (pos, text, colorCss) => {
-            this.hud.spawnFloatingNumber(pos.clone().add(new THREE.Vector3(0, 2.55, 0)), text, colorCss, 15);
-          },
-        },
-        this.world.isOpenWorld
-      );
+      this.updateEnemies(dt, bossGateLocked);
 
-      // Validate Target Lock-On (auto-clear if target died or fled > 34m)
-      if (this.lockedEnemy) {
-        const lockDist = Math.hypot(
-          this.lockedEnemy.position.x - this.playerPos.x,
-          this.lockedEnemy.position.z - this.playerPos.z
-        );
-        if (this.lockedEnemy.state === 'dead' || lockDist > 34) {
-          this.lockedEnemy = null;
-          this.cameraRig.setLockTarget(null);
-        }
-      }
-
+      this.validateLockTarget();
       this.updateThunderStorms(simDt);
       this.updateProjectiles(simDt);
       this.updateHazardsAndPools(simDt);
       this.updateLootPickups(simDt);
 
-      // Tick Genshin Elemental Auras, Superconduct DEF Shred & Burning DoT on alive enemies!
-      for (const e of this.enemies.enemies) {
-        if (e.state === 'dead') continue;
-        if (e.auraTimer > 0) {
-          e.auraTimer = Math.max(0, e.auraTimer - simDt);
-          if (e.auraTimer <= 0) e.auraElement = null;
-        }
-        if (e.defShredTimer > 0) {
-          e.defShredTimer = Math.max(0, e.defShredTimer - simDt);
-        }
-        if (e.burningTimer > 0) {
-          e.burningTimer = Math.max(0, e.burningTimer - simDt);
-          e.burningTickTimer -= simDt;
-          if (e.burningTickTimer <= 0) {
-            e.burningTickTimer = 0.65;
-            const burnDmg = Math.max(6, Math.round(computePlayerAttack(this.player) * 0.42));
-            const { killed } = this.enemies.damageEnemy(e, burnDmg);
-            this.vfx.spawnBurst(e.position.clone().add(new THREE.Vector3(0, 1.1, 0)), 0xf97316, 4);
-            this.hud.spawnFloatingNumber(
-              e.position.clone().add(new THREE.Vector3((Math.random() - 0.5) * 0.5, e.archetype.targetHeight + 0.25, 0)),
-              `🔥 ${burnDmg}`,
-              '#fb923c',
-              15
-            );
-            if (killed) this.onEnemyKilled(e);
-          }
-        }
-      }
+      this.tickEnemyStatus(simDt);
 
       this.vfx.update(simDt, this.playerPos, (energyGain, mpGain) => {
         grantPartyElementalEnergy(this.partyRoster, this.player.classId, energyGain, mpGain);
@@ -5769,73 +5602,7 @@ export class GameApp {
       }
       this.cameraRig.update(this.playerPos, dt, this.playerVel, this.world.colliders);
 
-      // Throttle DOM HUD updates (~15 Hz) and 2D Minimap redraws (~12 Hz) to avoid 60 FPS layout/paint overhead!
-      this.hudAccumTime += dt;
-      if (this.hudAccumTime >= 0.066 || this.chargeActive) {
-        this.hudAccumTime = 0;
-        const interact = this.hud.isModalOpen() ? null : this.findNearestInteractable();
-        const chargeEval = evaluateChargeTier(this.chargeElapsed);
-        this.hud.updateHud(
-          this.player,
-          bp,
-          {
-            rmb: this.verticalCd,
-            s1: this.skillCds[0],
-            s2: this.skillCds[1],
-            s3: this.skillCds[2],
-            ult: this.ultCd,
-            charge: this.chargeCd,
-            extra: this.extraSkillCd,
-            parry: this.parryCd,
-            parryActive: this.parryTimer > 0,
-            dash: this.dashCd,
-          },
-          interact?.label ?? null,
-          boss,
-          playerInBossZone,
-          this.world.isOpenWorld ? this.currentRegionName : undefined,
-          this.timeOfDay,
-          {
-            stamina: this.qinggong.stamina,
-            maxStamina: this.qinggong.maxStamina,
-            mode: this.qinggong.mode,
-            altitude: Math.max(0, this.playerPos.y - this.world.getGroundHeight(this.playerPos.x, this.playerPos.z)),
-            isWading: this.qinggong.isWading,
-            gliding: this.qinggong.glideActive,
-            liquidStyle: this.world.liquidStyle ?? 'none',
-          },
-          {
-            active: this.chargeActive,
-            progress: chargeEval.progress,
-            tier: chargeEval.tier,
-            inPerfectWindow: chargeEval.inPerfectWindow,
-          },
-          this.partyRoster,
-          this.activeSquad
-        );
-        this.hud.setCombatHudFocus(this.combatFocusTimer > 0 || playerInBossZone || Boolean(this.tribulation?.active));
-      }
-      this.hud.updateWorldOverlays(dt, this.camera, this.enemies.enemies, this.lockedEnemy);
-      this.minimapAccumTime += dt;
-      if (this.minimapAccumTime >= 0.083) {
-        this.minimapAccumTime = 0;
-        this.hud.renderMinimap(
-          bp,
-          this.world.minimapRooms,
-          this.playerPos,
-          this.playerYaw,
-          this.world.elder.position,
-          this.world.chests,
-          this.enemies.enemies,
-          this.world.nextMapPortal.active,
-          this.world.shrines,
-          this.world.altars,
-          this.world.waypoints,
-          this.world.zonePortals,
-          this.enemies.pendingSpawns,
-          this.world.isOpenWorld ? this.questWorld.getMarkers() : []
-        );
-      }
+      this.refreshHud(dt, boss, playerInBossZone);
 
       this.audio.updateBgm(dt, playerInBossZone, this.world.isOpenWorld);
       this.renderScene();
