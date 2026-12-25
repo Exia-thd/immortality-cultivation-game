@@ -754,9 +754,7 @@ describe('Thanh Van Bi Canh 3D - Core RPG Engine & Transforming Hengdao', () => 
       pbrUsed.add(pbr);
       const scenery = getZoneSceneryKeys(region.id);
       expect(scenery).toContain('Portal');
-      expect(scenery).toContain('PhMountainside');
       expect(scenery).toContain('PhBoulder01');
-      expect(scenery).toContain('ArtRock01');
       expect(scenery).not.toContain('PhRockFace01');
       expect(scenery).not.toContain('PhCliff01');
       expect(scenery).toContain('PhRockMoss01');

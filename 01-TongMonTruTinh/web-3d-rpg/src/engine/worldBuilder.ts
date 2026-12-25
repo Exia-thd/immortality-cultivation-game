@@ -8,6 +8,10 @@ import { AssetLibrary } from './assetLoader';
 import { getZoneTerrainPbrKey, NatureModelKey, SceneryModelKey } from '../data/assetManifest';
 import { CharacterAnimator } from './animator';
 import { createInstancedGrassField, InstancedGrassField } from './instancedGrass';
+import { applyIndoorAtmosphere, createAtmosphereState } from './atmosphere';
+import { disposeWorldGroup } from './disposal';
+import { StaticBatcher } from './world/staticBatcher';
+import { setColorGrade } from './postEffects';
 import { createSkyAtmosphere, SkyAtmosphereSystem } from './skyAtmosphere';
 import {
   applySlopeTerrainShader,
@@ -122,12 +126,19 @@ export function buildDungeonWorld(
   const destructibles: DestructibleInstance[] = [];
   const torches: TorchLightInstance[] = [];
   const occluderObjects: THREE.Object3D[] = [];
+  const statics = new StaticBatcher();
+  const flameGeometry = new THREE.OctahedronGeometry(0.18, 0);
   const managedLights: THREE.Light[] = [];
   const disposables: Array<{ dispose: () => void }> = [];
 
   // Biome atmosphere, fog & lighting (bright sky & warm sunlight for Outdoor Mountains!)
   scene.background = new THREE.Color(biome.skyHex);
   scene.fog = new THREE.FogExp2(biome.fogHex, biome.fogDensity);
+  setColorGrade(null);
+  sharedStyleUniforms.uFoliageTintAmount.value = 0;
+  const lightDir = new THREE.Vector3(28, isOutdoor ? 52 : 42, 24).normalize();
+  sharedStyleUniforms.uSunDir.value.copy(lightDir);
+  applyIndoorAtmosphere(biome.hemiSkyHex, lightDir, isOutdoor ? 0.56 : 0.46);
 
   const hemi = new THREE.HemisphereLight(biome.hemiSkyHex, biome.hemiGroundHex, isOutdoor ? 1.15 : 0.85);
   worldGroup.add(hemi);
@@ -163,6 +174,7 @@ export function buildDungeonWorld(
     obj.rotation.y = rotY;
     obj.scale.setScalar(scale);
     worldGroup.add(obj);
+    statics.add(obj);
     if (isOccluder) occluderObjects.push(obj);
     return obj;
   };
@@ -182,6 +194,7 @@ export function buildDungeonWorld(
     obj.rotation.y = rotY;
     obj.scale.setScalar(scale);
     worldGroup.add(obj);
+    statics.add(obj);
     if (isOccluder) occluderObjects.push(obj);
     return obj;
   };
@@ -189,7 +202,7 @@ export function buildDungeonWorld(
   const addTorch = (x: number, y: number, z: number, rotY = 0, color: number, intensity = 17, wallMounted = true) => {
     placeProp(wallMounted ? 'torch_mounted' : 'torch_lit', x, y, z, rotY);
     const flame = new THREE.Mesh(
-      new THREE.OctahedronGeometry(0.18, 0),
+      flameGeometry,
       new THREE.MeshBasicMaterial({ color })
     );
     flame.position.set(x, y + (wallMounted ? 0.45 : 0.72), z);
@@ -307,6 +320,7 @@ export function buildDungeonWorld(
       cliffHex: biome.mountainHex,
       meadowHex: biome.groundHex,
       shoreHex: biome.pathHex,
+      peakHex: biome.mountainHex,
       waterLevel: -99,
       hasWater: false,
     });
@@ -318,6 +332,11 @@ export function buildDungeonWorld(
 
     // 1B. Painted Sky Cloud Dome + Sun Halo + Floating Spirit Motes + 3D Wind-Swaying Grass!
     skyAtmosphere = createSkyAtmosphere(biome.weatherColorHex);
+    const skyState = createAtmosphereState();
+    skyState.zenith.setHex(biome.skyHex);
+    skyState.horizon.setHex(biome.fogHex);
+    skyState.tint = 0.6;
+    skyAtmosphere.setPalette(skyState);
     worldGroup.add(skyAtmosphere.group);
     disposables.push(skyAtmosphere);
 
@@ -407,7 +426,7 @@ export function buildDungeonWorld(
           }
         } else {
           const artRock = assets.cloneScenery(
-            palette.zoneId === 'snow_peaks' || palette.zoneId === 'thunder_ruins' ? 'CrystalCluster' : 'ArtRock01',
+            palette.zoneId === 'snow_peaks' || palette.zoneId === 'thunder_ruins' ? 'CrystalCluster' : 'PhBoulder01',
             2.3,
             true
           );
@@ -489,7 +508,7 @@ export function buildDungeonWorld(
       const jx = (rng() - 0.5) * 1.45;
       const jz = (rng() - 0.5) * 1.45;
       if (rng() < 0.6) {
-        const rockArt = assets.cloneScenery('ArtRock01', 2.0 + rng() * 1.6, true);
+        const rockArt = assets.cloneScenery('PhBoulder01', 2.0 + rng() * 1.6, true);
         if (rockArt) {
           rockArt.position.set(seg.x + jx * 0.5, 0, seg.z + jz * 0.5);
           rockArt.rotation.y = rng() * Math.PI * 2;
@@ -697,6 +716,7 @@ export function buildDungeonWorld(
   // Interactive Chests
   for (const cfg of blueprint.chests) {
     const root = placeProp(cfg.isGold ? 'chest_gold' : 'chest', cfg.x, 0, cfg.z, cfg.rotY, 1.1);
+    statics.remove(root);
     const lid = root.getObjectByName('chest_lid') ?? null;
     const glowMesh = new THREE.Mesh(
       new THREE.RingGeometry(0.85, 1.12, 24),
@@ -872,6 +892,7 @@ export function buildDungeonWorld(
   // Destructible Crates & Barrels
   for (const ds of blueprint.destructibles) {
     const root = placeProp(ds.propKey, ds.x, 0, ds.z, ds.rotY, 0.95);
+    statics.remove(root);
     const dsCol: BoxCollider2D = {
       id: `dung-ds-${ds.id}`,
       minX: ds.x - 0.58,
@@ -1049,6 +1070,11 @@ export function buildDungeonWorld(
     auraRing: elderAura,
   };
 
+  for (const o of occluderObjects) statics.add(o);
+  statics.remove(gateRoot);
+  const staticBatch = statics.build(worldGroup);
+  disposables.push(staticBatch);
+
   return {
     blueprint,
     isOpenWorld: false,
@@ -1093,6 +1119,7 @@ export function buildDungeonWorld(
     minimapRooms,
     dispose: () => {
       scene.remove(worldGroup);
+      disposeWorldGroup(worldGroup);
       for (const d of disposables) d.dispose();
       managedLights.length = 0;
     },

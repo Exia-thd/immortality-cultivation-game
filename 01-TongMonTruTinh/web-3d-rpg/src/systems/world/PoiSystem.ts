@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import { DistanceCuller } from '../../engine/world/distanceCuller';
+import { mergeRigidParts } from '../../engine/world/staticBatcher';
 import { tr } from '../../core/i18n';
 import { getOpenWorldRegion, OpenWorldRegionId, OpenZoneBlueprint, PoiBlueprint } from '../../core/openWorldGenerator';
 import {
@@ -42,6 +44,7 @@ const LAMP_ON = 0xffc66b;
 /** Steles, trials and rare herbs scattered over the open zones. Hidden chests go through the normal chest path. */
 export class PoiSystem {
   private readonly group = new THREE.Group();
+  private readonly culler = new DistanceCuller(this.group);
   private pois: PoiInstance[] = [];
   private zoneId: OpenWorldRegionId = 'sanctuary';
   private run: LampRun | RingRun | null = null;
@@ -73,6 +76,7 @@ export class PoiSystem {
         this.buildStele(poi);
       } else if (spec.kind === 'rare_herb') this.buildHerb(poi);
       else this.buildTrial(poi, world);
+      root.userData.noCull = spec.kind === 'rare_herb'; // Its visibility follows the regrowth timer.
       this.group.add(root);
       this.pois.push(poi);
     }
@@ -112,6 +116,7 @@ export class PoiSystem {
     }
     this.mesh(p.root, new THREE.IcosahedronGeometry(0.28, 1), p.glow, 1.45);
     for (let i = 0; i < 6; i++) this.mesh(p.root, new THREE.SphereGeometry(0.13, 8, 6), p.glow, 1.4, Math.cos(i * 1.047) * 0.36, Math.sin(i * 1.047) * 0.36);
+    mergeRigidParts(p.root);
   }
 
   private buildTrial(p: PoiInstance, world: WorldBuildResult): void {
@@ -250,6 +255,7 @@ export class PoiSystem {
   }
 
   update(dt: number): void {
+    this.culler.update(this.app.playerPos);
     for (const p of this.pois) {
       if (p.spec.kind === 'rare_herb') p.root.visible = this.herbReady(p);
     }

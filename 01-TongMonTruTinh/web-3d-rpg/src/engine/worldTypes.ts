@@ -143,6 +143,8 @@ export interface WorldBuildResult {
   torches: TorchLightInstance[];
   weather: WeatherParticleSystem;
   updateAtmosphere?: (playerPos: THREE.Vector3, dt: number, timeOfDay: TimeOfDayMode) => string;
+  /** Light-shaft strength for the current zone and time of day (0 = off). */
+  godRays?: number;
   updateVisuals?: (elapsed: number, playerPos?: THREE.Vector3) => void;
   setGraphicsQuality?: (quality: GraphicsQualityPreset) => void;
   elder: {

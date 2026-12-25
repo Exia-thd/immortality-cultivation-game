@@ -1,3 +1,4 @@
+import { ZONE_PALETTES, type ZonePalette } from '../data/zones/palettes';
 import { getMapScaling, mulberry32 } from './dungeonGenerator';
 import { ZONE_LAYOUTS } from '../data/zones';
 import type { CampSpec, LandmarkSpec, PathSpec, PoiKind } from '../data/zones/types';
@@ -108,14 +109,7 @@ export interface OpenWorldRegion {
   gridCol: 0 | 1 | 2;
   gridRow: 0 | 1;
   tierLevel: number;
-  skyHex: number;
-  fogHex: number;
-  fogDensity: number;
-  groundHex: number;
-  accentHex: number;
-  hemiSkyHex: number;
-  hemiGroundHex: number;
-  weatherColorHex: number;
+  palette: ZonePalette;
   weatherMode: 'fall' | 'rise' | 'float';
   liquidStyle: 'water' | 'ice' | 'lava' | 'none';
   minimapColor: string;
@@ -163,6 +157,7 @@ export interface PoiBlueprint {
 export const OPEN_WORLD_REGIONS: readonly OpenWorldRegion[] = [
   {
     id: 'sanctuary',
+    palette: ZONE_PALETTES.sanctuary,
     name: 'Thanh Vân Sơn Môn',
     subtitle: 'Thánh Địa Trung Tâm · Cấp 1–3 · Song Trưởng Lão Nam & Nữ · Cổng 9,999 Bí Cảnh',
     recommendedLevel: 'Cấp 1–3',
@@ -170,14 +165,6 @@ export const OPEN_WORLD_REGIONS: readonly OpenWorldRegion[] = [
     gridCol: 0,
     gridRow: 1,
     tierLevel: 1,
-    skyHex: 0x62b4e6,
-    fogHex: 0x9ad7f5,
-    fogDensity: 0.00095,
-    groundHex: 0x4c8549,
-    accentHex: 0xb0a68b,
-    hemiSkyHex: 0xe0f2fe,
-    hemiGroundHex: 0x365314,
-    weatherColorHex: 0xfbcfe8,
     weatherMode: 'float',
     liquidStyle: 'water',
     minimapColor: '#2d6a4f',
@@ -188,6 +175,7 @@ export const OPEN_WORLD_REGIONS: readonly OpenWorldRegion[] = [
   },
   {
     id: 'bamboo_forest',
+    palette: ZONE_PALETTES.bamboo_forest,
     name: 'Thúy Trúc Tiên Lâm',
     subtitle: 'Trung Nam Trúc Hải · Cấp 2–5 · Kiếm Sư Kimono · Trúc Lâm Ma Tướng',
     recommendedLevel: 'Cấp 2–5',
@@ -195,14 +183,6 @@ export const OPEN_WORLD_REGIONS: readonly OpenWorldRegion[] = [
     gridCol: 1,
     gridRow: 1,
     tierLevel: 2,
-    skyHex: 0x3b8c7c,
-    fogHex: 0x65b8a6,
-    fogDensity: 0.00115,
-    groundHex: 0x2f6845,
-    accentHex: 0x668265,
-    hemiSkyHex: 0xa7f3d0,
-    hemiGroundHex: 0x163826,
-    weatherColorHex: 0x86efac,
     weatherMode: 'float',
     liquidStyle: 'water',
     minimapColor: '#1b5e43',
@@ -216,6 +196,7 @@ export const OPEN_WORLD_REGIONS: readonly OpenWorldRegion[] = [
   },
   {
     id: 'peach_valley',
+    palette: ZONE_PALETTES.peach_valley,
     name: 'Đào Hoa Tiên Cốc',
     subtitle: 'Tây Bắc Hoàng Hôn · Cấp 4–8 · Hồ Tiên Cổ Trang · Huyết Hầu Sơn Vương',
     recommendedLevel: 'Cấp 4–8',
@@ -223,14 +204,6 @@ export const OPEN_WORLD_REGIONS: readonly OpenWorldRegion[] = [
     gridCol: 0,
     gridRow: 0,
     tierLevel: 3,
-    skyHex: 0xe39582,
-    fogHex: 0xebb1a0,
-    fogDensity: 0.00105,
-    groundHex: 0x6a833d,
-    accentHex: 0xc29f7d,
-    hemiSkyHex: 0xfde68a,
-    hemiGroundHex: 0x4f3528,
-    weatherColorHex: 0xf9a8d4,
     weatherMode: 'fall',
     liquidStyle: 'water',
     minimapColor: '#8c4c42',
@@ -244,6 +217,7 @@ export const OPEN_WORLD_REGIONS: readonly OpenWorldRegion[] = [
   },
   {
     id: 'snow_peaks',
+    palette: ZONE_PALETTES.snow_peaks,
     name: 'Tuyết Lĩnh Băng Phong',
     subtitle: 'Trung Bắc Tuyết Sơn · Cấp 8–12 · Băng Tiên Sư · Tuyết Sơn Ma Hoàng',
     recommendedLevel: 'Cấp 8–12',
@@ -251,14 +225,6 @@ export const OPEN_WORLD_REGIONS: readonly OpenWorldRegion[] = [
     gridCol: 1,
     gridRow: 0,
     tierLevel: 4,
-    skyHex: 0x99c4e6,
-    fogHex: 0xc4e2f7,
-    fogDensity: 0.0011,
-    groundHex: 0xe2efff,
-    accentHex: 0x94a3b8,
-    hemiSkyHex: 0xf0f9ff,
-    hemiGroundHex: 0x64748b,
-    weatherColorHex: 0xffffff,
     weatherMode: 'fall',
     liquidStyle: 'ice',
     minimapColor: '#4c7ea3',
@@ -272,6 +238,7 @@ export const OPEN_WORLD_REGIONS: readonly OpenWorldRegion[] = [
   },
   {
     id: 'volcanic_basin',
+    palette: ZONE_PALETTES.volcanic_basin,
     name: 'Xích Diễm Hỏa Cốc',
     subtitle: 'Đông Nam Hỏa Ngục · Cấp 12–16 · Hỏa Tông Trưởng Lão · Xích Viêm Ma Đế',
     recommendedLevel: 'Cấp 12–16',
@@ -279,14 +246,6 @@ export const OPEN_WORLD_REGIONS: readonly OpenWorldRegion[] = [
     gridCol: 2,
     gridRow: 1,
     tierLevel: 5,
-    skyHex: 0x7a2b1d,
-    fogHex: 0xa34332,
-    fogDensity: 0.0012,
-    groundHex: 0x47261c,
-    accentHex: 0x733a27,
-    hemiSkyHex: 0xfdba74,
-    hemiGroundHex: 0x3b1207,
-    weatherColorHex: 0xfb923c,
     weatherMode: 'rise',
     liquidStyle: 'lava',
     minimapColor: '#7c2d12',
@@ -300,6 +259,7 @@ export const OPEN_WORLD_REGIONS: readonly OpenWorldRegion[] = [
   },
   {
     id: 'thunder_ruins',
+    palette: ZONE_PALETTES.thunder_ruins,
     name: 'Thái Cổ Lôi Đỉnh',
     subtitle: 'Đông Bắc Thánh Đỉnh · Cấp 16+ · Lôi Tiên Trưởng Lão · Khô Mộc Yêu Vương',
     recommendedLevel: 'Cấp 16+',
@@ -307,14 +267,6 @@ export const OPEN_WORLD_REGIONS: readonly OpenWorldRegion[] = [
     gridCol: 2,
     gridRow: 0,
     tierLevel: 6,
-    skyHex: 0x3f2a66,
-    fogHex: 0x5c4291,
-    fogDensity: 0.00115,
-    groundHex: 0x3c3454,
-    accentHex: 0x605480,
-    hemiSkyHex: 0xd8b4fe,
-    hemiGroundHex: 0x1e1036,
-    weatherColorHex: 0xe9d5ff,
     weatherMode: 'float',
     liquidStyle: 'none',
     minimapColor: '#5b21b6',
@@ -812,19 +764,19 @@ export function generateOpenZoneBlueprint(
     id: `zone_${zone.id}`,
     name: zone.name,
     environment: 'outdoor',
-    skyHex: zone.skyHex,
-    fogHex: zone.fogHex,
-    fogDensity: zone.fogDensity,
-    groundHex: zone.groundHex,
-    pathHex: zone.accentHex,
-    mountainHex: zone.accentHex,
-    hemiSkyHex: zone.hemiSkyHex,
-    hemiGroundHex: zone.hemiGroundHex,
+    skyHex: zone.palette.sky.zenith,
+    fogHex: zone.palette.sky.horizon,
+    fogDensity: zone.palette.fogDensity,
+    groundHex: zone.palette.terrain.ground,
+    pathHex: zone.palette.terrain.accent,
+    mountainHex: zone.palette.terrain.accent,
+    hemiSkyHex: zone.palette.light.ambientSky,
+    hemiGroundHex: zone.palette.light.ambientGround,
     sunColorHex: 0xfffbeb,
     sunIntensity: 1.55,
     torchColorHex: 0xffb347,
     bossTorchHex: 0xf43f5e,
-    weatherColorHex: zone.weatherColorHex,
+    weatherColorHex: zone.palette.particle,
     weatherMode: zone.weatherMode,
     hazardKind: zone.hazardKind,
     bannerKey: 'banner_blue',

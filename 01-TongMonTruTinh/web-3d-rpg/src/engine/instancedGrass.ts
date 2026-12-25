@@ -1,5 +1,7 @@
 import * as THREE from 'three';
 import { OpenWorldRegionId, WATER_LEVEL } from '../core/openWorldGenerator';
+import { atmosphereUniforms } from './atmosphere';
+import { ZONE_PALETTES } from '../data/zones/palettes';
 import { sharedStyleUniforms } from './stylizedShaders';
 import { GraphicsQualityPreset } from './worldTypes';
 
@@ -10,34 +12,29 @@ export interface GrassPalette {
   bladeHeight: number;
 }
 
+const BLADE_HEIGHT: Record<OpenWorldRegionId, number> = {
+  sanctuary: 0.5,
+  bamboo_forest: 0.58,
+  peach_valley: 0.52,
+  snow_peaks: 0.32,
+  volcanic_basin: 0.34,
+  thunder_ruins: 0.44,
+};
+
 export function getZoneGrassPalette(zoneId: OpenWorldRegionId): GrassPalette {
-  switch (zoneId) {
-    case 'sanctuary':
-      return { baseHex: 0x1b331d, tipHex: 0x5c7f3b, accentHex: 0xbda86a, bladeHeight: 0.56 };
-    case 'bamboo_forest':
-      return { baseHex: 0x152e1d, tipHex: 0x456e3a, accentHex: 0x86a869, bladeHeight: 0.64 };
-    case 'peach_valley':
-      return { baseHex: 0x243b24, tipHex: 0x6b8c47, accentHex: 0xdca5b5, bladeHeight: 0.58 };
-    case 'snow_peaks':
-      return { baseHex: 0x4a5d6e, tipHex: 0xbcccd9, accentHex: 0xe6eff7, bladeHeight: 0.38 };
-    case 'volcanic_basin':
-      return { baseHex: 0x2b1c15, tipHex: 0x70412c, accentHex: 0xc26c3a, bladeHeight: 0.42 };
-    case 'thunder_ruins':
-      return { baseHex: 0x1e2236, tipHex: 0x494f75, accentHex: 0x8c7ab8, bladeHeight: 0.52 };
-  }
+  const g = ZONE_PALETTES[zoneId].grass;
+  return { baseHex: g.base, tipHex: g.tip, accentHex: g.accent, bladeHeight: BLADE_HEIGHT[zoneId] };
 }
 
 /**
- * Builds a realistic slender 4-blade wild grass tuft (28 vertices, 20 triangles).
- * Natural slender taper (8.8cm base -> pointed tip) eliminates oversized 29cm cartoon paper triangles!
+ * Grass tuft: seven thin blades leaning outward from one root (49 vertices, 35 triangles).
  */
 function createGrassBladeGeometry(height: number): THREE.BufferGeometry {
-  const specs = [
-    { ox: -0.05, oz:  0.00, rot:  0.00, hMul: 1.00, curve: 0.16, w0: 0.044 },
-    { ox:  0.04, oz:  0.03, rot:  1.15, hMul: 0.86, curve: 0.14, w0: 0.038 },
-    { ox: -0.02, oz: -0.05, rot:  2.30, hMul: 0.92, curve: 0.15, w0: 0.040 },
-    { ox:  0.05, oz: -0.03, rot: -0.85, hMul: 0.74, curve: 0.12, w0: 0.035 },
-  ];
+  const specs = Array.from({ length: 7 }, (_, i) => {
+    const a = i * 2.4;
+    const r = 0.03 + (i % 3) * 0.045;
+    return { ox: Math.cos(a) * r, oz: Math.sin(a) * r, rot: a - Math.PI / 2, hMul: 0.55 + ((i * 37) % 45) / 100, curve: 0.12 + (i % 4) * 0.05, w0: 0.02 };
+  });
   const positions: number[] = [];
   const uvs: number[] = [];
   const indices: number[] = [];
@@ -101,9 +98,9 @@ export function createInstancedGrassField(params: {
   isBlockedForGrass: (x: number, z: number) => boolean;
   initialCount?: number;
 }): InstancedGrassField {
-  const ultraInstances = 7500;
-  const balancedInstances = 4200;
-  const fastInstances = 1400;
+  const ultraInstances = 12000;
+  const balancedInstances = 8000;
+  const fastInstances = 2200;
   const maxInstances = ultraInstances;
   const radius = 48;
   const palette = getZoneGrassPalette(params.zoneId);
@@ -137,10 +134,10 @@ export function createInstancedGrassField(params: {
   const mat = new THREE.ShaderMaterial({
     uniforms: {
       uTime: sharedStyleUniforms.uTime,
+      uLight: atmosphereUniforms.toonAmbient,
       uPlayerPos: sharedStyleUniforms.uPlayerPos,
       uSunDir: sharedStyleUniforms.uSunDir,
       uRimColor: sharedStyleUniforms.uRimColor,
-      uHorizonColor: sharedStyleUniforms.uHorizonColor,
       uBaseColor: { value: new THREE.Color(palette.baseHex) },
       uTipColor: { value: new THREE.Color(palette.tipHex) },
       uAccentColor: { value: new THREE.Color(palette.accentHex) },
@@ -157,6 +154,14 @@ export function createInstancedGrassField(params: {
       varying float vEdgeFade;
       varying float vWindWave;
       varying vec3 vWorldPosG;
+      varying float vPatch;
+
+      float gHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+      float gNoise(vec2 p) {
+        vec2 i = floor(p), f = fract(p);
+        f = f * f * (3.0 - 2.0 * f);
+        return mix(mix(gHash(i), gHash(i + vec2(1.0, 0.0)), f.x), mix(gHash(i + vec2(0.0, 1.0)), gHash(i + vec2(1.0, 1.0)), f.x), f.y);
+      }
 
       void main() {
         vHeightT = uv.y;
@@ -166,7 +171,10 @@ export function createInstancedGrassField(params: {
         float distToPlayer = length(worldBase.xz - uPlayerPos.xz);
         vEdgeFade = 1.0 - smoothstep(uFadeRadius * 0.68, uFadeRadius, distToPlayer);
 
+        // Same large-scale noise as the terrain paint, so grass and ground change tone together.
+        vPatch = gNoise(worldBase.xz * 0.018) * 0.55 + gNoise(worldBase.xz * 0.075 + vec2(17.3, 9.1)) * 0.45;
         vec3 pos = position;
+        pos.y *= mix(0.7, 1.25, vPatch);
         // Smoothly shrink blades down to 0 at the outer ring -> zero pop-in AND full hardware MSAA (no discard!)
         pos *= vEdgeFade;
 
@@ -199,32 +207,34 @@ export function createInstancedGrassField(params: {
       uniform vec3 uTipColor;
       uniform vec3 uAccentColor;
       uniform vec3 uSunDir;
+      uniform vec3 uLight;
       uniform vec3 uRimColor;
-      uniform vec3 uHorizonColor;
 
       varying float vHeightT;
       varying float vMix;
       varying float vEdgeFade;
       varying float vWindWave;
       varying vec3 vWorldPosG;
+      varying float vPatch;
 
       void main() {
-        // Realistic root-AO darkened base to natural sunlit wild-grass tips
         vec3 tip = mix(uTipColor, uAccentColor, smoothstep(0.72, 0.99, vMix));
-        float rootAo = 0.42 + 0.58 * smoothstep(0.0, 0.55, vHeightT);
+        float rootAo = 0.72 + 0.28 * smoothstep(0.0, 0.5, vHeightT);
         vec3 col = mix(uBaseColor, tip, pow(vHeightT, 0.85)) * rootAo;
 
         // Directional sunlit translucency when looking toward the sun (Ghost of Tsushima grass glow)
+        col *= mix(vec3(0.72, 0.8, 0.78), vec3(1.1, 1.05, 0.92), smoothstep(0.25, 0.75, vPatch));
         vec3 viewDir = normalize(cameraPosition - vWorldPosG);
         float backSun = pow(clamp(dot(-viewDir, normalize(uSunDir)), 0.0, 1.0), 3.0);
         float sunHeight = clamp(uSunDir.y * 1.4, 0.25, 1.0);
         col *= (0.68 + 0.48 * sunHeight);
         col += uRimColor * ((0.12 * vWindWave + 0.26 * backSun) * vHeightT);
 
-        // Soft distance atmospheric haze blend
-        col = mix(uHorizonColor, col, 0.45 + 0.55 * vEdgeFade);
-
+        // The blades are unlit, so follow the ambient level that also lights the characters.
+        col *= uLight * 1.95;
         gl_FragColor = vec4(col, 1.0);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
       }
     `,
     side: THREE.DoubleSide,
@@ -233,6 +243,7 @@ export function createInstancedGrassField(params: {
   });
 
   const mesh = new THREE.InstancedMesh(geo, mat, maxInstances);
+  mesh.userData.noAo = true;
   mesh.count = params.initialCount ?? balancedInstances;
   mesh.frustumCulled = false;
   mesh.receiveShadow = false;
@@ -244,7 +255,7 @@ export function createInstancedGrassField(params: {
   let activeCount = mesh.count;
   let pendingRebuild = false;
   let rebuildCursor = 0;
-  const BLADES_PER_FRAME = 450;
+  const BLADES_PER_FRAME = 700;
 
   const updateRange = (startIdx: number, endIdx: number, cx: number, cz: number): void => {
     const minGrassY = params.hasWater ? WATER_LEVEL + 0.55 : -999;

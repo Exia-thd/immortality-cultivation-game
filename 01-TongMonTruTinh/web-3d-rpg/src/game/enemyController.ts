@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { disposeSkeletons } from '../engine/disposal';
 import { raycastColliders2D, resolveCircleCollisions } from '../core/collision';
 import { AttackSignalKind } from '../core/combatMath';
 import { EnemySpawnBlueprint } from '../core/worldTypes';
@@ -124,6 +125,7 @@ export class EnemyManager {
     this.queuedModelKeys.clear();
     for (const e of this.enemies) {
       this.scene.remove(e.root);
+      disposeSkeletons(e.root);
       if (e.auraMesh) {
         e.auraMesh.geometry.dispose();
         (e.auraMesh.material as THREE.Material).dispose();

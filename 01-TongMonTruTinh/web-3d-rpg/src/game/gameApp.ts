@@ -197,7 +197,7 @@ export class GameApp {
     this.scene.environmentIntensity = 0.56;
     pmrem.dispose();
 
-    this.camera = new THREE.PerspectiveCamera(58, window.innerWidth / window.innerHeight, 0.2, 2200);
+    this.camera = new THREE.PerspectiveCamera(58, window.innerWidth / window.innerHeight, 0.2, 2700);
 
     // Subtle warm front key-fill so realistic faces keep crisp shadow sculpting (never bleached flat!)
     this.playerFillLight = new THREE.PointLight(0xffe9c7, 0.34, 5.4, 2.0);

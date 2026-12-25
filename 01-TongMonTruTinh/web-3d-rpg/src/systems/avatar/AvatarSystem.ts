@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { disposeSkeletons } from '../../engine/disposal';
 import { getOutfitById } from '../../core/outfitCatalog';
 import { HeroClassId } from '../../core/types';
 import { HERO_CLASSES } from '../../data/heroes/index';
@@ -111,6 +112,7 @@ export class AvatarSystem {
     this.app.playerOutfitAccessory = null;
     if (this.app.playerRoot) {
       this.app.scene.remove(this.app.playerRoot);
+      disposeSkeletons(this.app.playerRoot);
     }
 
     const cloned = this.app.assets.cloneCharacter(activeModelKey, 1.74, previewIdleOnly);

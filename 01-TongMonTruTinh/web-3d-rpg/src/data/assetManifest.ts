@@ -467,11 +467,9 @@ export function getZoneSceneryKeys(zoneId: OpenWorldRegionId): SceneryModelKey[]
     'OutterLamp',
     'Lamp01',
     'Shrine',
-    'PhMountainside',
     'PhBoulder01',
     'PhRockMoss01',
     'PhRockMoss02',
-    'ArtRock01',
     'PhFirePit',
   ];
   switch (zoneId) {

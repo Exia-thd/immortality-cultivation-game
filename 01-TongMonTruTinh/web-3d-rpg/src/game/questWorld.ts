@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import { disposeSkeletons } from '../engine/disposal';
+import { mergeRigidParts } from '../engine/world/staticBatcher';
 import { tr } from '../core/i18n';
 import { getZoneTerrainHeight, OpenWorldRegionId, WATER_LEVEL } from '../core/openWorldGenerator';
 import { ENCOUNTER_NPC_ID, ESCORT_NPC_ID, getZoneNpcs, HERB_NODES, HERB_RESPAWN_SECONDS, NpcPlacementSpec, NPCS } from '../data/quests/npcs';
@@ -308,6 +310,7 @@ export class QuestWorld {
 
   private removeNpc(n: NpcInstance): void {
     this.group.remove(n.root);
+    disposeSkeletons(n.root);
     n.badge.material.dispose();
   }
 
@@ -315,7 +318,7 @@ export class QuestWorld {
     const y = getZoneTerrainHeight(this.zoneId, x, z);
     if (y < WATER_LEVEL + 0.5) return;
     const root = new THREE.Group();
-    root.add(createHerb());
+    root.add((herbPrototype ??= createHerb()).clone());
     root.position.set(x, y, z);
     this.group.add(root);
     this.herbs.push({ root, position: root.position.clone(), respawnAt: 0 });
@@ -327,6 +330,8 @@ const herbBulbGeo = new THREE.IcosahedronGeometry(0.11, 1);
 const herbLeafMat = new THREE.MeshStandardMaterial({ color: 0x15803d, emissive: 0x16a34a, emissiveIntensity: 0.35, roughness: 0.7 });
 const herbBulbMat = new THREE.MeshStandardMaterial({ color: 0xbbf7d0, emissive: 0x4ade80, emissiveIntensity: 1.6 });
 
+let herbPrototype: THREE.Object3D | null = null;
+
 function createHerb(): THREE.Object3D {
   const g = new THREE.Group();
   for (let i = 0; i < 5; i++) {
@@ -337,6 +342,7 @@ function createHerb(): THREE.Object3D {
   const bulb = new THREE.Mesh(herbBulbGeo, herbBulbMat);
   bulb.position.y = 0.62;
   g.add(bulb);
+  mergeRigidParts(g);
   return g;
 }
 

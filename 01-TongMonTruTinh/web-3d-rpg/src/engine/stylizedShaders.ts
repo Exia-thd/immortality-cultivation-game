@@ -1,5 +1,8 @@
 import * as THREE from 'three';
-import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
+import { installAtmosphere } from './atmosphere';
+
+// Every material module pulls this file in, so the shared chunks are patched before anything compiles.
+installAtmosphere();
 
 /**
  * Shared global uniforms updated every frame from GameApp / OpenWorldBuilder
@@ -15,6 +18,8 @@ export const sharedStyleUniforms = {
   uPlayerPos: { value: new THREE.Vector3(0, 0, 5) },
   uImpactPulse: { value: 0 },
   uTribulationDarkness: { value: 0 },
+  uFoliageTint: { value: new THREE.Color(0x7fae4e) },
+  uFoliageTintAmount: { value: 0 },
 };
 
 let cachedContactShadowTex: THREE.CanvasTexture | null = null;
@@ -142,79 +147,26 @@ export interface TerrainPaletteUniforms {
   cliffHex: number;
   meadowHex: number;
   shoreHex: number;
+  peakHex: number;
   waterLevel: number;
   hasWater: boolean;
   trail?: { mask: THREE.Texture; colorHex: number; worldSize: number };
 }
 
 /**
- * Realistic Cinematic PBR Character Shading (Where Winds Meet / Black Myth: Wukong style):
- * Preserves deep natural PBR shadow contrast & metallic speculars while adding:
- * 1) Subtle warm Subsurface Scattering (SSS) wrap along the light terminator (prevents chalky grey skin)
- * 2) Sun-direction-aware Grazing Fresnel Backlight Rim kissing hair & shoulders without bleaching shadows
- */
-export function applyGenshinCharacterShader(
-  material: THREE.MeshStandardMaterial,
-  rimStrength = 0.28
-): void {
-  if (material.userData._genshinCharPatched) return;
-  material.userData._genshinCharPatched = true;
-
-  const prevCompile = material.onBeforeCompile;
-  material.onBeforeCompile = (shader, renderer) => {
-    prevCompile(shader, renderer);
-    shader.uniforms.uStyleSunDir = sharedStyleUniforms.uSunDir;
-    shader.uniforms.uStyleRimColor = sharedStyleUniforms.uRimColor;
-    shader.uniforms.uRimStrength = { value: rimStrength };
-
-    shader.fragmentShader = shader.fragmentShader
-      .replace(
-        '#include <common>',
-        `#include <common>
-        uniform vec3 uStyleSunDir;
-        uniform vec3 uStyleRimColor;
-        uniform float uRimStrength;
-        `
-      )
-      .replace(
-        '#include <lights_fragment_end>',
-        `#include <lights_fragment_end>
-        {
-          vec3 gViewDir = normalize(vViewPosition);
-          float gNdotV = clamp(dot(normal, gViewDir), 0.0, 1.0);
-          float gFresnel = pow(1.0 - gNdotV, 3.4);
-          // Subtle warm skin/fabric subsurface terminator bounce (keeps deep natural PBR shadows intact!)
-          float gDirectLum = dot(reflectedLight.directDiffuse, vec3(0.299, 0.587, 0.114));
-          float gTerminator = smoothstep(0.02, 0.22, gDirectLum) * (1.0 - smoothstep(0.22, 0.55, gDirectLum));
-          reflectedLight.indirectDiffuse += diffuseColor.rgb * vec3(0.11, 0.06, 0.045) * gTerminator;
-          // Sun-masked realistic grazing rim highlight along hair/shoulder silhouette
-          float gBackLit = clamp(0.35 + 0.65 * gDirectLum, 0.2, 1.0);
-          float gRimBand = smoothstep(0.36, 0.92, gFresnel) * gBackLit;
-          reflectedLight.directDiffuse += uStyleRimColor * gRimBand * uRimStrength * (0.4 + 0.6 * diffuseColor.rgb);
-        }
-        `
-      );
-  };
-  material.customProgramCacheKey = () => `realistic-pbr-char-${rimStrength.toFixed(2)}`;
-  material.needsUpdate = true;
-}
-
-/**
- * Slope-Aware Anti-Tiling Stylized Terrain Shader (Mondstadt / Liyue Aesthetic):
- * - Eliminates visible PBR tile-grid repetition via dual-scale procedural macro tinting
- * - Automatically paints stratified cliff-rock walls on steep slopes (normal.y < 0.75)
- * - Adds sandy/wet shoreline transition near river/lake level
- * - Adds Height-Aware Aerial Perspective Mist so distant ridges layer softly into the sky
+ * Terrain paint: palette-driven meadow, cliff, summit, trail and shoreline layers.
+ * The photo texture only contributes brightness detail, so all zones share one painted look.
  */
 export function applySlopeTerrainShader(
   material: THREE.MeshStandardMaterial,
   palette: TerrainPaletteUniforms
 ): void {
-  if (material.userData._genshinTerrainPatched) return;
-  material.userData._genshinTerrainPatched = true;
+  if (material.userData._terrainPatched) return;
+  material.userData._terrainPatched = true;
 
   const uCliffColor = { value: new THREE.Color(palette.cliffHex) };
   const uMeadowColor = { value: new THREE.Color(palette.meadowHex) };
+  const uPeakColor = { value: new THREE.Color(palette.peakHex) };
   const uShoreColor = { value: new THREE.Color(palette.shoreHex) };
   const uWaterLevel = { value: palette.waterLevel };
   const uHasWater = { value: palette.hasWater ? 1.0 : 0.0 };
@@ -223,6 +175,7 @@ export function applySlopeTerrainShader(
   material.onBeforeCompile = (shader) => {
     shader.uniforms.uCliffColor = uCliffColor;
     shader.uniforms.uMeadowColor = uMeadowColor;
+    shader.uniforms.uPeakColor = uPeakColor;
     shader.uniforms.uShoreColor = uShoreColor;
     shader.uniforms.uWaterLevel = uWaterLevel;
     shader.uniforms.uHasWater = uHasWater;
@@ -231,8 +184,6 @@ export function applySlopeTerrainShader(
       shader.uniforms.uTrailColor = { value: new THREE.Color(trail.colorHex) };
       shader.uniforms.uTrailWorldSize = { value: trail.worldSize };
     }
-    shader.uniforms.uHorizonColor = sharedStyleUniforms.uHorizonColor;
-    shader.uniforms.uStyleSunDir = sharedStyleUniforms.uSunDir;
 
     shader.vertexShader = shader.vertexShader
       .replace(
@@ -259,11 +210,10 @@ export function applySlopeTerrainShader(
         varying vec3 vTerrWorldNorm;
         uniform vec3 uCliffColor;
         uniform vec3 uMeadowColor;
+        uniform vec3 uPeakColor;
         uniform vec3 uShoreColor;
         uniform float uWaterLevel;
         uniform float uHasWater;
-        uniform vec3 uHorizonColor;
-        uniform vec3 uStyleSunDir;
         ${trail ? 'uniform sampler2D uTrailMask; uniform vec3 uTrailColor; uniform float uTrailWorldSize;' : ''}
 
         float terrHash(vec2 p) {
@@ -292,13 +242,17 @@ export function applySlopeTerrainShader(
           float micro3 = terrNoise(wpXZ * 0.28 + vec2(3.7, 29.4));
           float macroMix = macro1 * 0.55 + macro2 * 0.30 + micro3 * 0.15;
 
-          // Realistic natural earth & moss variation (no oversaturated cartoon paint wash!)
-          vec3 naturalTint = mix(diffuseColor.rgb * 0.78, mix(diffuseColor.rgb, uMeadowColor, 0.28) * 1.04, macroMix);
-          diffuseColor.rgb = mix(diffuseColor.rgb, naturalTint, 0.62);
+          // Palette paint; the photo texture survives only as soft brightness detail.
+          float detail = clamp(dot(diffuseColor.rgb, vec3(0.299, 0.587, 0.114)) * 3.2, 0.55, 1.35);
+          vec3 meadow = uMeadowColor * mix(vec3(0.66, 0.74, 0.72), vec3(1.12, 1.06, 0.92), smoothstep(0.25, 0.75, macroMix));
+          diffuseColor.rgb = mix(diffuseColor.rgb, meadow * mix(1.0, detail, 0.5), 0.72);
+          // Height band: meadow gives way to bare summit colour, with a ragged border.
+          float peak = smoothstep(26.0, 58.0, vTerrWorldPos.y + (macro2 - 0.5) * 16.0);
+          diffuseColor.rgb = mix(diffuseColor.rgb, uPeakColor * (0.72 + 0.28 * detail), peak * 0.75);
 
           // Rugged stratified cliff rock on steep mountain walls (slope from world normal)
           float slope = 1.0 - clamp(vTerrWorldNorm.y, 0.0, 1.0);
-          float cliffMask = smoothstep(0.16, 0.42, slope);
+          float cliffMask = smoothstep(0.2, 0.36, slope + (micro3 - 0.5) * 0.08);
           if (cliffMask > 0.01) {
             float strata = sin(vTerrWorldPos.y * 1.85 + macro2 * 4.8) * 0.5 + 0.5;
             float crag = terrNoise(vec2(wpXZ.x * 0.22 + wpXZ.y * 0.22, vTerrWorldPos.y * 0.44));
@@ -323,24 +277,12 @@ export function applySlopeTerrainShader(
           }
         }
         `
-      )
-      .replace(
-        '#include <fog_fragment>',
-        `#include <fog_fragment>
-        {
-          // Height-aware Genshin aerial perspective mist on far ridges
-          float camDist = length(cameraPosition - vTerrWorldPos);
-          float distFactor = smoothstep(130.0, 760.0, camDist);
-          float lowMist = clamp(1.0 - (vTerrWorldPos.y + 4.0) / 52.0, 0.18, 1.0);
-          float aerial = clamp(distFactor * (0.42 + 0.32 * lowMist), 0.0, 0.72);
-          gl_FragColor.rgb = mix(gl_FragColor.rgb, uHorizonColor, aerial);
-        }
-        `
       );
   };
 
+  material.defines = { ...material.defines, NO_SNOW: '' };
   material.customProgramCacheKey = () =>
-    `genshin-terrain-${trail ? 't' : ''}-${palette.cliffHex}-${palette.meadowHex}-${palette.hasWater ? 1 : 0}`;
+    `zone-terrain-${trail ? 't' : ''}-${palette.cliffHex}-${palette.meadowHex}-${palette.hasWater ? 1 : 0}`;
   material.needsUpdate = true;
 }
 
@@ -349,8 +291,8 @@ export function applySlopeTerrainShader(
  * Uses local vertex height (position.y) so trunks stay rooted while canopies sway gracefully!
  */
 export function applyFoliageWindShader(material: THREE.MeshStandardMaterial, swayAmp = 0.12): void {
-  if (material.userData._genshinFoliagePatched) return;
-  material.userData._genshinFoliagePatched = true;
+  if (material.userData._foliagePatched) return;
+  material.userData._foliagePatched = true;
 
   const prevCompile = material.onBeforeCompile;
   material.onBeforeCompile = (shader, renderer) => {
@@ -358,6 +300,8 @@ export function applyFoliageWindShader(material: THREE.MeshStandardMaterial, swa
     shader.uniforms.uWindTime = sharedStyleUniforms.uTime;
     shader.uniforms.uWindAmp = { value: swayAmp };
     shader.uniforms.uStyleRimColor = sharedStyleUniforms.uRimColor;
+    shader.uniforms.uFoliageTint = sharedStyleUniforms.uFoliageTint;
+    shader.uniforms.uFoliageTintAmount = sharedStyleUniforms.uFoliageTintAmount;
 
     shader.vertexShader = shader.vertexShader
       .replace(
@@ -392,7 +336,20 @@ export function applyFoliageWindShader(material: THREE.MeshStandardMaterial, swa
         '#include <common>',
         `#include <common>
         uniform vec3 uStyleRimColor;
+        uniform vec3 uFoliageTint;
+        uniform float uFoliageTintAmount;
         varying float vCanopyMask;
+        `
+      )
+      .replace(
+        '#include <color_fragment>',
+        `#include <color_fragment>
+        {
+          // Zone tint plus a dark-to-light gradient from the trunk to the tips.
+          float leafLum = dot(diffuseColor.rgb, vec3(0.299, 0.587, 0.114));
+          diffuseColor.rgb = mix(diffuseColor.rgb, uFoliageTint * (0.35 + leafLum * 2.2), uFoliageTintAmount);
+          diffuseColor.rgb *= mix(0.82, 1.16, vCanopyMask);
+        }
         `
       )
       .replace(
@@ -403,93 +360,15 @@ export function applyFoliageWindShader(material: THREE.MeshStandardMaterial, swa
           vec3 gViewDir = normalize(vViewPosition);
           float rim = pow(1.0 - clamp(dot(normal, gViewDir), 0.0, 1.0), 2.5);
           reflectedLight.indirectDiffuse += diffuseColor.rgb * vec3(0.16, 0.21, 0.14) * vCanopyMask;
-          reflectedLight.directDiffuse += uStyleRimColor * rim * 0.22 * vCanopyMask;
+          reflectedLight.directDiffuse += uStyleRimColor * rim * 0.1 * vCanopyMask;
+          // Leaves between the camera and the sun glow through.
+          vec3 sunV = normalize((viewMatrix * vec4(atmoSun, 0.0)).xyz);
+          float through = pow(clamp(dot(-gViewDir, sunV), 0.0, 1.0), 4.0);
+          reflectedLight.directDiffuse += diffuseColor.rgb * uStyleRimColor * through * 0.9 * vCanopyMask;
         }
         `
       );
   };
-  material.customProgramCacheKey = () => `genshin-foliage-${swayAmp.toFixed(2)}`;
+  material.customProgramCacheKey = () => `foliage-${swayAmp.toFixed(2)}`;
   material.needsUpdate = true;
-}
-
-/**
- * Realistic Cinematic Filmic Color Grading, Natural Contrast S-Curve, Subtle Vignette & Impact Chromatic Pulse.
- * Inspired by Black Myth: Wukong / Where Winds Meet: deep atmospheric shadows, warm sunlit highlights,
- * natural filmic color balance, and dramatic darkening during Heavenly Tribulation (Độ Kiếp)!
- */
-export function createGenshinColorGradePass(): ShaderPass {
-  const pass = new ShaderPass({
-    uniforms: {
-      tDiffuse: { value: null },
-      uImpactPulse: sharedStyleUniforms.uImpactPulse,
-      uTribulationDarkness: sharedStyleUniforms.uTribulationDarkness,
-      uVibrance: { value: 0.11 },
-      uContrast: { value: 1.09 },
-      uVignette: { value: 0.30 },
-    },
-    vertexShader: /* glsl */ `
-      varying vec2 vUv;
-      void main() {
-        vUv = uv;
-        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
-      }
-    `,
-    fragmentShader: /* glsl */ `
-      uniform sampler2D tDiffuse;
-      uniform float uImpactPulse;
-      uniform float uTribulationDarkness;
-      uniform float uVibrance;
-      uniform float uContrast;
-      uniform float uVignette;
-      varying vec2 vUv;
-
-      void main() {
-        vec2 centered = vUv - 0.5;
-        float dist = length(centered);
-
-        // Micro radial chromatic shockwave on Execution, Parry Assist & Charged Release!
-        vec3 col;
-        if (uImpactPulse > 0.002) {
-          vec2 dir = dist > 0.0001 ? centered / dist : vec2(0.0);
-          float offset = uImpactPulse * dist * 0.015;
-          col.r = texture2D(tDiffuse, vUv + dir * offset).r;
-          col.g = texture2D(tDiffuse, vUv).g;
-          col.b = texture2D(tDiffuse, vUv - dir * offset).b;
-        } else {
-          col = texture2D(tDiffuse, vUv).rgb;
-        }
-
-        // Smooth filmic S-curve contrast (preserves shadow depth & highlight rolloff)
-        vec3 sCurve = col * col * (3.0 - 2.0 * col);
-        col = mix(col, sCurve, 0.22);
-        col = clamp((col - 0.5) * uContrast + 0.5, 0.0, 1.0);
-
-        // Restrained natural vibrance (realistic foliage & silk without neon over-saturation)
-        float maxC = max(col.r, max(col.g, col.b));
-        float minC = min(col.r, min(col.g, col.b));
-        float sat = maxC - minC;
-        float lum = dot(col, vec3(0.299, 0.587, 0.114));
-        col = mix(vec3(lum), col, 1.0 + uVibrance * (1.0 - sat));
-
-        // Cinematic split-tone: deep cool slate shadows + warm golden-hour highlights
-        vec3 shadowTone = vec3(0.93, 0.96, 1.04);
-        vec3 highlightTone = vec3(1.04, 1.00, 0.94);
-        col *= mix(shadowTone, highlightTone, smoothstep(0.18, 0.80, lum));
-
-        // Dramatic storm-indigo cast during playable Độ Kiếp (Heavenly Tribulation)
-        if (uTribulationDarkness > 0.01) {
-          vec3 stormCol = mix(col * vec3(0.68, 0.74, 0.94), vec3(lum * 0.62, lum * 0.70, lum * 0.92), 0.35);
-          col = mix(col, stormCol, uTribulationDarkness * 0.72);
-        }
-
-        // Filmic lens vignette
-        float vigAmt = uVignette + uTribulationDarkness * 0.16;
-        float vig = 1.0 - smoothstep(0.42, 0.94, dist) * vigAmt;
-        col *= vig;
-
-        gl_FragColor = vec4(clamp(col, 0.0, 1.0), 1.0);
-      }
-    `,
-  });
-  return pass;
 }

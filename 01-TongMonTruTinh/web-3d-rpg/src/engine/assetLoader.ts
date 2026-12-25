@@ -4,7 +4,9 @@ import { FBXLoader } from 'three/examples/jsm/loaders/FBXLoader.js';
 import { RGBELoader } from 'three/examples/jsm/loaders/RGBELoader.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import * as SkeletonUtils from 'three/examples/jsm/utils/SkeletonUtils.js';
-import { applyFoliageWindShader, applyGenshinCharacterShader } from './stylizedShaders';
+import { clusterDecimate } from './meshDecimate';
+import { applyFoliageWindShader } from './stylizedShaders';
+import { addCharacterOutline, toonifyCharacterMesh } from './toonCharacter';
 import {
   type CharacterModelKey,
   type SharedAnimKey,
@@ -272,7 +274,7 @@ function extractVrmHumanBones(gltf: GLTF): Array<{ mixKey: string; rawName: stri
  * Time-sliced version of fixCharacterMaterials that yields back to the browser every 6 textures
  * so downscaling 30-39 embedded VRM textures NEVER freezes the UI thread!
  */
-async function fixCharacterMaterialsAsync(root: THREE.Object3D, isAnimeHero = false): Promise<void> {
+async function fixCharacterMaterialsAsync(root: THREE.Object3D, isAnimeHero = false, faceAxis: 1 | -1 = 1): Promise<void> {
   const maxTexSize = isAnimeHero ? 768 : 512;
   const meshes: THREE.Mesh[] = [];
   root.traverse((obj) => {
@@ -327,7 +329,6 @@ async function fixCharacterMaterialsAsync(root: THREE.Object3D, isAnimeHero = fa
             std.alphaTest = Math.max(std.alphaTest, 0.45);
           }
         }
-        applyGenshinCharacterShader(std, isAnimeHero ? 0.58 : 0.34);
         std.needsUpdate = true;
       } else if ((m as THREE.MeshBasicMaterial).isMeshBasicMaterial) {
         const basic = m as THREE.MeshBasicMaterial;
@@ -360,7 +361,19 @@ async function fixCharacterMaterialsAsync(root: THREE.Object3D, isAnimeHero = fa
         await yieldTick();
       }
     }
+    toonifyCharacterMesh(mesh, isAnimeHero ? 0.42 : 0.3, faceAxis);
   }
+}
+
+/** Scanned rocks and trunks ship with 20-50k triangles; leaf cards are left alone. */
+function decimateScan(mesh: THREE.Mesh, mats: readonly THREE.Material[], isPlant: boolean): void {
+  const vertices = mesh.geometry.attributes.position?.count ?? 0;
+  if (vertices < 2500) return;
+  const isBark = mats.some((m) => /trunk|bark|wood|branch/i.test(m.name));
+  const isCutOut = mats.some((m) => m.transparent || m.alphaTest > 0 || /leaf|leaves|twig|needle|fern|shrub|moss/i.test(m.name));
+  if (isCutOut && !isBark && isPlant) return;
+  if (isPlant && !isBark) return;
+  mesh.geometry = clusterDecimate(mesh.geometry, isPlant ? 320 : 34);
 }
 
 export class AssetLibrary {
@@ -725,7 +738,7 @@ export class AssetLibrary {
     });
     const vrmSpec = this.detectVrmSpec(gltf);
     const humanBones = extractVrmHumanBones(gltf);
-    await fixCharacterMaterialsAsync(gltf.scene, true);
+    await fixCharacterMaterialsAsync(gltf.scene, true, vrmSpec === 'vrm0' ? -1 : 1);
     this.charCache.set(key, { scene: gltf.scene, vrmSpec, humanBones });
     this.charMetricsCache.delete(key);
     this.retargetedAnimCache.delete(key);
@@ -767,7 +780,11 @@ export class AssetLibrary {
         const vrmSpec: VrmSpecVersion = key.startsWith('Sf') ? 'vrm1' : detectedSpec;
         const humanBones = extractVrmHumanBones(gltf);
         const scene = gltf.scene;
-        await fixCharacterMaterialsAsync(scene, key.startsWith('Vrm') || key.startsWith('Sf') || key === 'VRoid');
+        await fixCharacterMaterialsAsync(
+          scene,
+          key.startsWith('Vrm') || key.startsWith('Sf') || key === 'VRoid',
+          vrmSpec === 'vrm0' ? -1 : 1
+        );
         // Store only scene + lightweight metadata so gltf.parser & raw 20-55MB ArrayBuffer are GC'd immediately!
         this.charCache.set(key, { scene, vrmSpec, humanBones });
       } catch (err) {
@@ -853,6 +870,7 @@ export class AssetLibrary {
         mesh.castShadow = true;
         mesh.receiveShadow = true;
         const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+        if (isPhotogrammetry) decimateScan(mesh, mats, enableWindFoliage);
         for (const m of mats) {
           if (m && (m as THREE.MeshStandardMaterial).isMeshStandardMaterial) {
             const std = m as THREE.MeshStandardMaterial;
@@ -1071,6 +1089,7 @@ export class AssetLibrary {
       }
     }
 
+    addCharacterOutline(cloned, cached.scene);
     return { root: wrapper, model: cloned, rightHandBone: effectiveWeaponHandBone, backBone, isVrm0, vrmSpec, animations };
   }
 

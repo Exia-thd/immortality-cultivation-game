@@ -1,30 +1,33 @@
 import * as THREE from 'three';
 import { TimeOfDayMode } from './worldTypes';
+import { atmosphereUniforms, type AtmosphereState } from './atmosphere';
 import { createSoftParticleTexture, sharedStyleUniforms } from './stylizedShaders';
 
 export interface SkyAtmosphereSystem {
   group: THREE.Group;
   update: (elapsed: number, playerPos: THREE.Vector3, sunOffset: THREE.Vector3, timeOfDay: TimeOfDayMode) => void;
+  /** Paints the zone palette over the HDRI sky; the horizon band equals the fog colour. */
+  setPalette: (state: AtmosphereState) => void;
   dispose: () => void;
 }
 
-/**
- * Genshin Impact Stylized Sky Atmosphere:
- * - Soft painted cumulus cloud dome drifting smoothly across the 1.6 km skyline
- * - Glowing Sun / Moon celestial disc with dreamy volumetric radial halo
- * - Floating Luminous Spirit Motes (fireflies / xiangqi sparkles) hovering over meadows & shrines
- */
+/** Zone-tinted sky dome with drifting clouds, sun/moon disc and floating spirit motes. */
 export function createSkyAtmosphere(accentHex: number): SkyAtmosphereSystem {
   const group = new THREE.Group();
   const disposables: Array<{ dispose: () => void }> = [];
 
-  // 1. Drifting Painterly Cloud Dome (transparent shader layer over the HDRI sky)
-  const cloudGeo = new THREE.SphereGeometry(920, 32, 20);
+  // 1. Sky dome: palette gradient + clouds over the HDRI. Sits behind every mountain (far plane is 2,700 m).
+  const cloudGeo = new THREE.SphereGeometry(2500, 32, 20);
   const cloudUniforms = {
     uTime: sharedStyleUniforms.uTime,
     uCloudLight: { value: new THREE.Color(0xffffff) },
     uCloudShadow: { value: new THREE.Color(0xaec8e8) },
     uOpacity: { value: 0.68 },
+    uZenith: { value: new THREE.Color(0x3f86c4) },
+    uHorizon: { value: new THREE.Color(0xc3dbe6) },
+    uTint: { value: 0 },
+    atmoSun: atmosphereUniforms.atmoSun,
+    atmoGlow: atmosphereUniforms.atmoGlow,
   };
   const cloudMat = new THREE.ShaderMaterial({
     uniforms: cloudUniforms,
@@ -40,6 +43,11 @@ export function createSkyAtmosphere(accentHex: number): SkyAtmosphereSystem {
       uniform vec3 uCloudLight;
       uniform vec3 uCloudShadow;
       uniform float uOpacity;
+      uniform vec3 uZenith;
+      uniform vec3 uHorizon;
+      uniform float uTint;
+      uniform vec3 atmoSun;
+      uniform vec3 atmoGlow;
       varying vec3 vDir;
 
       float cHash(vec2 p) {
@@ -67,22 +75,24 @@ export function createSkyAtmosphere(accentHex: number): SkyAtmosphereSystem {
       }
 
       void main() {
-        // Keep clouds mostly in the upper sky hemisphere above horizon
-        float elev = vDir.y;
-        if (elev < 0.03) discard;
+        vec3 dir = normalize(vDir);
+        float elev = max(dir.y, 0.0);
+        // Same glow term as the fog, so a hazy mountain and the sky behind it always match.
+        float glow = pow(max(dot(dir, atmoSun), 0.0), 7.0);
+        vec3 sky = mix(uHorizon, uZenith, smoothstep(0.02, 0.55, elev));
+        sky = mix(sky, atmoGlow, glow * 0.6);
+        float cover = mix(1.0, uTint, smoothstep(0.03, 0.42, elev));
 
-        vec2 skyUv = vDir.xz / (elev + 0.28);
+        vec2 skyUv = dir.xz / (elev + 0.28);
         vec2 drift1 = skyUv * 1.15 + vec2(uTime * 0.0085, uTime * 0.004);
         vec2 drift2 = skyUv * 2.35 - vec2(uTime * 0.005, -uTime * 0.0065);
         float n = fbm(drift1) * 0.72 + fbm(drift2) * 0.28;
+        float cloud = smoothstep(0.51, 0.78, n) * smoothstep(0.05, 0.3, elev) * (1.0 - smoothstep(0.76, 0.98, elev) * 0.35) * uOpacity;
+        vec3 cloudCol = mix(uCloudShadow, uCloudLight, smoothstep(0.50, 0.78, n));
+        cloudCol = mix(cloudCol, sky, 0.3);
 
-        float cloud = smoothstep(0.51, 0.78, n);
-        float horizonFade = smoothstep(0.06, 0.36, elev) * (1.0 - smoothstep(0.76, 0.98, elev) * 0.35);
-        float alpha = cloud * horizonFade * uOpacity;
-        if (alpha < 0.01) discard;
-
-        vec3 col = mix(uCloudShadow, uCloudLight, smoothstep(0.50, 0.78, n));
-        gl_FragColor = vec4(col, alpha);
+        gl_FragColor = vec4(mix(sky, cloudCol, cloud), max(cover, cloud));
+        #include <colorspace_fragment>
       }
     `,
     side: THREE.BackSide,
@@ -92,12 +102,13 @@ export function createSkyAtmosphere(accentHex: number): SkyAtmosphereSystem {
   });
   const cloudDome = new THREE.Mesh(cloudGeo, cloudMat);
   cloudDome.frustumCulled = false;
+  cloudDome.renderOrder = -20;
   group.add(cloudDome);
   disposables.push(cloudGeo, cloudMat);
 
   // 2. Celestial Sun / Moon Disc + Volumetric Radial Halo
   const sunGroup = new THREE.Group();
-  const sunDiscGeo = new THREE.PlaneGeometry(175, 175);
+  const sunDiscGeo = new THREE.PlaneGeometry(520, 520);
   const sunUniforms = {
     uCoreColor: { value: new THREE.Color(0xfffbe0) },
     uHaloColor: { value: new THREE.Color(0xffd27d) },
@@ -131,11 +142,12 @@ export function createSkyAtmosphere(accentHex: number): SkyAtmosphereSystem {
     fog: false,
   });
   const sunMesh = new THREE.Mesh(sunDiscGeo, sunDiscMat);
+  sunMesh.renderOrder = -19;
   sunGroup.add(sunMesh);
   group.add(sunGroup);
   disposables.push(sunDiscGeo, sunDiscMat);
 
-  // 3. Luminous Spirit Motes (Genshin-style drifting golden/emerald fireflies near the heroine)
+  // 3. Luminous Spirit Motes drifting around the player
   const moteCount = 90;
   const moteSpread = 34;
   const motePos = new Float32Array(moteCount * 3);
@@ -167,15 +179,20 @@ export function createSkyAtmosphere(accentHex: number): SkyAtmosphereSystem {
 
   return {
     group,
+    setPalette: (state) => {
+      cloudUniforms.uZenith.value.copy(state.zenith);
+      cloudUniforms.uHorizon.value.copy(state.horizon);
+      cloudUniforms.uTint.value = state.tint;
+    },
     update: (elapsed: number, playerPos: THREE.Vector3, sunOffset: THREE.Vector3, timeOfDay: TimeOfDayMode) => {
       // Keep sky dome & sun centered on player so horizon never shifts!
       cloudDome.position.set(playerPos.x, 0, playerPos.z);
 
       sunDirNorm.copy(sunOffset).normalize();
       sunGroup.position.set(
-        playerPos.x + sunDirNorm.x * 780,
-        Math.max(95, sunDirNorm.y * 780),
-        playerPos.z + sunDirNorm.z * 780
+        playerPos.x + sunDirNorm.x * 2350,
+        Math.max(280, sunDirNorm.y * 2350),
+        playerPos.z + sunDirNorm.z * 2350
       );
       sunGroup.lookAt(playerPos.x, playerPos.y + 4, playerPos.z);
 

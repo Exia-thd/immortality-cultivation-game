@@ -6,9 +6,39 @@ import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { SMAAPass } from 'three/examples/jsm/postprocessing/SMAAPass.js';
 import { GTAOPass } from 'three/examples/jsm/postprocessing/GTAOPass.js';
-import { createGenshinColorGradePass } from '../../engine/stylizedShaders';
+import { setAtmosphereDirectOutput } from '../../engine/atmosphere';
+import { createColorGradePass, createInkEdgePass, GodRaysPass } from '../../engine/postEffects';
+import { sharedStyleUniforms } from '../../engine/stylizedShaders';
+import { updateCharacterVisibility } from '../../engine/toonCharacter';
 import { GraphicsQualityPreset, TimeOfDayMode } from '../../engine/worldTypes';
 import type { GameApp } from '../../game/gameApp';
+
+/**
+ * Keeps glows, light beams, grass and cut-out leaves out of the AO depth/normal pass: it draws
+ * every mesh as solid, so a light beam would otherwise get a dark outline.
+ */
+function limitAoToSolids(pass: GTAOPass, scene: THREE.Scene): void {
+  const hidden: THREE.Object3D[] = [];
+  const solid = (m: THREE.Material): boolean => m.visible && !m.transparent && m.depthWrite && m.alphaTest === 0 && !m.alphaToCoverage;
+  const target = pass as unknown as { overrideVisibility: () => void; restoreVisibility: () => void };
+  target.overrideVisibility = () => {
+    scene.traverseVisible((o) => {
+      const mesh = o as THREE.Mesh;
+      if (mesh.isMesh) {
+        if ((mesh as THREE.SkinnedMesh).isSkinnedMesh) return;
+        const m = mesh.material;
+        if (mesh.userData.noAo || !(Array.isArray(m) ? m.some(solid) : solid(m))) hidden.push(mesh);
+      } else if ((o as THREE.Points).isPoints || (o as THREE.Line).isLine || (o as THREE.Sprite).isSprite) {
+        hidden.push(o);
+      }
+    });
+    for (const o of hidden) o.layers.disable(0);
+  };
+  target.restoreVisibility = () => {
+    for (const o of hidden) o.layers.enable(0);
+    hidden.length = 0;
+  };
+}
 
 /** Post-processing chain, quality presets, HDRI sky and resizing. */
 export class RenderSystem {
@@ -17,6 +47,8 @@ export class RenderSystem {
   bloomPass: UnrealBloomPass | null = null;
   colorGradePass: ShaderPass | null = null;
   smaaPass: SMAAPass | null = null;
+  godRaysPass: GodRaysPass | null = null;
+  inkEdgePass: ShaderPass | null = null;
 
   constructor(private readonly app: GameApp) {}
 
@@ -49,12 +81,18 @@ export class RenderSystem {
         screenSpaceRadius: false,
       });
       this.gtaoPass.blendIntensity = 0.62;
+      limitAoToSolids(this.gtaoPass, this.app.scene);
       this.gtaoPass.enabled = this.app.graphicsQuality === 'ultra';
       this.composer.addPass(this.gtaoPass);
+      this.inkEdgePass = createInkEdgePass(this.app.camera, this.gtaoPass.depthTexture, this.gtaoPass.normalTexture);
+      this.inkEdgePass.enabled = this.gtaoPass.enabled;
+      this.composer.addPass(this.inkEdgePass);
     } catch {
       this.gtaoPass = null;
     }
 
+    this.godRaysPass = new GodRaysPass(this.app.camera, physW, physH);
+    this.composer.addPass(this.godRaysPass);
     this.bloomPass = new UnrealBloomPass(
       new THREE.Vector2(Math.max(1, Math.floor(physW * 0.5)), Math.max(1, Math.floor(physH * 0.5))),
       0.22,
@@ -63,16 +101,22 @@ export class RenderSystem {
     );
     this.composer.addPass(this.bloomPass);
     this.composer.addPass(new OutputPass());
-    this.colorGradePass = createGenshinColorGradePass();
+    this.colorGradePass = createColorGradePass();
     this.composer.addPass(this.colorGradePass);
     this.smaaPass = new SMAAPass(physW, physH);
     this.composer.addPass(this.smaaPass);
   }
 
   renderScene(): void {
+    updateCharacterVisibility(this.app.camera, this.app.graphicsQuality !== 'fast');
     if (this.app.graphicsQuality === 'ultra' || this.app.graphicsQuality === 'balanced') {
       this.ensureUltraComposer();
       if (this.gtaoPass) this.gtaoPass.enabled = this.app.graphicsQuality === 'ultra';
+      if (this.inkEdgePass) this.inkEdgePass.enabled = this.app.graphicsQuality === 'ultra';
+      if (this.godRaysPass) {
+        this.godRaysPass.strength = this.app.world?.godRays ?? 0;
+        this.godRaysPass.sunDirection.copy(sharedStyleUniforms.uSunDir.value);
+      }
       this.composer!.render();
     } else {
       // Fast preset: Direct Native WebGL2 Hardware MSAA (zero post-processing FBO overhead!)
@@ -88,6 +132,7 @@ export class RenderSystem {
         : this.app.graphicsQuality === 'balanced'
           ? Math.min(rawDpr, 1.15)
           : 1.0;
+    setAtmosphereDirectOutput(this.app.graphicsQuality === 'fast');
     this.app.renderer.setPixelRatio(targetDpr);
     this.app.renderer.shadowMap.enabled = this.app.graphicsQuality !== 'fast';
     if (this.app.graphicsQuality !== 'fast') {
@@ -100,9 +145,9 @@ export class RenderSystem {
 
     if (showToast) {
       const msg: Record<GraphicsQualityPreset, string> = {
-        fast: '⚡ Đồ họa: Mượt (1.4k cỏ · MSAA gốc · Tối đa FPS cho mọi máy)',
-        balanced: '✨ Đồ họa: Realistic PBR (Shadow 2K · Filmic Bloom · 4.2k cỏ · 60 FPS)',
-        ultra: '💎 Đồ họa: Cinematic Ultra (GTAO + Filmic Bloom + Shadow 2K + 7.5k cỏ · GPU rời)',
+        fast: '⚡ Đồ họa: Mượt',
+        balanced: '✨ Đồ họa: Cân bằng',
+        ultra: '💎 Đồ họa: Cực đẹp (cần GPU rời)',
       };
       this.app.hud.showToast(msg[this.app.graphicsQuality]);
     }
@@ -149,6 +194,7 @@ export class RenderSystem {
       // Keep GTAO at crisp half-res (4x faster AO pass with smooth Poisson denoising!)
       this.gtaoPass.setSize(Math.max(1, Math.floor(physW * 0.5)), Math.max(1, Math.floor(physH * 0.5)));
     }
+    this.inkEdgePass?.uniforms.uTexel.value.set(1 / physW, 1 / physH);
     if (this.bloomPass) {
       this.bloomPass.setSize(Math.max(1, Math.floor(physW * 0.5)), Math.max(1, Math.floor(physH * 0.5)));
     }

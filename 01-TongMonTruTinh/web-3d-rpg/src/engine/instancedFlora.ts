@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { buildImpostorField, type FloraImpostors } from './world/floraImpostors';
 
 export interface FloraPlacement {
   key: string;
@@ -8,6 +9,8 @@ export interface FloraPlacement {
   rotY: number;
   scale: number;
   castShadow: boolean;
+  /** Decorative stalks of a clump; the hero walks through them. */
+  noCollider?: boolean;
 }
 
 interface SubMeshTemplate {
@@ -135,7 +138,8 @@ export interface ProgressiveChunkedFlora {
   group: THREE.Group;
   update: (playerPos: THREE.Vector3) => void;
   setShadowsEnabled: (enabled: boolean) => void;
-  setViewDistance: (radius: number) => void;
+  /** `near`: full meshes inside this radius, cards from there to `radius`. */
+  setViewDistance: (radius: number, near: number) => void;
   dispose: () => void;
 }
 
@@ -158,7 +162,8 @@ interface FloraChunkRecord {
 export function createProgressiveChunkedFlora(
   placements: readonly FloraPlacement[],
   resolvePrototype: (key: string) => THREE.Object3D | null,
-  chunkSize = 160
+  chunkSize = 160,
+  impostors: FloraImpostors | null = null
 ): ProgressiveChunkedFlora {
   const rootGroup = new THREE.Group();
   rootGroup.name = 'ProgressiveChunkedFlora';
@@ -169,8 +174,7 @@ export function createProgressiveChunkedFlora(
   for (const p of placements) {
     const isHorizon =
       p.key === 'scenery:Mountain01' ||
-      p.key === 'scenery:Mountain02' ||
-      p.key === 'scenery:PhMountainside';
+      p.key === 'scenery:Mountain02';
     const cx = isHorizon ? (p.x >= 0 ? 1 : -1) : Math.floor(p.x / chunkSize);
     const cz = isHorizon ? (p.z >= 0 ? 1 : -1) : Math.floor(p.z / chunkSize);
     const id = isHorizon ? `horizon_${cx}_${cz}` : `${cx}_${cz}`;
@@ -191,11 +195,13 @@ export function createProgressiveChunkedFlora(
   }
 
   const chunks = Array.from(chunkMap.values());
+  const cards = impostors ? buildImpostorField(impostors, placements) : null;
+  if (cards) rootGroup.add(cards);
+  if (impostors) impostors.nearZone.w = chunkSize;
   let shadowsEnabled = false;
   let visibleDist = 440;
   let visibleDistSq = visibleDist * visibleDist;
-  let streamInDistSq = (visibleDist + 80) * (visibleDist + 80);
-  const IMMEDIATE_DIST_SQ = 260 * 260;
+  let nearDistSq = impostors ? 190 * 190 : Infinity;
   const SHADOW_CHUNK_DIST_SQ = 145 * 145;
   let disposed = false;
 
@@ -270,7 +276,6 @@ export function createProgressiveChunkedFlora(
     }
 
     rootGroup.add(chunkGroup);
-    rec.placements = []; // Release placement array once baked into GPU matrices
     rec.shadowActive = false;
     rec.built = {
       group: chunkGroup,
@@ -290,8 +295,12 @@ export function createProgressiveChunkedFlora(
     group: rootGroup,
     update: (playerPos: THREE.Vector3) => {
       if (disposed) return;
-      // 1. Immediately build chunks directly surrounding the player (< 260m) so NO nearby collider
-      //    lacks its visible 3D mesh, then stream outer chunks 1-per-frame!
+      if (impostors) {
+        impostors.nearZone.x = playerPos.x;
+        impostors.nearZone.y = playerPos.z;
+        impostors.nearZone.z = Math.sqrt(Math.min(nearDistSq, visibleDistSq));
+      }
+      // 1. Build the chunk under the player at once, then its neighbours one per frame.
       let bestToBuild: FloraChunkRecord | null = null;
       let bestDistSq = Infinity;
 
@@ -301,18 +310,18 @@ export function createProgressiveChunkedFlora(
         const dz = c.centerZ - playerPos.z;
         const dSq = c.isHorizon ? 0 : dx * dx + dz * dz;
 
+        const wantsFull = c.isHorizon || dSq <= Math.min(nearDistSq, visibleDistSq);
         if (!c.built) {
-          if (c.isHorizon || dSq <= IMMEDIATE_DIST_SQ) {
+          // The chunk under the player must exist at once (its colliders do); neighbours stream one per frame.
+          if (c.isHorizon || dSq <= chunkSize * chunkSize) {
             buildChunk(c);
-          } else if (dSq <= streamInDistSq) {
-            if (dSq < bestDistSq) {
-              bestDistSq = dSq;
-              bestToBuild = c;
-            }
+          } else if (wantsFull && dSq < bestDistSq) {
+            bestDistSq = dSq;
+            bestToBuild = c;
           }
         }
         if (c.built) {
-          const shouldShow = c.isHorizon || dSq <= visibleDistSq;
+          const shouldShow = wantsFull;
           if (c.built.group.visible !== shouldShow) {
             c.built.group.visible = shouldShow;
           }
@@ -339,13 +348,14 @@ export function createProgressiveChunkedFlora(
         }
       }
     },
-    setViewDistance: (radius: number) => {
+    setViewDistance: (radius: number, near: number) => {
       visibleDist = Math.max(180, radius);
       visibleDistSq = visibleDist * visibleDist;
-      streamInDistSq = (visibleDist + 80) * (visibleDist + 80);
+      if (impostors) nearDistSq = near * near;
     },
     dispose: () => {
       disposed = true;
+      cards?.dispose();
       for (const c of chunks) {
         c.built?.dispose();
         c.built = null;

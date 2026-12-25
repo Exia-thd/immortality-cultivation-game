@@ -120,7 +120,7 @@ export class WorldSystem {
       this.app.vfx.clearTransientForMapChange();
 
       this.app.unlockedWaypoints.add(`wp-${zoneId}`);
-      this.app.world = buildOpenZone(this.app.scene, this.app.assets, blueprint, this.app.unlockedWaypoints);
+      this.app.world = buildOpenZone(this.app.scene, this.app.assets, blueprint, this.app.unlockedWaypoints, this.app.renderer);
       this.app.dungeon.leave();
       this.app.questWorld.build(this.app.world, zoneId);
       this.app.mechanics.build(this.app.world, zoneId);
