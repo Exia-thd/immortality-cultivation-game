@@ -1,5 +1,7 @@
 # TestGame — 4 MVP Solutions (.NET 9 WPF + Microsoft WAF)
 
+> 📋 Review & roadmap 4 phase cho game 3D "Thanh Vân Bí Cảnh": xem [`docs/`](docs/README.md).
+
 Workspace chứa 4 thư mục tương ứng với 4 sản phẩm MVP độc lập, xây dựng trên **.NET 9 (C# + WPF MVVM)** và tuân thủ 5 trụ cột của **Microsoft Well-Architected Framework (WAF)**:
 
 1. [`01-TongMonTruTinh`](01-TongMonTruTinh/WELL_ARCHITECTED_WAF.md) — **Game "Tông Môn Trù Tính" & Bản Nâng Cấp 3D Action-RPG "Thanh Vân Bí Cảnh 3D"**

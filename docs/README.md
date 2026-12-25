@@ -1,0 +1,43 @@
+# Docs · Thanh Vân Bí Cảnh 3D — Review & Roadmap
+
+> Dành cho: dev sẽ triển khai 4 phase theo thứ tự.
+> Last updated: 2026-12-20
+
+Thư mục này chứa review toàn cảnh game `01-TongMonTruTinh/web-3d-rpg` và roadmap 4 phase được chốt sau buổi review.
+
+## Index
+
+| File | Nội dung | Thời lượng dự kiến |
+|---|---|---|
+| [00-REVIEW-OVERVIEW.md](00-REVIEW-OVERVIEW.md) | Đánh giá hiện trạng · điểm mạnh · điểm yếu · benchmark các game cùng thể loại | — |
+| [01-PHASE-1-QUEST-SYSTEM.md](01-PHASE-1-QUEST-SYSTEM.md) | Thêm quest multi-track, NPC quest giver, Quest Log UI | 1–2 tuần |
+| [02-PHASE-2-REFACTOR.md](02-PHASE-2-REFACTOR.md) | Tách `gameApp.ts` 5661 dòng thành 6 system | 2–3 tuần |
+| [03-PHASE-3-MAP-REWORK.md](03-PHASE-3-MAP-REWORK.md) | Mỗi zone 1 signature mechanic · 9,999 dungeon → 500 handcraft + roguelite | 2–4 tuần |
+| [04-PHASE-4-VISUAL-UNIFY.md](04-PHASE-4-VISUAL-UNIFY.md) | Toon shader · volumetric god rays · outfit filter preset | 1 tháng |
+| [BENCHMARK-REFERENCE-GAMES.md](BENCHMARK-REFERENCE-GAMES.md) | Phân tích chi tiết 7 game tham khảo và bài học áp dụng | — |
+| [TECH-DEBT-INVENTORY.md](TECH-DEBT-INVENTORY.md) | Danh sách nợ kỹ thuật cụ thể theo file · dòng · severity | — |
+
+## Nguyên tắc chung
+
+1. **Không phá cái đang chạy** — mọi phase phải giữ 43/43 test hiện có pass.
+2. **Sửa B1 (bảo mật) và B4–B6 (thông báo sai) trước khi vào Phase 1**, rồi chơi thử 30–45 phút để bổ sung lỗi runtime — xem [TECH-DEBT-INVENTORY.md](TECH-DEBT-INVENTORY.md#1-lỗi-đã-xác-nhận).
+3. **Giữ cả 53 hero + 9,999 dungeon** — không cut scope, chỉ nâng chất lượng.
+4. **Phase 1 trước, visual sau cùng** — gameplay > đồ họa với độc giả xianxia.
+5. **Mỗi phase 1 PR gộp lớn** không chia nhỏ gây churn.
+
+Prompt copy-paste để chạy từng bước bằng Claude Code: [PROMPTS.md](PROMPTS.md).
+
+## Decision log
+
+| Ngày | Quyết định | File liên quan |
+|---|---|---|
+| 2026-12-20 | Giữ cả 53 hero mix style | [04-PHASE-4-VISUAL-UNIFY.md](04-PHASE-4-VISUAL-UNIFY.md) · Outfit Filter preset |
+| 2026-12-20 | Giữ cả 6 zone + 9,999 dungeon | [03-PHASE-3-MAP-REWORK.md](03-PHASE-3-MAP-REWORK.md) · rework quality |
+| 2026-12-20 | Thứ tự phase: 1 → 2 → 3 → 4 | — |
+
+## Lịch sử chỉnh sửa docs
+
+| Ngày | Thay đổi |
+|---|---|
+| 2026-12-20 | Bản đầu |
+| 2026-12-20 | Rà soát lại bằng code: sửa số test (43), sửa nhận định sai về Độ Kiếp (đã có), shader terrain (đã có chống lặp + vách đá + aerial perspective), con số fog (~22% ở 500 m), vị trí plateau (~495 m), tốc độ bay (22 m/s). Thêm phát hiện: 6 zone dùng chung bộ tọa độ cứng; lỗi B4–B6; mục "giới hạn của review" (chưa chơi thử trong trình duyệt) |
