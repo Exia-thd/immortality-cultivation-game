@@ -249,30 +249,173 @@ export function createInitialSkillForgeState(): SkillForgeState {
   };
 }
 
+const VALID_ELEMENTS = new Set<ElementType>(['Kim', 'Moc', 'Thuy', 'Hoa', 'Tho', 'Loi', 'Ma']);
+const VALID_SCROLL_IDS = new Set<ImmortalScrollId>(IMMORTAL_SCROLLS.map((s) => s.id));
+const VALID_SLOT_KEYS = new Set<SkillSlotKey>(['s1', 's2', 's3', 'ult']);
+const VALID_VFX_STYLES = new Set<ImmortalScrollDef['vfxStyle']>([
+  'sword_rain',
+  'thunder_storm',
+  'phoenix_fire',
+  'frost_nova',
+  'water_surge',
+  'nature_heal',
+  'earth_shield',
+  'blood_slash',
+]);
+const HEX_COLOR_RE = /^#[0-9a-fA-F]{3,8}$/;
+const SAFE_ID_RE = /^[a-zA-Z0-9_-]{1,80}$/;
+
+function isPlainObj(v: unknown): v is Record<string, unknown> {
+  return typeof v === 'object' && v !== null && !Array.isArray(v);
+}
+
+function cleanText(v: unknown, maxLen: number, fallback: string): string {
+  if (typeof v !== 'string') return fallback;
+  const cleaned = v.replace(/[<>"']/g, '').trim().slice(0, maxLen);
+  return cleaned.length > 0 ? cleaned : fallback;
+}
+
+function clampFinite(v: unknown, min: number, max: number, fallback: number): number {
+  if (typeof v !== 'number' || !Number.isFinite(v)) return fallback;
+  return Math.min(max, Math.max(min, v));
+}
+
+function clampOptionalFinite(v: unknown, min: number, max: number): number | undefined {
+  if (typeof v !== 'number' || !Number.isFinite(v)) return undefined;
+  return Math.min(max, Math.max(min, v));
+}
+
+function sanitizeFusionIngredient(raw: unknown): FusionIngredientRef | null {
+  if (!isPlainObj(raw)) return null;
+  if (raw.kind === 'scroll') {
+    if (typeof raw.scrollId === 'string' && VALID_SCROLL_IDS.has(raw.scrollId as ImmortalScrollId)) {
+      return { kind: 'scroll', scrollId: raw.scrollId as ImmortalScrollId };
+    }
+    return null;
+  }
+  if (raw.kind === 'hero_skill') {
+    if (
+      typeof raw.heroId === 'string' &&
+      Object.prototype.hasOwnProperty.call(HERO_CLASSES, raw.heroId) &&
+      (raw.slot === 1 || raw.slot === 2 || raw.slot === 3)
+    ) {
+      return { kind: 'hero_skill', heroId: raw.heroId as HeroClassId, slot: raw.slot };
+    }
+    return null;
+  }
+  return null;
+}
+
+function sanitizeFusedSkill(raw: unknown): FusedSkillDef | null {
+  if (!isPlainObj(raw)) return null;
+  if (typeof raw.id !== 'string' || !SAFE_ID_RE.test(raw.id)) return null;
+  if (typeof raw.primaryElement !== 'string' || !VALID_ELEMENTS.has(raw.primaryElement as ElementType)) return null;
+  if (typeof raw.secondaryElement !== 'string' || !VALID_ELEMENTS.has(raw.secondaryElement as ElementType)) return null;
+  if (typeof raw.vfxPrimary !== 'string' || !VALID_VFX_STYLES.has(raw.vfxPrimary as ImmortalScrollDef['vfxStyle'])) return null;
+  if (typeof raw.vfxSecondary !== 'string' || !VALID_VFX_STYLES.has(raw.vfxSecondary as ImmortalScrollDef['vfxStyle'])) return null;
+  const sourceA = sanitizeFusionIngredient(raw.sourceA);
+  const sourceB = sanitizeFusionIngredient(raw.sourceB);
+  if (!sourceA || !sourceB) return null;
+
+  const colorCss = typeof raw.colorCss === 'string' && HEX_COLOR_RE.test(raw.colorCss) ? raw.colorCss : '#f472b6';
+  const healRatio = clampOptionalFinite(raw.healRatio, 0, 1);
+  const shieldSec = clampOptionalFinite(raw.shieldSec, 0, 60);
+  const freezeSec = clampOptionalFinite(raw.freezeSec, 0, 30);
+  const stunSec = clampOptionalFinite(raw.stunSec, 0, 30);
+  const lifestealRatio = clampOptionalFinite(raw.lifestealRatio, 0, 1);
+
+  return {
+    id: raw.id,
+    name: cleanText(raw.name, 80, 'Hợp Kích'),
+    shortName: cleanText(raw.shortName, 24, 'Hợp Kích'),
+    icon: cleanText(raw.icon, 8, '✨'),
+    primaryElement: raw.primaryElement as ElementType,
+    secondaryElement: raw.secondaryElement as ElementType,
+    sourceA,
+    sourceB,
+    damageMultiplier: clampFinite(raw.damageMultiplier, 0.1, 20, 1.5),
+    mpCost: Math.round(clampFinite(raw.mpCost, 0, 500, 30)),
+    cooldown: clampFinite(raw.cooldown, 1, 120, 8),
+    radius: clampFinite(raw.radius, 0.5, 30, 6),
+    colorHex: Math.round(clampFinite(raw.colorHex, 0, 0xffffff, 0xf472b6)),
+    secondaryColorHex: Math.round(clampFinite(raw.secondaryColorHex, 0, 0xffffff, 0x38bdf8)),
+    colorCss,
+    recipeTag: cleanText(raw.recipeTag, 48, 'Hợp Kích'),
+    ...(healRatio !== undefined ? { healRatio } : {}),
+    ...(shieldSec !== undefined ? { shieldSec } : {}),
+    ...(freezeSec !== undefined ? { freezeSec } : {}),
+    ...(stunSec !== undefined ? { stunSec } : {}),
+    ...(lifestealRatio !== undefined ? { lifestealRatio } : {}),
+    vfxPrimary: raw.vfxPrimary as ImmortalScrollDef['vfxStyle'],
+    vfxSecondary: raw.vfxSecondary as ImmortalScrollDef['vfxStyle'],
+    description: cleanText(raw.description, 240, ''),
+  };
+}
+
 export function cloneSkillForgeState(src?: Partial<SkillForgeState> | null): SkillForgeState {
   const base = createInitialSkillForgeState();
-  if (!src) return base;
-  const unlocked = Array.isArray(src.unlockedScrolls)
-    ? Array.from(new Set(['van_kiem_quy_tong', ...src.unlockedScrolls])) as ImmortalScrollId[]
-    : base.unlockedScrolls;
-  const levels: SkillForgeState['heroSkillLevels'] = {};
-  if (src.heroSkillLevels && typeof src.heroSkillLevels === 'object') {
-    for (const [hid, map] of Object.entries(src.heroSkillLevels)) {
-      if (map && typeof map === 'object') {
-        levels[hid as HeroClassId] = { ...map };
+  if (!src || !isPlainObj(src)) return base;
+  const unlockedSet = new Set<ImmortalScrollId>(['van_kiem_quy_tong']);
+  if (Array.isArray(src.unlockedScrolls)) {
+    for (const sid of src.unlockedScrolls) {
+      if (typeof sid === 'string' && VALID_SCROLL_IDS.has(sid as ImmortalScrollId)) {
+        unlockedSet.add(sid as ImmortalScrollId);
       }
     }
   }
-  const fused = Array.isArray(src.fusedSkills) ? src.fusedSkills.slice(0, 4).map((f) => ({ ...f })) : [];
+  const unlocked = Array.from(unlockedSet);
+
+  const levels: SkillForgeState['heroSkillLevels'] = {};
+  if (isPlainObj(src.heroSkillLevels)) {
+    for (const [hid, map] of Object.entries(src.heroSkillLevels)) {
+      if (!Object.prototype.hasOwnProperty.call(HERO_CLASSES, hid) || !isPlainObj(map)) continue;
+      const sanitizedSlots: Partial<Record<SkillSlotKey, number>> = {};
+      for (const [slotKey, lv] of Object.entries(map)) {
+        if (!VALID_SLOT_KEYS.has(slotKey as SkillSlotKey)) continue;
+        if (typeof lv === 'number' && Number.isFinite(lv)) {
+          sanitizedSlots[slotKey as SkillSlotKey] = Math.max(1, Math.min(MAX_SKILL_LEVEL, Math.floor(lv)));
+        }
+      }
+      if (Object.keys(sanitizedSlots).length > 0) {
+        levels[hid as HeroClassId] = sanitizedSlots;
+      }
+    }
+  }
+
+  const fused: FusedSkillDef[] = [];
+  if (Array.isArray(src.fusedSkills)) {
+    for (const rawFused of src.fusedSkills) {
+      if (fused.length >= 4) break;
+      const sanitized = sanitizeFusedSkill(rawFused);
+      if (sanitized && !fused.some((x) => x.id === sanitized.id)) {
+        fused.push(sanitized);
+      }
+    }
+  }
+
   let equipped: EquippedExtraSkill = base.equippedExtra;
   const srcEq = src.equippedExtra;
-  if (srcEq?.kind === 'scroll' && unlocked.includes(srcEq.scrollId)) {
-    equipped = { kind: 'scroll', scrollId: srcEq.scrollId };
-  } else if (srcEq?.kind === 'fused' && fused.some((f) => f.id === srcEq.fusedId)) {
-    equipped = { kind: 'fused', fusedId: srcEq.fusedId };
+  if (isPlainObj(srcEq)) {
+    if (
+      srcEq.kind === 'scroll' &&
+      typeof srcEq.scrollId === 'string' &&
+      unlocked.includes(srcEq.scrollId as ImmortalScrollId)
+    ) {
+      equipped = { kind: 'scroll', scrollId: srcEq.scrollId as ImmortalScrollId };
+    } else if (
+      srcEq.kind === 'fused' &&
+      typeof srcEq.fusedId === 'string' &&
+      fused.some((f) => f.id === srcEq.fusedId)
+    ) {
+      equipped = { kind: 'fused', fusedId: srcEq.fusedId };
+    }
   }
+
   return {
-    skillPoints: typeof src.skillPoints === 'number' && Number.isFinite(src.skillPoints) ? Math.max(0, Math.floor(src.skillPoints)) : base.skillPoints,
+    skillPoints:
+      typeof src.skillPoints === 'number' && Number.isFinite(src.skillPoints)
+        ? Math.min(9999, Math.max(0, Math.floor(src.skillPoints)))
+        : base.skillPoints,
     heroSkillLevels: levels,
     unlockedScrolls: unlocked,
     fusedSkills: fused,

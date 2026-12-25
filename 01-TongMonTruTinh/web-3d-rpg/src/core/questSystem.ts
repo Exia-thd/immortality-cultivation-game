@@ -29,13 +29,17 @@ export function onTalkToElder(quest: QuestState): { updated: boolean; toast?: st
   return { updated: false };
 }
 
-export function onEnemyDefeated(quest: QuestState, isBoss: boolean): { updated: boolean; toast?: string } {
+export function onEnemyDefeated(
+  quest: QuestState,
+  isBoss: boolean,
+  bossName = 'Huyết Sát Yêu Tôn'
+): { updated: boolean; toast?: string } {
   if (isBoss) {
     quest.bossDefeated = true;
     quest.step = 'victory';
     return {
       updated: true,
-      toast: 'ĐẠI THẮNG! Huyết Sát Yêu Tôn đã bị tiêu diệt — Thanh Vân Tông đại chấn!',
+      toast: `ĐẠI THẮNG! ${bossName} đã bị tiêu diệt — Thanh Vân Tông đại chấn!`,
     };
   }
 

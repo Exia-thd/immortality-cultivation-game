@@ -4025,9 +4025,11 @@ export class GameApp {
       this.vfx.spawnLootDrop('pill', 1, enemy.position.clone().add(new THREE.Vector3(-0.5, 0, -0.3)));
     }
 
-    const qRes = onEnemyDefeated(this.quest, Boolean(enemy.archetype.isBoss));
-    if (qRes.toast) {
-      this.hud.showToast(qRes.toast);
+    if (!this.world?.isOpenWorld) {
+      const qRes = onEnemyDefeated(this.quest, Boolean(enemy.archetype.isBoss), enemy.displayName);
+      if (qRes.toast) {
+        this.hud.showToast(qRes.toast);
+      }
     }
 
     if (enemy.isHeartDemon && this.tribulation?.active) {

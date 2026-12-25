@@ -147,6 +147,19 @@ interface FloatingText {
   maxAge: number;
 }
 
+function escapeHtml(value: string): string {
+  return value
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function safeCssColor(value: string, fallback = '#38bdf8'): string {
+  return /^#[0-9a-fA-F]{3,8}$/.test(value) ? value : fallback;
+}
+
 export class HudManager {
   private readonly root: HTMLElement;
   private loadingEl!: HTMLDivElement;
@@ -819,12 +832,14 @@ export class HudManager {
       return lv > 1 ? `<span class="skill-lv-badge">Lv${lv}</span>` : '';
     };
     const extraInfo = skillForge ? getActiveExtraSkillInfo(skillForge) : null;
-    const extraIcon = extraInfo?.icon ?? '⚔️';
-    const extraShort = extraInfo?.shortName ?? 'Vạn Kiếm';
-    const extraBorder = extraInfo?.colorCss ?? '#38bdf8';
-    const extraTitle = extraInfo
-      ? `${extraInfo.icon} ${extraInfo.name} (Phím X · ${extraInfo.mpCost} MP · ${extraInfo.cooldown}s CD): ${extraInfo.description}`
-      : 'Bí Kíp / Hợp Kích (Phím X · Mở [K] để Nâng Cấp & Ghép Skill)';
+    const extraIcon = escapeHtml(extraInfo?.icon ?? '⚔️');
+    const extraShort = escapeHtml(extraInfo?.shortName ?? 'Vạn Kiếm');
+    const extraBorder = safeCssColor(extraInfo?.colorCss ?? '#38bdf8');
+    const extraTitle = escapeHtml(
+      extraInfo
+        ? `${extraInfo.icon} ${extraInfo.name} (Phím X · ${extraInfo.mpCost} MP · ${extraInfo.cooldown}s CD): ${extraInfo.description}`
+        : 'Bí Kíp / Hợp Kích (Phím X · Mở [K] để Nâng Cấp & Ghép Skill)'
+    );
 
     bar.innerHTML = `
       <div class="skill-slot" data-slot="basic" title="Combo 5 Đòn Chuột Trái / J — Nhát thứ 5 kết liễu chém ngang cực rộng (~220°)!">
@@ -1267,7 +1282,7 @@ export class HudManager {
     this.modalEl.innerHTML = `
       <div class="modal-card modal-dao-card">
         <div class="modal-title">🍑 NGỘ ĐẠO · CHỌN 1 TRONG 3 ĐẠO QUẢ BIẾN CHIÊU</div>
-        <div class="modal-sub">${sourceTitle} — Hiệu lực cộng dồn giúp biến đổi lối đánh ngay lập tức!</div>
+        <div class="modal-sub">${escapeHtml(sourceTitle)} — Hiệu lực cộng dồn giúp biến đổi lối đánh ngay lập tức!</div>
         <div class="dao-card-grid">${cardsHtml}</div>
       </div>
     `;
@@ -1586,7 +1601,9 @@ export class HudManager {
         const bar = document.createElement('div');
         bar.className = 'enemy-hp-float';
         const nameCol = e.isHeartDemon ? '#c084fc' : e.archetype.isMiniBoss ? '#e879f9' : e.eliteAffix ? '#fdba74' : '#f8fafc';
-        bar.innerHTML = `<div class="enemy-hp-name" style="color:${nameCol}">${e.displayName}<span class="enemy-aura-badge"></span></div><div class="enemy-hp-bar"><div class="enemy-hp-fill"></div></div><div class="enemy-posture-bar"><div class="enemy-posture-fill"></div></div>`;
+        bar.innerHTML = `<div class="enemy-hp-name" style="color:${nameCol}"><span class="enemy-hp-label"></span><span class="enemy-aura-badge"></span></div><div class="enemy-hp-bar"><div class="enemy-hp-fill"></div></div><div class="enemy-posture-bar"><div class="enemy-posture-fill"></div></div>`;
+        const nameLabel = bar.querySelector('.enemy-hp-label');
+        if (nameLabel) nameLabel.textContent = e.displayName;
         this.worldLayer.appendChild(bar);
         rec = {
           el: bar,
@@ -2044,7 +2061,15 @@ export class HudManager {
           if (tooltip) {
             if (hit) {
               const rect = canvas.getBoundingClientRect();
-              tooltip.innerHTML = `<strong>${hit.label}</strong>${hit.sublabel ? `<div>${hit.sublabel}</div>` : ''}`;
+              tooltip.textContent = '';
+              const titleEl = document.createElement('strong');
+              titleEl.textContent = hit.label;
+              tooltip.appendChild(titleEl);
+              if (hit.sublabel) {
+                const subEl = document.createElement('div');
+                subEl.textContent = hit.sublabel;
+                tooltip.appendChild(subEl);
+              }
               tooltip.style.left = `${Math.min(rect.width - 230, Math.max(12, e.clientX - rect.left + 14))}px`;
               tooltip.style.top = `${Math.min(rect.height - 64, Math.max(12, e.clientY - rect.top + 14))}px`;
               tooltip.classList.remove('hidden');
@@ -2166,6 +2191,11 @@ export class HudManager {
       ? elderInfo.greeting
       : `Mục tiêu hiện tại: ${obj.description}`;
 
+    const heroDefs = Object.values(HERO_CLASSES);
+    const totalHeroes = heroDefs.length;
+    const femaleCount = heroDefs.filter((h) => h.gender === 'female').length;
+    const maleCount = totalHeroes - femaleCount;
+
     this.modalEl.innerHTML = `
       <div class="modal-card">
         <h2>${heading}</h2>
@@ -2180,7 +2210,7 @@ export class HudManager {
             <span>Hiện có: ${player.pills} Đan Dược · ${player.spiritStones} Linh Thạch</span>
           </button>
           <button id="m-squad-open" class="modal-action">
-            <strong>👥 Đội Hình 22 Nhân Vật (19 Nữ · 3 Nam)</strong>
+            <strong>👥 Đội Hình ${totalHeroes} Nhân Vật (${femaleCount} Nữ · ${maleCount} Nam)</strong>
             <span>Bikini, Hở Eo, Quần Ngắn, Kimono, Hán Phục &amp; Nạp .VRM [U]</span>
           </button>
           <button id="m-compass" class="modal-action">
@@ -2389,36 +2419,11 @@ export class HudManager {
       }
     };
 
-    const rows = slots
-      .map((s) => {
-        const info = s.empty
-          ? `<div style="color:#94a3b8;font-size:12.5px">Ô lưu trống — Chưa có dữ liệu</div>`
-          : `<div style="font-weight:800;font-size:14px;color:#f8fafc">${s.heroName} · ${s.realmName} (Cấp ${s.level})</div>
-             <div style="font-size:12px;color:#38bdf8">📍 ${s.zoneLabel} · 👥 Đội ${s.squadCount ?? 4} Nữ Tu · ⏱️ ${fmtTime(s.playTimeSeconds)}</div>
-             <div style="font-size:11px;color:#94a3b8">Lưu lúc: ${fmtDate(s.savedAt)}</div>`;
-        return `
-          <div class="save-slot-card ${s.slot === activeSlot ? 'active-slot' : ''}">
-            <div>
-              <div style="font-size:11px;font-weight:800;color:#fbbf24;margin-bottom:2px">Ô LƯU #${s.slot} ${s.slot === activeSlot ? '· ĐANG DÙNG (AUTO-SAVE)' : ''}</div>
-              ${info}
-            </div>
-            <div class="save-slot-actions">
-              ${canSaveNow ? `<button class="preset-btn save-do-save" data-slot="${s.slot}" style="border-color:#34d399;color:#6ee7b7">💾 Lưu Ngay</button>` : ''}
-              ${!s.empty ? `<button class="preset-btn save-do-load" data-slot="${s.slot}" style="border-color:#38bdf8;color:#7dd3fc">📂 Tải</button>` : ''}
-              ${!s.empty ? `<button class="preset-btn save-do-export" data-slot="${s.slot}">⬇️ JSON</button>` : ''}
-              <button class="preset-btn save-do-import" data-slot="${s.slot}">⬆️ Nhập</button>
-              ${!s.empty ? `<button class="preset-btn save-do-del" data-slot="${s.slot}" style="border-color:#f43f5e;color:#fda4af">🗑️</button>` : ''}
-            </div>
-          </div>
-        `;
-      })
-      .join('');
-
     this.modalEl.innerHTML = `
       <div class="modal-card" style="max-width:700px">
         <h2>💾 Quản Lý Lưu Tiến Trình (3 Ô Lưu + Tự Động Lưu Mỗi 30 Giây)</h2>
         <p style="margin-bottom:8px">Lưu trọn vẹn vị trí 3D, đại vùng, đội hình 4 nhân vật, trạng thái cả 17 nhân vật, cảnh giới, Điểm Truyền Tống &amp; rương báu. Hỗ trợ xuất/nhập file <code>.json</code> để sao lưu ra máy.</p>
-        <div class="save-slot-list">${rows}</div>
+        <div class="save-slot-list"></div>
         <input id="save-import-file" type="file" accept=".json,application/json" style="display:none" />
         <div style="display:flex;gap:10px;margin-top:10px">
           <button id="m-save-close" class="btn-primary" style="flex:1">Đóng (Esc)</button>
@@ -2427,36 +2432,83 @@ export class HudManager {
     `;
     this.modalEl.classList.remove('hidden');
 
+    const slotList = this.modalEl.querySelector('.save-slot-list') as HTMLDivElement;
     const fileInput = this.modalEl.querySelector('#save-import-file') as HTMLInputElement;
     let importTargetSlot: SaveSlotId = 1;
 
-    this.modalEl.querySelectorAll('.save-do-save').forEach((el) => {
-      el.addEventListener('click', () => {
-        this.cb.onSaveToSlot(Number(el.getAttribute('data-slot')) as SaveSlotId);
-      });
-    });
-    this.modalEl.querySelectorAll('.save-do-load').forEach((el) => {
-      el.addEventListener('click', () => {
-        this.cb.onLoadFromSlot(Number(el.getAttribute('data-slot')) as SaveSlotId);
-      });
-    });
-    this.modalEl.querySelectorAll('.save-do-export').forEach((el) => {
-      el.addEventListener('click', () => {
-        this.cb.onExportSaveSlot(Number(el.getAttribute('data-slot')) as SaveSlotId);
-      });
-    });
-    this.modalEl.querySelectorAll('.save-do-del').forEach((el) => {
-      el.addEventListener('click', () => {
-        this.cb.onDeleteSaveSlot(Number(el.getAttribute('data-slot')) as SaveSlotId);
-      });
-    });
-    this.modalEl.querySelectorAll('.save-do-import').forEach((el) => {
-      el.addEventListener('click', () => {
-        importTargetSlot = Number(el.getAttribute('data-slot')) as SaveSlotId;
-        fileInput.value = '';
-        fileInput.click();
-      });
-    });
+    for (const s of slots) {
+      const card = document.createElement('div');
+      card.className = `save-slot-card ${s.slot === activeSlot ? 'active-slot' : ''}`;
+
+      const infoWrap = document.createElement('div');
+      const header = document.createElement('div');
+      header.style.cssText = 'font-size:11px;font-weight:800;color:#fbbf24;margin-bottom:2px';
+      header.textContent = `Ô LƯU #${s.slot} ${s.slot === activeSlot ? '· ĐANG DÙNG (AUTO-SAVE)' : ''}`;
+      infoWrap.appendChild(header);
+
+      if (s.empty) {
+        const emptyEl = document.createElement('div');
+        emptyEl.style.cssText = 'color:#94a3b8;font-size:12.5px';
+        emptyEl.textContent = 'Ô lưu trống — Chưa có dữ liệu';
+        infoWrap.appendChild(emptyEl);
+      } else {
+        const titleEl = document.createElement('div');
+        titleEl.style.cssText = 'font-weight:800;font-size:14px;color:#f8fafc';
+        titleEl.textContent = `${s.heroName ?? ''} · ${s.realmName ?? ''} (Cấp ${s.level ?? 1})`;
+        infoWrap.appendChild(titleEl);
+
+        const zoneEl = document.createElement('div');
+        zoneEl.style.cssText = 'font-size:12px;color:#38bdf8';
+        zoneEl.textContent = `📍 ${s.zoneLabel ?? ''} · 👥 Đội ${s.squadCount ?? 4} Nữ Tu · ⏱️ ${fmtTime(s.playTimeSeconds)}`;
+        infoWrap.appendChild(zoneEl);
+
+        const dateEl = document.createElement('div');
+        dateEl.style.cssText = 'font-size:11px;color:#94a3b8';
+        dateEl.textContent = `Lưu lúc: ${fmtDate(s.savedAt)}`;
+        infoWrap.appendChild(dateEl);
+      }
+
+      const actions = document.createElement('div');
+      actions.className = 'save-slot-actions';
+
+      const makeBtn = (label: string, extraClass: string, onClick: () => void, styleCss?: string) => {
+        const btn = document.createElement('button');
+        btn.className = `preset-btn ${extraClass}`;
+        btn.textContent = label;
+        btn.dataset.slot = String(s.slot);
+        if (styleCss) btn.style.cssText = styleCss;
+        btn.addEventListener('click', onClick);
+        return btn;
+      };
+
+      if (canSaveNow) {
+        actions.appendChild(
+          makeBtn('💾 Lưu Ngay', 'save-do-save', () => this.cb.onSaveToSlot(s.slot), 'border-color:#34d399;color:#6ee7b7')
+        );
+      }
+      if (!s.empty) {
+        actions.appendChild(
+          makeBtn('📂 Tải', 'save-do-load', () => this.cb.onLoadFromSlot(s.slot), 'border-color:#38bdf8;color:#7dd3fc')
+        );
+        actions.appendChild(makeBtn('⬇️ JSON', 'save-do-export', () => this.cb.onExportSaveSlot(s.slot)));
+      }
+      actions.appendChild(
+        makeBtn('⬆️ Nhập', 'save-do-import', () => {
+          importTargetSlot = s.slot;
+          fileInput.value = '';
+          fileInput.click();
+        })
+      );
+      if (!s.empty) {
+        actions.appendChild(
+          makeBtn('🗑️', 'save-do-del', () => this.cb.onDeleteSaveSlot(s.slot), 'border-color:#f43f5e;color:#fda4af')
+        );
+      }
+
+      card.appendChild(infoWrap);
+      card.appendChild(actions);
+      slotList.appendChild(card);
+    }
     fileInput.addEventListener('change', () => {
       const f = fileInput.files?.[0];
       if (!f) return;
@@ -2635,12 +2687,12 @@ export class HudManager {
                       return `
                         <div class="forge-card ${eq ? 'equipped' : ''}">
                           <div class="forge-card-info">
-                            <div style="font-weight:800;font-size:12.5px;color:${f.colorCss}">${f.icon} ${f.name} <span class="forge-lv-pill">${f.recipeTag}</span></div>
+                            <div style="font-weight:800;font-size:12.5px;color:${safeCssColor(f.colorCss, '#f472b6')}">${escapeHtml(f.icon)} ${escapeHtml(f.name)} <span class="forge-lv-pill">${escapeHtml(f.recipeTag)}</span></div>
                             <div style="font-size:11px;color:#cbd5e1">ST ×${f.damageMultiplier} · ${f.mpCost} MP · CD ${f.cooldown}s · R ${f.radius}m</div>
                           </div>
                           <div style="display:flex;gap:5px">
-                            <button class="preset-btn forge-equip-fused" data-fid="${f.id}" style="border-color:${eq ? '#fbbf24' : '#38bdf8'}">${eq ? '✅ [X]' : 'Gắn [X]'}</button>
-                            <button class="preset-btn forge-del-fused" data-fid="${f.id}" style="border-color:#f43f5e;color:#fda4af">🗑️</button>
+                            <button class="preset-btn forge-equip-fused" data-fid="${escapeHtml(f.id)}" style="border-color:${eq ? '#fbbf24' : '#38bdf8'}">${eq ? '✅ [X]' : 'Gắn [X]'}</button>
+                            <button class="preset-btn forge-del-fused" data-fid="${escapeHtml(f.id)}" style="border-color:#f43f5e;color:#fda4af">🗑️</button>
                           </div>
                         </div>
                       `;
@@ -2661,7 +2713,7 @@ export class HudManager {
             </div>
           </div>
           <div style="font-size:11.5px;color:#94a3b8;margin-bottom:10px">
-            Phím <strong style="color:#fde047">[X]</strong> đang trang bị: <strong style="color:${activeExtra.colorCss}">${activeExtra.icon} ${activeExtra.name}</strong>
+            Phím <strong style="color:#fde047">[X]</strong> đang trang bị: <strong style="color:${safeCssColor(activeExtra.colorCss)}">${escapeHtml(activeExtra.icon)} ${escapeHtml(activeExtra.name)}</strong>
           </div>
           <div class="diff-pill-row" style="margin-bottom:10px">
             <button class="diff-pill forge-tab ${tab === 'upgrade' ? 'active' : ''}" data-tab="upgrade">⬆️ Nâng Cấp (Lv.1→5)</button>
@@ -2808,7 +2860,7 @@ export class HudManager {
         </div>
         <div id="w-chip-row" class="wardrobe-chip-row"></div>
         <div style="display:flex;gap:6px;margin-bottom:8px">
-          <input id="w-search" class="map-input" style="padding:6px 10px;font-size:12px" placeholder="${tr('Tìm tên bộ đồ (VD: Bikini, Tu Vi, Phuong, Ren...)', 'Search outfits (Bikini, Vivian, Phoenix, Lace...)')}" value="${this.wardrobeSearch.replace(/"/g, '&quot;')}" />
+          <input id="w-search" class="map-input" style="padding:6px 10px;font-size:12px" placeholder="${tr('Tìm tên bộ đồ (VD: Bikini, Tu Vi, Phuong, Ren...)', 'Search outfits (Bikini, Vivian, Phoenix, Lace...)')}" />
           <button id="w-search-clear" class="preset-btn ${this.wardrobeSearch ? '' : 'hidden'}" title="${tr('Xóa từ khóa tìm kiếm', 'Clear search')}">✕</button>
           <button id="w-random" class="preset-btn" title="${tr('Mặc ngẫu nhiên 1 bộ trong danh sách lọc hiện tại', 'Equip random outfit')}">🎲</button>
         </div>
@@ -2824,6 +2876,7 @@ export class HudManager {
     const chipRow = this.modalEl.querySelector('#w-chip-row') as HTMLElement;
     const gridEl = this.modalEl.querySelector('#w-outfit-grid') as HTMLElement;
     const searchEl = this.modalEl.querySelector('#w-search') as HTMLInputElement;
+    searchEl.value = this.wardrobeSearch;
     const clearSearchBtn = this.modalEl.querySelector('#w-search-clear') as HTMLButtonElement;
     const stonesPill = this.modalEl.querySelector('#w-stones-pill') as HTMLElement;
     const heroNameEl = this.modalEl.querySelector('#w-hero-name') as HTMLElement;
