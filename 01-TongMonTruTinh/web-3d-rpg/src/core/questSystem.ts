@@ -23,7 +23,7 @@ export function onTalkToElder(quest: QuestState): { updated: boolean; toast?: st
     quest.step = 'clear_corridor';
     return {
       updated: true,
-      toast: 'Nhiệm vụ mới: Tiến vào Hành Lang Cổ Trận tiêu diệt 4 Khô Lâu Yêu Binh!',
+      toast: `Nhiệm vụ mới: Tiến vào Hành Lang Cổ Trận tiêu diệt ${quest.corridorTarget} yêu ma!`,
     };
   }
   return { updated: false };
@@ -95,8 +95,8 @@ export function getQuestObjective(quest: QuestState): QuestObjectiveView {
     case 'clear_corridor':
       return {
         title: 'Quét Sạch Hành Lang',
-        description: 'Tiến về phía Bắc qua cổng đá, hạ 4 Yêu Khô Lâu canh giữ Hành Lang Cổ Trận.',
-        progressText: `${quest.corridorKills} / ${quest.corridorTarget} Yêu Khô Lâu`,
+        description: `Tiến về phía Bắc qua cổng đá, hạ ${quest.corridorTarget} yêu ma canh giữ Hành Lang Cổ Trận.`,
+        progressText: `${quest.corridorKills} / ${quest.corridorTarget} yêu ma`,
         completed: false,
       };
     case 'find_key':

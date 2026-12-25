@@ -498,9 +498,9 @@ body,
   top: 184px;
   left: 18px;
   width: 240px;
-  background: transparent;
+  background: linear-gradient(90deg, rgba(8, 15, 28, 0.62), rgba(8, 15, 28, 0.38) 75%, transparent);
   border-left: 2px solid rgba(56, 189, 248, 0.72);
-  padding: 2px 0 2px 9px;
+  padding: 7px 12px 7px 10px;
   text-shadow: 0 1px 4px rgba(0, 0, 0, 0.95), 0 0 8px rgba(0, 0, 0, 0.6);
   pointer-events: none;
 }
@@ -2528,4 +2528,159 @@ body,
   .bns-map-body {
     grid-template-columns: 1fr;
   }
+}
+
+/* Quest tracker rows, dialogue panel and quest log */
+.quest-row + .quest-row {
+  margin-top: 9px;
+}
+
+.quest-row-urgent .quest-progress {
+  color: #fca5a5;
+}
+
+.modal-backdrop.dialogue-mode {
+  background: linear-gradient(180deg, transparent 45%, rgba(2, 6, 23, 0.72) 100%);
+  backdrop-filter: none;
+  align-items: flex-end;
+  padding-bottom: 5vh;
+}
+
+.dialogue-panel {
+  width: min(760px, 92vw);
+  background: rgba(11, 17, 32, 0.92);
+  border: 1px solid rgba(251, 191, 36, 0.4);
+  border-radius: 10px;
+  padding: 18px 24px 16px;
+}
+
+.dialogue-speaker {
+  color: #fde68a;
+  font-weight: 800;
+  font-size: 16px;
+  margin-bottom: 6px;
+}
+
+.dialogue-text {
+  color: #e2e8f0;
+  font-size: 16px;
+  line-height: 1.55;
+  max-width: 66ch;
+  text-wrap: pretty;
+}
+
+.dialogue-choices {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 14px;
+}
+
+.dialogue-choice {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  text-align: left;
+  background: rgba(148, 163, 184, 0.1);
+  color: #f1f5f9;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  padding: 8px 12px;
+  font: inherit;
+  font-size: 14px;
+  cursor: pointer;
+}
+
+.dialogue-choice:hover,
+.dialogue-choice:focus-visible {
+  background: rgba(251, 191, 36, 0.16);
+  border-color: rgba(251, 191, 36, 0.55);
+  outline: none;
+}
+
+.dialogue-next {
+  align-self: flex-end;
+}
+
+.quest-log {
+  width: min(680px, 94vw);
+}
+
+.quest-log-head,
+.quest-entry-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+}
+
+.quest-log-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 8px 0 12px;
+}
+
+.quest-log-body {
+  max-height: 52vh;
+  overflow-y: auto;
+}
+
+.quest-log-empty {
+  color: #94a3b8;
+}
+
+.quest-entry {
+  padding: 12px 0;
+  border-top: 1px solid rgba(148, 163, 184, 0.2);
+}
+
+.quest-entry p {
+  margin: 4px 0 8px;
+}
+
+.quest-entry-type {
+  font-size: 12px;
+  color: #94a3b8;
+}
+
+.quest-step {
+  font-size: 13px;
+  color: #e2e8f0;
+  margin-bottom: 4px;
+}
+
+.quest-step-done {
+  color: #6ee7b7;
+}
+
+.quest-entry-reward {
+  font-size: 12.5px;
+  color: #fde68a;
+  margin-top: 8px;
+}
+
+.quest-log-bag {
+  border-top: 1px solid rgba(148, 163, 184, 0.2);
+  padding-top: 10px;
+  font-size: 13px;
+  color: #e2e8f0;
+}
+
+.quest-log-bag-label {
+  color: #94a3b8;
+  margin-right: 8px;
+}
+
+.quest-log-skip {
+  margin-top: 12px;
+}
+
+/* Key groups the tutorial has not opened yet */
+#hud-wrap[data-locked-inputs~='skills'] .skill-slot:is([data-slot='1'], [data-slot='2'], [data-slot='3'], [data-slot='5']),
+#hud-wrap[data-locked-inputs~='ultimate'] .skill-slot:is([data-slot='4'], [data-slot='x'], [data-slot='morph']),
+#hud-wrap[data-locked-inputs~='mastery'] .skill-slot[data-slot='parry'],
+#hud-wrap[data-locked-inputs~='party'] .party-rail {
+  opacity: 0.28;
+  filter: grayscale(1);
 }

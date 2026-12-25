@@ -9,15 +9,22 @@ Biến game từ "dungeon runner một chuỗi" thành RPG tu tiên có nhiều 
 
 ### Definition of Done
 
-- [ ] ≥ 5 quest có thể **active cùng lúc**, mỗi quest có trạng thái riêng
-- [ ] 5 loại quest: `main`, `side`, `bounty`, `encounter`, `companion`
-- [ ] Dialogue có **choice rẽ nhánh** ảnh hưởng tới quest/flag
-- [ ] Quest Log UI mở bằng phím `J` (đổi phím `J` hiện dùng cho basic attack sang chỉ LMB — xem §7)
-- [ ] Quest tracker góc phải màn hình (tối đa 3 quest được ghim)
-- [ ] Waypoint marker trên minimap/world map trỏ tới objective đang ghim
-- [ ] Save/load đầy đủ trạng thái quest (SaveDataV3 + migrate từ V2)
-- [ ] Chuỗi dungeon cũ (`talk_elder → … → victory`) chạy lại được dưới dạng một quest template — **không mất tính năng**
-- [ ] ≥ 12 test mới cho quest engine, 43 test cũ vẫn pass
+- [x] ≥ 5 quest có thể **active cùng lúc**, mỗi quest có trạng thái riêng
+- [x] 5 loại quest: `main`, `side`, `bounty`, `encounter`, `companion`
+- [x] Dialogue có **choice rẽ nhánh** ảnh hưởng tới quest/flag
+- [x] Quest Log UI mở bằng phím `J` (đổi phím `J` hiện dùng cho basic attack sang chỉ LMB — xem §7)
+- [x] Quest tracker bên trái màn hình (góc phải đã có minimap) (tối đa 3 quest được ghim)
+- [x] Waypoint marker trên minimap/world map trỏ tới objective đang ghim
+- [x] Save/load đầy đủ trạng thái quest (SaveDataV3 + migrate từ V2)
+- [x] Chuỗi dungeon cũ (`talk_elder → … → victory`) chạy lại được dưới dạng một quest template — **không mất tính năng**
+- [x] ≥ 12 test mới cho quest engine, 46 test cũ vẫn pass (thực tế: 17 test mới)
+
+### Đã làm khác thiết kế (2026-12-26)
+
+- Dữ liệu quest, NPC, hội thoại nằm trong file TypeScript (`src/data/quests`, `src/data/dialogues`) thay vì JSON: sai id hay thiếu trường là lỗi biên dịch. Đồ thị xuất từ editor WPF vẫn nạp được qua `importCSharpDialogueGraph`.
+- Chuỗi bí cảnh cũ giữ logic trong `questSystem.ts`, nhưng chỉ nhận sự kiện qua event bus (`dungeonRun.ts`) và bỏ qua mọi sự kiện ngoài bí cảnh. Nó hiện trong tracker cùng các quest khác.
+- Ô phím chưa mở bị làm mờ trên hotbar. Sổ nhiệm vụ có nút mở toàn bộ phím cho người đã biết chơi.
+- Hero khóa sau quest đồng hành: AnhTu, chỉ áp dụng cho lượt chơi mới. Save cũ giữ đủ 53 hero.
 
 ## 2. Hiện trạng cần thay
 

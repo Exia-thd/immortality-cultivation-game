@@ -73,14 +73,12 @@ import {
   triggerAerialPlunge,
   triggerJumpOrSoar,
 } from '../core/qinggongPhysics';
+import { createInitialQuestState, onTalkToElder } from '../core/questSystem';
+import { applyDungeonRunEvent } from '../core/quest/dungeonRun';
+import { GameEventBus } from '../core/quest/eventBus';
+import type { StateAction } from '../core/quest/dialogue';
 import {
-  createInitialQuestState,
-  onEnemyDefeated,
-  onGateUnlocked,
-  onKeyCollected,
-  onTalkToElder,
-} from '../core/questSystem';
-import {
+  createNewGameProgress,
   deleteSaveSlot,
   exportSaveSlotJson,
   getLastUsedSaveSlot,
@@ -128,7 +126,7 @@ import {
   PlayerState,
   QuestState,
   REALMS,
-  SaveDataV2,
+  SaveDataV3,
   SaveSlotId,
 } from '../core/types';
 import { CharacterAnimator } from '../engine/animator';
@@ -162,6 +160,11 @@ import {
 } from '../engine/worldBuilder';
 import { EnemyEntity, EnemyManager } from './enemyController';
 import { HudManager } from '../ui/hudManager';
+import { QuestUi } from '../ui/questUi';
+import { ITEMS, rollEnemyDrops } from '../data/quests/items';
+import { COMPANION_REWARD_HERO, ESCORT_QUEST_ID } from '../data/quests/quests';
+import { QuestOrchestrator } from './questOrchestrator';
+import { getZoneNpcModelKeys, QuestWorld } from './questWorld';
 
 export class GameApp {
   private readonly renderer: THREE.WebGLRenderer;
@@ -186,6 +189,13 @@ export class GameApp {
   private readonly vfx: VfxSystem;
   private readonly enemies: EnemyManager;
   private readonly hud: HudManager;
+
+  private readonly bus = new GameEventBus();
+  private readonly quests: QuestOrchestrator;
+  private readonly questWorld: QuestWorld;
+  private readonly questUi: QuestUi;
+  private questTickTimer = 0;
+  private skillHitWindow = 0;
 
   private world: WorldBuildResult | null = null;
   private player: PlayerState = createInitialPlayerState('KiemTu', 'tu_la');
@@ -355,6 +365,7 @@ export class GameApp {
       onOpenElderModal: () => this.openElderDialog(),
       onOpenMapCompass: () => this.openMapCompass(),
       onOpenSquadModal: () => this.openSquadModal(),
+      onOpenQuestLog: () => this.openQuestLog(),
       onOpenSkillForgeModal: () => this.openSkillForgeModal(),
       onOpenWardrobeModal: () => this.openWardrobeModal(),
       onEquipOutfit: (outfitId) => {
@@ -427,6 +438,40 @@ export class GameApp {
         void this.cancelInPlaceHeroSwitch();
       },
     });
+
+    this.bus.on((event) => {
+      const toast = applyDungeonRunEvent(this.quest, event);
+      if (toast) this.hud.showToast(toast);
+    });
+    this.quests = new QuestOrchestrator(this.bus, {
+      getPlayer: () => this.player,
+      getNow: () => this.playTimeSeconds,
+      toast: (m) => this.hud.showToast(m),
+      grantBasics: (r) => this.grantQuestBasics(r),
+      onProgressChanged: () => this.hud.setLockedInputs(this.quests.lockedInputs()),
+      onAction: (a) => this.handleDialogueAction(a),
+    });
+    this.questWorld = new QuestWorld(this.scene, this.assets, this.quests, {
+      onTalk: (npc) => {
+        this.bus.emit({ type: 'npc:talked', npcId: npc.id });
+        this.openDialogue(npc.dialogueId);
+      },
+      onGatherHerb: (pos) => {
+        this.playerAnimator?.playOnce('interact', 0.35, 1.4);
+        this.audio.playCoinPickup();
+        this.vfx.spawnBurst(pos.clone().setY(pos.y + 0.5), 0x4ade80, 10);
+        this.quests.collectItem('linh_thao', 1, this.bus);
+      },
+      onEscortArrived: () => {
+        this.bus.emit({ type: 'signal', key: 'escort:arrived', count: 1 });
+        this.persistProgress();
+      },
+      onEscortLost: () => {
+        this.quests.fail(ESCORT_QUEST_ID);
+        this.hud.showToast(tr('Tiểu Minh bị thương, đã chạy về sơn môn.', 'Xiao Ming was hurt and ran back to the gate.'));
+      },
+    });
+    this.questUi = new QuestUi(uiLayer, this.hud, this.quests, () => this.closeModalAndResume(true));
 
     // Restore saved Naraka camera sensitivity & graphics quality preference
     try {
@@ -689,6 +734,18 @@ export class GameApp {
         return;
       }
 
+      if (code === 'KeyJ') {
+        e.preventDefault();
+        if (this.hud.isModalOpen()) this.closeModalAndResume(true);
+        else this.openQuestLog();
+        return;
+      }
+
+      if (this.questUi.isDialogueOpen()) {
+        if (!e.repeat && this.questUi.handleDialogueKey(code)) e.preventDefault();
+        return;
+      }
+
       if (this.hud.isModalOpen() || this.isZoneLoading) return;
 
       // Native-game feel: pressing ANY movement/combat key after Alt+Tab immediately re-locks 360° camera!
@@ -707,7 +764,6 @@ export class GameApp {
         code === 'Digit5' ||
         code === 'KeyX' ||
         code === 'KeyF' ||
-        code === 'KeyJ' ||
         code === 'KeyG'
       ) {
         this.cameraRig.tryAutoRelock();
@@ -756,8 +812,6 @@ export class GameApp {
         if (!e.repeat) this.tryUsePill();
       } else if (code === 'KeyE') {
         if (!e.repeat) this.tryInteract();
-      } else if (code === 'KeyJ') {
-        if (!e.repeat) this.queueOrBasicAttack();
       } else if (code === 'KeyF') {
         if (!e.repeat) this.tryParry();
       } else if (code === 'KeyY') {
@@ -884,7 +938,7 @@ export class GameApp {
   }
 
   private handleToggleSoarKey(): void {
-    if (this.player.hp <= 0 || !this.world) return;
+    if (this.player.hp <= 0 || !this.world || !this.quests.requireInput('mastery')) return;
     this.playerAnimator?.cancelOneShot();
     this.dashTimer = 0;
 
@@ -948,6 +1002,7 @@ export class GameApp {
   }
 
   private toggleTargetLock(): void {
+    if (!this.quests.requireInput('mastery')) return;
     if (this.lockedEnemy) {
       this.lockedEnemy = null;
       this.cameraRig.setLockTarget(null);
@@ -1024,7 +1079,10 @@ export class GameApp {
       // Progressive Zone Streaming ("Load Map Từ Từ"):
       // Load ONLY Elders + Terrain PBR + staggered Scenery upfront! Distant 2km monsters & Bosses
       // stream in silently 1-per-frame as the player explores within 120m -> instant smooth map switches!
-      const elderChars: CharacterModelKey[] = blueprint.elders.map((el) => el.modelKey);
+      const elderChars: CharacterModelKey[] = [
+        ...blueprint.elders.map((el) => el.modelKey),
+        ...getZoneNpcModelKeys(zoneId),
+      ];
       const pbrKey = getZoneTerrainPbrKey(zoneId);
       const sceneryKeys = getZoneSceneryKeys(zoneId);
 
@@ -1074,6 +1132,7 @@ export class GameApp {
 
       this.unlockedWaypoints.add(`wp-${zoneId}`);
       this.world = buildOpenZone(this.scene, this.assets, blueprint, this.unlockedWaypoints);
+      this.questWorld.build(this.world, zoneId);
       this.world.setGraphicsQuality?.(this.graphicsQuality);
       await this.applyHdriSky(this.timeOfDay);
       this.vfx.setGroundHeightFn(this.world.getGroundHeight);
@@ -1421,6 +1480,7 @@ export class GameApp {
         chests: this.world.chests,
         shrines: this.world.shrines,
         elders: this.world.elders,
+        questMarkers: this.world.isOpenWorld ? this.questWorld.getMarkers() : [],
       }
     );
   }
@@ -1670,6 +1730,7 @@ export class GameApp {
       wardrobe: this.wardrobe,
       timeOfDay: this.timeOfDay,
       playTimeSeconds: this.playTimeSeconds,
+      progress: this.quests.progress,
     });
     if (showToast) {
       this.audio.playCoinPickup();
@@ -1825,7 +1886,7 @@ export class GameApp {
   }
 
   private async setSquadSlot(slotIdx: number, heroId: HeroClassId): Promise<void> {
-    if (slotIdx < 0 || slotIdx > 3) return;
+    if (slotIdx < 0 || slotIdx > 3 || !this.quests.requireHero(heroId)) return;
     const existingIdx = this.activeSquad.indexOf(heroId);
     if (existingIdx >= 0 && existingIdx !== slotIdx) {
       const tmp = this.activeSquad[slotIdx];
@@ -1885,7 +1946,7 @@ export class GameApp {
       return;
     }
     this.hud.closeModal();
-    await this.applySavedDataV2(saved);
+    await this.applySavedData(saved);
   }
 
   private handleDeleteSaveSlot(slot: SaveSlotId): void {
@@ -1921,7 +1982,7 @@ export class GameApp {
     this.hud.openSaveManagerModal(listSaveSlots(), this.currentSaveSlot, this.mode === 'playing');
   }
 
-  private async applySavedDataV2(saved: SaveDataV2): Promise<void> {
+  private async applySavedData(saved: SaveDataV3): Promise<void> {
     const diff: DifficultyId =
       saved.player.difficulty === 'pham_nhan' || saved.player.difficulty === 'dia_nguc'
         ? saved.player.difficulty
@@ -1946,6 +2007,8 @@ export class GameApp {
       bladeSpirit: typeof saved.player.bladeSpirit === 'number' ? saved.player.bladeSpirit : 40,
       bladeForm: saved.player.bladeForm === 1 || saved.player.bladeForm === 2 ? saved.player.bladeForm : 0,
     };
+    this.resetRunState();
+    this.quests.load(saved.progress);
     this.quest = { ...saved.quest };
     this.unlockedWaypoints.clear();
     for (const w of saved.unlockedWaypoints) this.unlockedWaypoints.add(w);
@@ -2020,6 +2083,9 @@ export class GameApp {
     this.player.currentZoneId = 'sanctuary';
     this.playTimeSeconds = 0;
     this.autoSaveTimer = 0;
+    this.resetRunState();
+    const lockedHeroes = classId === COMPANION_REWARD_HERO ? [] : [COMPANION_REWARD_HERO];
+    this.quests.progress = createNewGameProgress(lockedHeroes);
     this.activeSquad = buildDefaultSquadFor(classId);
     this.partyRoster = createPartyRoster(this.player);
     this.skillCds = [0, 0, 0];
@@ -2046,13 +2112,16 @@ export class GameApp {
     this.audio.unlockAndStartBgm();
     this.cameraRig.setAllowPointerLock(true);
     this.hud.showInGameHud(classId, this.skillForge);
-    this.hud.showToast(
-      tr(
-        '🌍 36 Nhân Vật (33 Nữ · 3 Nam) · [O] Tủ Đồ 200 Outfit · [K] Ghép Skill · [U] Đội Hình!',
-        '🌍 36 Heroes (33F · 3M) · [O] 200 Outfits · [K] Skill Forge · [U] Squad!'
-      )
-    );
+    this.quests.load(this.quests.progress);
     this.persistProgress();
+  }
+
+  /** Clears state that lives only for one playthrough, so it cannot leak into another save (B7). */
+  private resetRunState(): void {
+    this.ownedDaoFruits = [];
+    this.tribulation = null;
+    this.hud.updateDaoFruitStrip(this.ownedDaoFruits);
+    this.hud.updateTribulationBanner(null);
   }
 
   private async continueSavedGame(): Promise<void> {
@@ -2061,7 +2130,7 @@ export class GameApp {
       await this.startNewGame('KiemTu', 'tu_la');
       return;
     }
-    await this.applySavedDataV2(saved);
+    await this.applySavedData(saved);
   }
 
   private async returnToTitle(): Promise<void> {
@@ -2090,6 +2159,7 @@ export class GameApp {
 
   private async confirmInPlaceHeroSwitch(nextClassId: HeroClassId): Promise<void> {
     const saved = this.heroSelectReturnState;
+    if (saved && !this.quests.requireHero(nextClassId)) return;
     this.heroSelectReturnState = null;
     if (!saved) {
       await this.startNewGame(nextClassId, this.player.difficulty);
@@ -2257,7 +2327,7 @@ export class GameApp {
   }
 
   private tryTransformBlade(): void {
-    if (this.player.hp <= 0) return;
+    if (this.player.hp <= 0 || !this.quests.requireInput('ultimate')) return;
     const outcome = cycleBladeForm(this.player);
     this.hud.showToast(outcome.message);
     if (!outcome.changed) return;
@@ -2295,9 +2365,79 @@ export class GameApp {
     }
   }
 
+  private openQuestLog(): void {
+    this.keys.clear();
+    this.cameraRig.exitLock(true);
+    this.questUi.openLog();
+  }
+
+  private openDialogue(dialogueId: string): void {
+    const runner = this.quests.createDialogue(dialogueId);
+    if (!runner) return;
+    this.keys.clear();
+    this.cameraRig.exitLock();
+    this.questUi.openDialogue(runner);
+    this.persistProgress();
+  }
+
+  private handleDialogueAction(action: StateAction): void {
+    if (action.actionType === 'OpenShop') this.openElderDialog();
+    else if (action.actionType === 'OpenBreakthrough') this.handleBreakthrough();
+    else if (action.actionType === 'GiveReward' && action.key === 'spiritStones') {
+      this.grantQuestBasics({ xp: 0, spiritStones: Number(action.value) || 0, pills: 0 });
+    } else if (action.key === 'open_forge') this.openSkillForgeModal();
+    else if (action.key === 'take_pill') this.player.pills = Math.max(0, this.player.pills - 1);
+    else if (action.key === 'spawn_ambush') {
+      const diff = DIFFICULTIES[this.player.difficulty];
+      for (let i = 0; i < 3; i++) {
+        const a = this.playerYaw + ((i - 1) * Math.PI) / 3;
+        this.enemies.spawnQuickSummon(
+          `ambush-${Math.round(this.elapsed * 1000)}-${i}`,
+          'goblin',
+          this.playerPos.x + Math.sin(a) * 9,
+          this.playerPos.z + Math.cos(a) * 9,
+          diff.hpMult,
+          diff.atkMult
+        );
+      }
+    }
+  }
+
+  private grantQuestBasics(r: { xp: number; spiritStones: number; pills: number }): void {
+    this.player.spiritStones += r.spiritStones;
+    this.player.pills += r.pills;
+    if (r.xp > 0) this.grantPlayerXp(r.xp);
+    const parts = [r.xp ? `+${r.xp} XP` : '', r.spiritStones ? `+${r.spiritStones} 💎` : '', r.pills ? `+${r.pills} 🧪` : ''];
+    this.hud.showToast(parts.filter(Boolean).join(' · '));
+  }
+
+  private grantPlayerXp(amount: number): void {
+    if (!grantXp(this.player, amount).leveledUp) return;
+    syncPartyStatsToProgression(this.partyRoster, this.player, true);
+    this.skillForge.skillPoints += 2;
+    this.audio.playBreakthrough();
+    this.vfx.spawnShockwave(this.playerPos, 4.2, 0xfbbf24, 0.65);
+    this.hud.showToast(`THĂNG CẤP ${this.player.level}! +2 Điểm Tu Luyện Kỹ Năng [K]!`);
+  }
+
+  private get pillPrice(): number {
+    return this.quests.hasFlag('herbalist_discount') ? 22 : 25;
+  }
+
+  /** Face-to-face talk. Outside the home zone elders only offer their services window. */
+  private talkToElder(elder?: ElderInstance): void {
+    this.bus.emit({ type: 'npc:talked', npcId: 'elder_thanh_van' });
+    if (this.world?.isOpenWorld && this.currentZoneId === 'sanctuary') {
+      elder?.animator.playOnce('cheer', 0.8, 1.15);
+      this.openDialogue('elder_thanh_van');
+    } else {
+      this.openElderDialog(elder);
+    }
+  }
+
   private openElderDialog(spokenElder?: ElderInstance): void {
     this.cameraRig.exitLock();
-    const res = onTalkToElder(this.quest);
+    const res: { toast?: string } = this.world?.isOpenWorld ? {} : onTalkToElder(this.quest);
     const activeElder = spokenElder ?? this.world?.elders?.[0];
     if (res.toast) {
       this.hud.showToast(res.toast);
@@ -2314,7 +2454,8 @@ export class GameApp {
           gender: activeElder.gender,
           greeting: activeElder.greeting,
         }
-        : undefined
+        : undefined,
+      this.pillPrice
     );
   }
 
@@ -2327,7 +2468,7 @@ export class GameApp {
     const trialRes = createTribulationTrial(this.player, this.playerPos.x, this.playerPos.z);
     if (!trialRes.ok || !trialRes.trial) {
       this.hud.showToast(trialRes.reason);
-      this.hud.openElderModal(this.player, this.quest);
+      this.hud.openElderModal(this.player, this.quest, undefined, this.pillPrice);
       return;
     }
     this.tribulation = trialRes.trial;
@@ -2354,6 +2495,7 @@ export class GameApp {
       sharedStyleUniforms.uImpactPulse.value = 0.9;
       syncPartyStatsToProgression(this.partyRoster, this.player, true);
       this.skillForge.skillPoints += 3;
+      this.bus.emit({ type: 'realm:reached', realmIndex: this.player.realmIndex });
       this.persistProgress();
       this.hud.showToast(`🌟 VƯỢT KIẾP THÀNH CÔNG · ${realm.name.toUpperCase()}! (+3 Điểm Kỹ Năng & Ngộ Đạo Quả!)`);
       setTimeout(() => {
@@ -2381,18 +2523,19 @@ export class GameApp {
   }
 
   private handleBuyPill(): void {
-    if (buyPillFromElder(this.player, 25)) {
+    const price = this.pillPrice;
+    if (buyPillFromElder(this.player, price)) {
       this.audio.playChestOpen();
-      this.hud.showToast('Đã mua 1 Trúc Cơ Đan (-25 Linh Thạch). Nhấn Q trong trận để hồi phục!');
+      this.hud.showToast(`Đã mua 1 Trúc Cơ Đan (-${price} Linh Thạch). Nhấn Q trong trận để hồi phục!`);
       this.persistProgress();
     } else {
-      this.hud.showToast('Không đủ 25 Linh Thạch để mua Đan Dược!');
+      this.hud.showToast(`Không đủ ${price} Linh Thạch để mua Đan Dược!`);
     }
-    this.hud.openElderModal(this.player, this.quest);
+    this.hud.openElderModal(this.player, this.quest, undefined, this.pillPrice);
   }
 
   private async handleSwitchClass(next: HeroClassId): Promise<void> {
-    if (this.player.classId === next) return;
+    if (this.player.classId === next || !this.quests.requireHero(next)) return;
     switchHeroClass(this.player, next);
     syncPartyStatsToProgression(this.partyRoster, this.player, false);
     await this.spawnPlayerAvatar(next);
@@ -2401,7 +2544,7 @@ export class GameApp {
     this.audio.playCast();
     this.hud.showToast(`Đã chuyển tu luyện sang ${HERO_CLASSES[next].heroName} — ${HERO_CLASSES[next].title}!`);
     this.persistProgress();
-    this.hud.openElderModal(this.player, this.quest);
+    this.hud.openElderModal(this.player, this.quest, undefined, this.pillPrice);
   }
 
   private tryUsePill(): void {
@@ -2457,6 +2600,7 @@ export class GameApp {
   private tryParry(): void {
     if (this.parryCd > 0 || this.parryTimer > 0 || this.player.hp <= 0) return;
     if (this.qinggong.mode !== 'ground') return;
+    if (!this.quests.requireInput('mastery')) return;
 
     if (this.chargeActive) {
       this.cancelChargeSkill(true);
@@ -2592,6 +2736,7 @@ export class GameApp {
   }
 
   private queueOrCastSkill(slot: 1 | 2 | 3): void {
+    if (!this.quests.requireInput('skills')) return;
     if (this.dashTimer > 0) {
       this.bufferedAction = { kind: `s${slot}` as 's1' | 's2' | 's3', ttl: 0.22 };
       return;
@@ -2601,6 +2746,7 @@ export class GameApp {
 
   private tryBasicAttack(): void {
     if (this.basicCd > 0 || this.player.hp <= 0) return;
+    this.skillHitWindow = 0;
     const cls = HERO_CLASSES[this.player.classId];
     const arch = getHeroCombatArchetype(this.player.classId, cls.element);
     const dao = computeDaoFruitBonuses(this.ownedDaoFruits);
@@ -2713,6 +2859,7 @@ export class GameApp {
 
     this.player.mp -= skill.mpCost;
     this.skillCds[idx] = skill.cooldown;
+    this.skillHitWindow = 2;
     this.drawWeaponToHand(3.0);
     this.hengdao?.triggerSlashTrail(0.78);
 
@@ -2959,7 +3106,7 @@ export class GameApp {
    * [4] UNIQUE SIGNATURE ULTIMATE FOR EVERY ONE OF THE 8 FEMALE HEROINES!
    */
   private castHeroUltimate(): void {
-    if (this.player.hp <= 0 || !this.world) return;
+    if (this.player.hp <= 0 || !this.world || !this.quests.requireInput('ultimate')) return;
     if (this.ultCd > 0) {
       this.hud.pulseSkillError('4');
       return;
@@ -3334,7 +3481,7 @@ export class GameApp {
 
   /** [X] Casts either the equipped Immortal Scroll (Bí Kíp) or a Player-Forged Fused Skill (Hợp Kích)! */
   private castExtraSkill(): void {
-    if (this.player.hp <= 0 || !this.world) return;
+    if (this.player.hp <= 0 || !this.world || !this.quests.requireInput('ultimate')) return;
     if (this.extraSkillCd > 0) {
       this.hud.pulseSkillError('x');
       return;
@@ -3430,6 +3577,7 @@ export class GameApp {
     if (this.mode !== 'playing' || this.isZoneLoading || this.isSwappingParty) return;
     if (this.player.classId === targetClass) return;
     if (this.partySwapCd > 0) return;
+    if (!this.quests.requireInput('party') || !this.quests.requireHero(targetClass)) return;
 
     const activeCds = { skillCds: this.skillCds, ultCd: this.ultCd, chargeCd: this.chargeCd };
     const res = swapActivePartyMember(this.partyRoster, this.player, activeCds, targetClass);
@@ -3538,6 +3686,7 @@ export class GameApp {
    */
   private startChargeSkill(): void {
     if (this.mode !== 'playing' || this.player.hp <= 0 || !this.world || this.chargeActive) return;
+    if (!this.quests.requireInput('skills')) return;
     if (this.qinggong.mode !== 'ground') {
       this.hud.pulseSkillError('5');
       return;
@@ -3844,6 +3993,10 @@ export class GameApp {
     isReactionSplash = false,
     applyAura = true
   ): void {
+    if (this.skillHitWindow > 0 && !isReactionSplash) {
+      this.skillHitWindow = 0; // One credit per cast, however many enemies it hits.
+      this.bus.emit({ type: 'signal', key: 'skill:hit', count: 1 });
+    }
     const cls = HERO_CLASSES[this.player.classId];
     const arch = getHeroCombatArchetype(this.player.classId, cls.element);
     const dao = computeDaoFruitBonuses(this.ownedDaoFruits);
@@ -3984,6 +4137,30 @@ export class GameApp {
     }
   }
 
+  private reportKill(enemy: EnemyEntity): void {
+    const { kind, isBoss, isMiniBoss } = enemy.archetype;
+    const inOpenWorld = Boolean(this.world?.isOpenWorld);
+    this.bus.emit({
+      type: 'enemy:defeated',
+      enemyKind: kind,
+      name: enemy.displayName,
+      isBoss: Boolean(isBoss),
+      zoneId: inOpenWorld ? this.currentZoneId : undefined,
+      mapId: inOpenWorld ? 0 : this.player.currentMapId,
+      tag: isBoss ? (inOpenWorld ? 'world_boss' : 'dungeon_boss') : isMiniBoss ? 'miniboss' : undefined,
+    });
+    rollEnemyDrops(kind).forEach((itemId, i) => {
+      const item = ITEMS[itemId];
+      this.quests.collectItem(itemId, 1, this.bus);
+      this.hud.spawnFloatingNumber(
+        enemy.position.clone().add(new THREE.Vector3(0, 1.6 + i * 0.45, 0)),
+        `${item.icon} ${tr(item.name.vi, item.name.en)}`,
+        '#fde68a',
+        15
+      );
+    });
+  }
+
   private onEnemyKilled(enemy: EnemyEntity): void {
     this.player.defeatedEnemies += 1;
     gainBladeSpirit(this.player, enemy.eliteAffix ? 28 : 18);
@@ -4007,14 +4184,7 @@ export class GameApp {
       );
     }
 
-    const xp = grantXp(this.player, enemy.xpReward);
-    if (xp.leveledUp) {
-      syncPartyStatsToProgression(this.partyRoster, this.player, true);
-      this.skillForge.skillPoints += 2;
-      this.audio.playBreakthrough();
-      this.vfx.spawnShockwave(this.playerPos, 4.2, 0xfbbf24, 0.65);
-      this.hud.showToast(`THĂNG CẤP ${this.player.level}! +2 Điểm Tu Luyện Kỹ Năng [K]!`);
-    }
+    this.grantPlayerXp(enemy.xpReward);
     if (enemy.archetype.isBoss || enemy.archetype.isMiniBoss) {
       this.skillForge.skillPoints += enemy.archetype.isBoss ? 2 : 1;
     }
@@ -4025,12 +4195,7 @@ export class GameApp {
       this.vfx.spawnLootDrop('pill', 1, enemy.position.clone().add(new THREE.Vector3(-0.5, 0, -0.3)));
     }
 
-    if (!this.world?.isOpenWorld) {
-      const qRes = onEnemyDefeated(this.quest, Boolean(enemy.archetype.isBoss), enemy.displayName);
-      if (qRes.toast) {
-        this.hud.showToast(qRes.toast);
-      }
-    }
+    if (!enemy.isHeartDemon) this.reportKill(enemy);
 
     if (enemy.isHeartDemon && this.tribulation?.active) {
       this.tribulation.heartDemonDefeated = true;
@@ -4251,15 +4416,20 @@ export class GameApp {
           const gIcon = el.gender === 'female' ? '♀' : '♂';
           return {
             label: `[E] Nói chuyện ${gIcon} ${el.name}`,
-            action: () => this.openElderDialog(el),
+            action: () => this.talkToElder(el),
           };
         }
       }
     } else if (this.playerPos.distanceTo(this.world.elder.position) < 3.4) {
       return {
         label: '[E] Nói chuyện Trưởng Lão (Nhiệm vụ · Đột Phá · Đan Dược)',
-        action: () => this.openElderDialog(),
+        action: () => this.talkToElder(),
       };
+    }
+
+    if (this.world.isOpenWorld) {
+      const talk = this.questWorld.findInteraction(this.playerPos);
+      if (talk) return talk;
     }
 
     for (const c of this.world.chests) {
@@ -4506,8 +4676,7 @@ export class GameApp {
     this.cameraRig.addShake(0.32);
     this.vfx.spawnShockwave(this.world.bossGate.position, 4.5, 0xfbbf24, 0.7);
 
-    const res = onGateUnlocked(this.quest);
-    if (res.toast) this.hud.showToast(res.toast);
+    this.bus.emit({ type: 'dungeon:gate_unlocked' });
     this.persistProgress();
   }
 
@@ -4741,8 +4910,7 @@ export class GameApp {
           this.hud.spawnFloatingNumber(this.playerPos.clone().add(new THREE.Vector3(0, 2.3, 0)), `+${drop.amount} Đan Dược`, '#34d399', 15);
         } else if (drop.kind === 'key') {
           this.player.hasBossKey = true;
-          const res = onKeyCollected(this.quest);
-          if (res.toast) this.hud.showToast(res.toast);
+          this.bus.emit({ type: 'dungeon:key_collected' });
           this.hud.spawnFloatingNumber(this.playerPos.clone().add(new THREE.Vector3(0, 2.5, 0)), '🗝️ CHÌA KHÓA BÍ CẢNH!', '#fbbf24', 18);
         }
         if (drop.kind === 'key') {
@@ -4863,6 +5031,28 @@ export class GameApp {
         pl.intensity = 0;
       }
     }
+  }
+
+  private updateQuests(dt: number): void {
+    this.skillHitWindow = Math.max(0, this.skillHitWindow - dt);
+    const inOpenWorld = Boolean(this.world?.isOpenWorld);
+    if (inOpenWorld && !this.isZoneLoading) this.questWorld.update(dt, this.elapsed, this.playerPos, this.enemies.enemies);
+    this.questTickTimer += dt;
+    if (this.questTickTimer < 0.25) return;
+    this.questTickTimer = 0;
+    this.quests.tick();
+    if (inOpenWorld) {
+      this.bus.emit({ type: 'player:moved', zoneId: this.currentZoneId, x: this.playerPos.x, z: this.playerPos.z });
+    }
+    this.questUi.updateTracker({
+      isOpenWorld: inOpenWorld,
+      dungeonQuest: this.quest,
+      regionLabel: this.currentRegionName,
+      markers: this.questWorld.getMarkers(),
+      playerX: this.playerPos.x,
+      playerZ: this.playerPos.z,
+      escortHp: this.quests.isActive(ESCORT_QUEST_ID) ? this.questWorld.escortHp : null,
+    });
   }
 
   private loop(now: number): void {
@@ -5573,6 +5763,7 @@ export class GameApp {
         this.audio.playOrbCollect();
       });
       this.updateWorldAnimations(simDt);
+      this.updateQuests(simDt);
       if (this.playerOutfitAccessory && typeof this.playerOutfitAccessory.userData.updateAccessory === 'function') {
         (this.playerOutfitAccessory.userData.updateAccessory as (t: number) => void)(this.elapsed);
       }
@@ -5586,7 +5777,6 @@ export class GameApp {
         const chargeEval = evaluateChargeTier(this.chargeElapsed);
         this.hud.updateHud(
           this.player,
-          this.quest,
           bp,
           {
             rmb: this.verticalCd,
@@ -5642,7 +5832,8 @@ export class GameApp {
           this.world.altars,
           this.world.waypoints,
           this.world.zonePortals,
-          this.enemies.pendingSpawns
+          this.enemies.pendingSpawns,
+          this.world.isOpenWorld ? this.questWorld.getMarkers() : []
         );
       }
 

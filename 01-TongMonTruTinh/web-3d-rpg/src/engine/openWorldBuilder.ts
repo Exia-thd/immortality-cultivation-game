@@ -12,6 +12,7 @@ import {
   OpenZoneBlueprint,
   WATER_LEVEL,
 } from '../core/openWorldGenerator';
+import { getZoneNpcs } from '../data/quests/npcs';
 import { AssetLibrary, getZoneTerrainPbrKey, NatureModelKey, SceneryModelKey } from './assetLoader';
 import { CharacterAnimator } from './animator';
 import { AquaticLifeSystem, createAquaticFishSchools } from './aquaticLife';
@@ -140,6 +141,7 @@ export function buildOpenZone(
   const clearPoints: Array<{ x: number; z: number; r: number }> = [
     { x: blueprint.playerSpawn.x, z: blueprint.playerSpawn.z, r: 3.4 },
     ...blueprint.elders.map((e) => ({ x: e.x, z: e.z, r: 2.8 })),
+    ...getZoneNpcs(blueprint.zoneId).map((n) => ({ x: n.x, z: n.z, r: 2.4 })),
     ...(blueprint.dungeonPortalPos ? [{ x: blueprint.dungeonPortalPos.x, z: blueprint.dungeonPortalPos.z, r: 3.2 }] : []),
     ...blueprint.portals.map((p) => ({ x: p.x, z: p.z, r: 3.8 })),
   ];

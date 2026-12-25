@@ -32,6 +32,7 @@ export interface WorldMapRadarData {
   chests?: readonly { position: THREE.Vector3; opened: boolean }[];
   shrines?: readonly { position: THREE.Vector3; used: boolean }[];
   elders?: readonly { position: THREE.Vector3; name: string }[];
+  questMarkers?: ReadonlyArray<{ x: number; z: number }>;
 }
 
 export interface MapHitTarget {
@@ -688,6 +689,15 @@ export function renderRegionDetailedMap(
 
   // Live Chests & Shrines (when viewing current active zone)
   if (opts.isCurrentZone && opts.radarData) {
+    ctx.font = 'bold 22px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.lineWidth = 4;
+    ctx.strokeStyle = '#451a03';
+    ctx.fillStyle = '#fde047';
+    for (const m of opts.radarData.questMarkers ?? []) {
+      ctx.strokeText('◆', toMapX(m.x), toMapY(m.z) + 7);
+      ctx.fillText('◆', toMapX(m.x), toMapY(m.z) + 7);
+    }
     if (opts.filters.chests && opts.radarData.chests) {
       ctx.fillStyle = '#fbbf24';
       for (const ch of opts.radarData.chests) {

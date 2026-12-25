@@ -4,6 +4,10 @@ import { buildDefaultSquadFor, isValidHeroClassId } from './genshinMechanics';
 import { getOpenWorldRegion, isValidZoneId } from './openWorldGenerator';
 import { cloneWardrobeState, OutfitWardrobeState } from './outfitCatalog';
 import { cloneSkillForgeState, SkillForgeState } from './skillForge';
+import { QUEST_DEFS, TUTORIAL_QUEST_ID } from '../data/quests/quests';
+import { ITEMS } from '../data/quests/items';
+import { createInventory, createQuestJournal, MAX_PINNED_QUESTS } from './quest/questEngine';
+import { ALL_INPUT_GROUPS, InputGroup, ItemId, QuestRuntime } from './quest/questTypes';
 import {
   BladeForm,
   DifficultyId,
@@ -11,12 +15,14 @@ import {
   HeroClassId,
   PartyMemberState,
   PlayerState,
+  QuestProgressState,
   QuestState,
   QuestStepId,
   REALMS,
   RealmIndex,
   SaveDataV1,
   SaveDataV2,
+  SaveDataV3,
   SavePositionSnapshot,
   SaveSlotId,
   SaveSlotSummary,
@@ -212,6 +218,110 @@ export interface SaveProgressInput {
   wardrobe?: OutfitWardrobeState;
   timeOfDay?: 'day' | 'sunset' | 'night';
   playTimeSeconds?: number;
+  progress?: QuestProgressState;
+}
+
+/** Players who already know the game (or import an old save) skip key gating and keep every hero. */
+export const VETERAN_LEVEL = 3;
+
+export function createNewGameProgress(lockedHeroes: HeroClassId[] = []): QuestProgressState {
+  return { journal: createQuestJournal(), inventory: createInventory(), unlockedInputs: [], lockedHeroes };
+}
+
+export function migrateProgressFromV2(save: SaveDataV2): QuestProgressState {
+  const progress = createNewGameProgress();
+  if (save.player.level >= VETERAN_LEVEL) {
+    progress.unlockedInputs = [...ALL_INPUT_GROUPS];
+    progress.journal.flags.push('elder_met', 'da_nhap_mon');
+    progress.journal.quests[TUTORIAL_QUEST_ID] = {
+      questId: TUTORIAL_QUEST_ID,
+      status: 'completed',
+      objectiveIndex: QUEST_DEFS[TUTORIAL_QUEST_ID].objectives.length,
+      progress: {},
+      startedAt: 0,
+      completedAt: 0,
+      pinned: false,
+    };
+  }
+  return progress;
+}
+
+export function cloneQuestProgress(p: QuestProgressState): QuestProgressState {
+  return JSON.parse(JSON.stringify(p)) as QuestProgressState;
+}
+
+const isSafeKey = (v: unknown): v is string => typeof v === 'string' && /^[\w:.-]{1,60}$/.test(v) && v !== '__proto__';
+
+/** Rebuilds quest progress field by field; unknown quests, items, heroes and key groups are dropped. */
+export function sanitizeQuestProgress(raw: unknown): QuestProgressState {
+  const out = createNewGameProgress();
+  if (!isPlainRecord(raw)) return out;
+  const journal = isPlainRecord(raw.journal) ? raw.journal : {};
+  let pinned = 0;
+  for (const [id, def] of Object.entries(QUEST_DEFS)) {
+    const r = isPlainRecord(journal.quests) ? journal.quests[id] : undefined;
+    if (!isPlainRecord(r)) continue;
+    const status = (['active', 'completed', 'failed'] as const).find((s) => s === r.status);
+    if (!status) continue;
+    const prog = isPlainRecord(r.progress) ? r.progress : {};
+    const isPinned = status === 'active' && r.pinned === true && pinned < MAX_PINNED_QUESTS;
+    if (isPinned) pinned += 1;
+    const run: QuestRuntime = {
+      questId: id,
+      status,
+      objectiveIndex: clampInt(r.objectiveIndex, 0, status === 'active' ? def.objectives.length - 1 : def.objectives.length, 0),
+      progress: {},
+      startedAt: clampNum(r.startedAt, 0, 1_000_000_000, 0),
+      pinned: isPinned,
+    };
+    if (typeof r.completedAt === 'number') run.completedAt = clampNum(r.completedAt, 0, 1_000_000_000, 0);
+    for (const o of def.objectives) {
+      if (prog[o.id] !== undefined) run.progress[o.id] = clampInt(prog[o.id], 0, 9999, 0);
+    }
+    out.journal.quests[id] = run;
+  }
+  if (Array.isArray(journal.flags)) out.journal.flags = [...new Set(journal.flags.filter(isSafeKey))].slice(0, 500);
+  if (isPlainRecord(journal.numbers)) {
+    for (const [k, v] of Object.entries(journal.numbers).slice(0, 200)) {
+      if (isSafeKey(k)) out.journal.numbers[k] = clampNum(v, -1e9, 1e9, 0);
+    }
+  }
+  const items = isPlainRecord(raw.inventory) && isPlainRecord(raw.inventory.items) ? raw.inventory.items : {};
+  for (const id of Object.keys(ITEMS) as ItemId[]) {
+    const n = clampInt(items[id], 0, 9999, 0);
+    if (n > 0) out.inventory.items[id] = n;
+  }
+  const inputs = Array.isArray(raw.unlockedInputs) ? raw.unlockedInputs : [];
+  out.unlockedInputs = ALL_INPUT_GROUPS.filter((g: InputGroup) => inputs.includes(g));
+  if (Array.isArray(raw.lockedHeroes)) {
+    out.lockedHeroes = [...new Set(raw.lockedHeroes.filter((h): h is HeroClassId => isValidHeroClassId(h as string)))];
+  }
+  return out;
+}
+
+export function serializeSaveV3(slot: SaveSlotId, input: SaveProgressInput): string {
+  const base = JSON.parse(serializeSaveV2(slot, input)) as SaveDataV2;
+  const payload: SaveDataV3 = { ...base, version: 3, progress: input.progress ?? migrateProgressFromV2(base) };
+  return JSON.stringify(payload);
+}
+
+/** Reads any save version (V1, V2, V3) and returns a clean V3 payload. */
+export function deserializeSaveV3(raw: string | null, fallbackSlot: SaveSlotId = 1): SaveDataV3 | null {
+  if (!raw) return null;
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (!isPlainRecord(parsed)) return null;
+    const isV3 = parsed.version === 3;
+    const base = deserializeSaveV2(isV3 ? JSON.stringify({ ...parsed, version: 2 }) : raw, fallbackSlot);
+    if (!base) return null;
+    return {
+      ...base,
+      version: 3,
+      progress: isV3 ? sanitizeQuestProgress(parsed.progress) : migrateProgressFromV2(base),
+    };
+  } catch {
+    return null;
+  }
 }
 
 export function getSlotKey(slot: SaveSlotId): string {
@@ -414,7 +524,7 @@ export function getLastUsedSaveSlot(): SaveSlotId {
 
 export function saveProgressToSlot(slot: SaveSlotId, input: SaveProgressInput): void {
   try {
-    const serialized = serializeSaveV2(slot, input);
+    const serialized = serializeSaveV3(slot, input);
     localStorage.setItem(getSlotKey(slot), serialized);
     localStorage.setItem(LAST_SLOT_KEY, String(slot));
     // Also mirror to legacy key so older loaders always find the latest progress
@@ -424,12 +534,12 @@ export function saveProgressToSlot(slot: SaveSlotId, input: SaveProgressInput): 
   }
 }
 
-export function loadProgressFromSlot(slot: SaveSlotId): SaveDataV2 | null {
+export function loadProgressFromSlot(slot: SaveSlotId): SaveDataV3 | null {
   try {
     const raw = localStorage.getItem(getSlotKey(slot));
-    if (raw) return deserializeSaveV2(raw, slot);
+    if (raw) return deserializeSaveV3(raw, slot);
     if (slot === 1) {
-      return deserializeSaveV2(localStorage.getItem(SAVE_STORAGE_KEY), 1);
+      return deserializeSaveV3(localStorage.getItem(SAVE_STORAGE_KEY), 1);
     }
   } catch {
     // Ignore storage errors
@@ -484,8 +594,8 @@ export function exportSaveSlotJson(slot: SaveSlotId): string | null {
   return JSON.stringify(data, null, 2);
 }
 
-export function importSaveSlotJson(raw: string, targetSlot: SaveSlotId): SaveDataV2 | null {
-  const parsed = deserializeSaveV2(raw, targetSlot);
+export function importSaveSlotJson(raw: string, targetSlot: SaveSlotId): SaveDataV3 | null {
+  const parsed = deserializeSaveV3(raw, targetSlot);
   if (!parsed) return null;
   parsed.slot = targetSlot;
   try {
@@ -502,7 +612,7 @@ export function saveToLocalStorage(player: PlayerState, quest: QuestState): void
   saveProgressToSlot(getLastUsedSaveSlot(), { player, quest });
 }
 
-export function loadFromLocalStorage(): SaveDataV2 | null {
+export function loadFromLocalStorage(): SaveDataV3 | null {
   const last = getLastUsedSaveSlot();
   return loadProgressFromSlot(last) ?? loadProgressFromSlot(1);
 }

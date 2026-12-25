@@ -1,3 +1,4 @@
+import type { InputGroup, InventoryState, QuestJournal } from './quest/questTypes';
 import type { SkillForgeState } from './skillForge';
 import type { OutfitWardrobeState } from './outfitCatalog';
 
@@ -4706,6 +4707,20 @@ export interface SaveDataV2 {
   partyRoster?: Partial<Record<HeroClassId, PartyMemberState>>;
   skillForge?: SkillForgeState;
   wardrobe?: OutfitWardrobeState;
+}
+
+/** Quest-era progress. Saves older than V3 are migrated by `migrateProgressFromV2`. */
+export interface QuestProgressState {
+  journal: QuestJournal;
+  inventory: InventoryState;
+  unlockedInputs: InputGroup[];
+  /** Heroes a new save still has to earn. Always empty for saves made before V3. */
+  lockedHeroes: HeroClassId[];
+}
+
+export interface SaveDataV3 extends Omit<SaveDataV2, 'version'> {
+  version: 3;
+  progress: QuestProgressState;
 }
 
 export interface SaveSlotSummary {

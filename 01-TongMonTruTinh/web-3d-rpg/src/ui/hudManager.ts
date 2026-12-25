@@ -23,6 +23,7 @@ import {
 } from './worldMapRenderer';
 import { QinggongMode } from '../core/qinggongPhysics';
 import { getQuestObjective } from '../core/questSystem';
+import type { InputGroup } from '../core/quest/questTypes';
 import {
   GameLanguage,
   getDifficultyLabel,
@@ -102,6 +103,7 @@ export interface HudCallbacks {
   onOpenElderModal: () => void;
   onOpenMapCompass: () => void;
   onOpenSquadModal: () => void;
+  onOpenQuestLog: () => void;
   onOpenSkillForgeModal: () => void;
   onOpenWardrobeModal: () => void;
   onEquipOutfit: (outfitId: string | null) => void;
@@ -171,6 +173,7 @@ export class HudManager {
   private toastStack!: HTMLDivElement;
   private interactEl!: HTMLDivElement;
   private modalEl!: HTMLDivElement;
+  private customModalClass = '';
   private bossWrap!: HTMLDivElement;
   private crosshairEl!: HTMLDivElement;
   private lockReticleEl!: HTMLDivElement;
@@ -221,7 +224,7 @@ export class HudManager {
       <div id="loading-screen" class="loading-screen interactive">
         <div class="loading-title">ĐẠI LỤC THANH VÂN 3D · THẾ GIỚI MỞ & 9,999 BÍ CẢNH</div>
         <div class="loading-bar-wrap"><div id="loading-fill" class="loading-bar-fill"></div></div>
-        <div id="loading-sub" class="loading-sub">Đang nạp 6 Tiên Vực Thế Giới Mở, 22 Nhân Vật VRM 3D &amp; Lò Ghép Chiêu...</div>
+        <div id="loading-sub" class="loading-sub">Đang nạp 6 Tiên Vực Thế Giới Mở, 53 Nhân Vật VRM 3D &amp; Lò Ghép Chiêu...</div>
       </div>
 
       <div id="title-screen" class="title-screen interactive hidden">
@@ -317,11 +320,7 @@ export class HudManager {
           <div id="trib-sub" class="trib-sub">Né/Đỡ Thiên Lôi (0/3) &amp; Trảm Tâm Ma Phân Thân!</div>
         </div>
 
-        <div class="quest-box">
-          <div id="quest-title" class="quest-title">Sơn Môn Thanh Vân</div>
-          <div id="quest-desc" class="quest-desc"></div>
-          <div id="quest-progress" class="quest-progress"></div>
-        </div>
+        <div id="quest-box" class="quest-box"></div>
 
         <div id="boss-bar-wrap" class="boss-bar-wrap hidden">
           <div class="boss-name">
@@ -342,6 +341,7 @@ export class HudManager {
           <div class="hud-minimal-controls">
             <div class="hud-quick-icons">
               <button id="btn-map-compass" class="icon-btn" title="Bản Đồ Lớn 6 Vùng & 9,999 Bí Cảnh (Phím M / N)">🗺️</button>
+              <button id="btn-quest-log" class="icon-btn" title="Sổ Nhiệm Vụ (Phím J)">📖</button>
               <button id="btn-squad" class="icon-btn" title="Đội Hình 53 Nhân Vật & Nạp .VRM (Phím U)">👥</button>
               <button id="btn-wardrobe" class="icon-btn icon-btn-pink" title="Tủ Đồ 200 Outfit Sexy & Tiên Hiệp (Phím O)">👗</button>
               <button id="btn-skill-forge" class="icon-btn icon-btn-accent" title="Nâng Cấp Skill · 8 Bí Kíp · Lò Ghép Chiêu (Phím K)">✨</button>
@@ -448,6 +448,10 @@ export class HudManager {
     });
     this.root.querySelector('#btn-title-saves')!.addEventListener('click', () => {
       this.cb.onOpenSaveModal();
+    });
+    this.root.querySelector('#btn-quest-log')!.addEventListener('click', () => {
+      this.menuDrawerEl.classList.add('hidden');
+      this.cb.onOpenQuestLog();
     });
     this.root.querySelector('#btn-squad')!.addEventListener('click', () => {
       this.menuDrawerEl.classList.add('hidden');
@@ -650,8 +654,8 @@ export class HudManager {
     if (hudBtn) hudBtn.textContent = isEn ? '👁️ Toggle HUD (H)' : '👁️ Ẩn HUD (H)';
 
     this.pointerHintEl.innerHTML = isEn
-      ? '🖱️ Press <strong>WASD</strong> / Click to Lock Camera · <strong>[O]</strong> 200 Outfits · <strong>[K]</strong> Skill Forge · <strong>[U]</strong> 36 Heroes'
-      : '🖱️ Nhấn <strong>WASD</strong> / Nhấp để khóa Camera · <strong>[O]</strong> 200 Outfit · <strong>[K]</strong> Ghép Skill · <strong>[U]</strong> 36 Nhân Vật';
+      ? '🖱️ Press <strong>WASD</strong> / Click to Lock Camera · <strong>[O]</strong> 200 Outfits · <strong>[K]</strong> Skill Forge · <strong>[U]</strong> 53 Heroes'
+      : '🖱️ Nhấn <strong>WASD</strong> / Nhấp để khóa Camera · <strong>[O]</strong> 200 Outfit · <strong>[K]</strong> Ghép Skill · <strong>[U]</strong> 53 Nhân Vật';
 
     this.setSensitivityLabel(sens);
     this.setCameraControlModeLabel(camMode);
@@ -842,7 +846,7 @@ export class HudManager {
     );
 
     bar.innerHTML = `
-      <div class="skill-slot" data-slot="basic" title="Combo 5 Đòn Chuột Trái / J — Nhát thứ 5 kết liễu chém ngang cực rộng (~220°)!">
+      <div class="skill-slot" data-slot="basic" title="Combo 5 Đòn Chuột Trái — Nhát thứ 5 kết liễu chém ngang cực rộng (~220°)!">
         <span class="skill-key">LMB</span>
         <span class="skill-icon">⚔️</span>
         <span class="skill-cost">Combo 5</span>
@@ -946,7 +950,6 @@ export class HudManager {
 
   updateHud(
     player: PlayerState,
-    quest: QuestState,
     blueprint: DungeonBlueprint,
     cooldowns: { rmb?: number; s1: number; s2: number; s3: number; ult: number; charge: number; extra?: number; parry?: number; parryActive?: boolean; dash: number },
     interactLabel: string | null,
@@ -1077,20 +1080,6 @@ export class HudManager {
     const pillCnt = this.root.querySelector('#hotbar-pill-cnt');
     if (pillCnt) pillCnt.textContent = String(player.pills);
 
-    if (isOpenWorld) {
-      const regLabel = getRegionLabel(player.currentZoneId ?? 'sanctuary', openWorldRegionName ?? 'Thanh Vân Sơn Môn');
-      this.root.querySelector('#quest-title')!.textContent = regLabel;
-      this.root.querySelector('#quest-desc')!.textContent = tr(
-        'Khám phá Tiên Đảo [G], Tủ Đồ 200 Outfit [O], Ghép Skill [K] hoặc Bản Đồ [N]',
-        'Fly Sky Islands [G], 200 Outfits [O], Skill Forge [K] or World Map [N]'
-      );
-      this.root.querySelector('#quest-progress')!.textContent = '';
-    } else {
-      const obj = getQuestObjective(quest);
-      this.root.querySelector('#quest-title')!.textContent = obj.title;
-      this.root.querySelector('#quest-desc')!.textContent = obj.description;
-      this.root.querySelector('#quest-progress')!.textContent = obj.progressText;
-    }
 
     const setCd = (id: string, val: number) => {
       const el = this.root.querySelector(`#${id}`);
@@ -1310,7 +1299,8 @@ export class HudManager {
     altars: readonly AltarInstance[] = [],
     waypoints: readonly WaypointInstance[] = [],
     zonePortals: readonly ZonePortalInstance[] = [],
-    pendingSpawns: readonly EnemySpawnBlueprint[] = []
+    pendingSpawns: readonly EnemySpawnBlueprint[] = [],
+    questMarkers: ReadonlyArray<{ x: number; z: number }> = []
   ): void {
     const ctx = this.minimapCtx;
     const W = 144;
@@ -1465,6 +1455,29 @@ export class HudManager {
       ctx.beginPath();
       ctx.arc(toX(blueprint.portalPos.x), toY(blueprint.portalPos.z), 4.8, 0, Math.PI * 2);
       ctx.fill();
+    }
+
+    // Pinned quest objectives, clamped to the radar rim so they always show a direction
+    for (const m of questMarkers) {
+      let dx = toX(m.x) - cx;
+      let dy = toY(m.z) - cy;
+      const d = Math.hypot(dx, dy);
+      const maxR = radius - 8;
+      if (d > maxR) {
+        dx = (dx / d) * maxR;
+        dy = (dy / d) * maxR;
+      }
+      ctx.fillStyle = '#fde047';
+      ctx.strokeStyle = '#451a03';
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.moveTo(cx + dx, cy + dy - 6);
+      ctx.lineTo(cx + dx + 5, cy + dy);
+      ctx.lineTo(cx + dx, cy + dy + 6);
+      ctx.lineTo(cx + dx - 5, cy + dy);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
     }
 
     // Alive enemies + unstreamed distant camp/boss markers on radar
@@ -1689,12 +1702,12 @@ export class HudManager {
       existing.el.textContent = message;
       existing.el.classList.remove('toast-fade-out');
       window.clearTimeout(existing.timer);
-      existing.timer = window.setTimeout(() => removeToast(existing), 1800);
+      existing.timer = window.setTimeout(() => removeToast(existing), 2600);
       return;
     }
 
-    // Minimalist strict cap: at most 2 sleek toast pills visible at once!
-    while (this.activeToasts.length >= 2) {
+    // Minimalist strict cap: at most 4 sleek toast pills visible at once!
+    while (this.activeToasts.length >= 4) {
       const oldest = this.activeToasts.shift()!;
       window.clearTimeout(oldest.timer);
       oldest.el.remove();
@@ -1705,7 +1718,7 @@ export class HudManager {
     el.textContent = message;
     this.toastStack.appendChild(el);
     const entry = { key: dedupKey, el, timer: 0 };
-    entry.timer = window.setTimeout(() => removeToast(entry), 1800);
+    entry.timer = window.setTimeout(() => removeToast(entry), 2600);
     this.activeToasts.push(entry);
   }
 
@@ -2177,7 +2190,8 @@ export class HudManager {
   openElderModal(
     player: PlayerState,
     quest: QuestState,
-    elderInfo?: { name: string; title: string; gender: 'female' | 'male'; greeting: string }
+    elderInfo?: { name: string; title: string; gender: 'female' | 'male'; greeting: string },
+    pillPrice = 25
   ): void {
     const bt = canAttemptBreakthrough(player);
     const atk = computePlayerAttack(player);
@@ -2206,7 +2220,7 @@ export class HudManager {
             <span>${bt.reason}</span>
           </button>
           <button id="m-buy-pill" class="modal-action">
-            <strong>🧪 Mua Trúc Cơ Đan (25 Linh Thạch)</strong>
+            <strong>🧪 Mua Trúc Cơ Đan (${pillPrice} Linh Thạch)</strong>
             <span>Hiện có: ${player.pills} Đan Dược · ${player.spiritStones} Linh Thạch</span>
           </button>
           <button id="m-squad-open" class="modal-action">
@@ -2422,7 +2436,7 @@ export class HudManager {
     this.modalEl.innerHTML = `
       <div class="modal-card" style="max-width:700px">
         <h2>💾 Quản Lý Lưu Tiến Trình (3 Ô Lưu + Tự Động Lưu Mỗi 30 Giây)</h2>
-        <p style="margin-bottom:8px">Lưu trọn vẹn vị trí 3D, đại vùng, đội hình 4 nhân vật, trạng thái cả 17 nhân vật, cảnh giới, Điểm Truyền Tống &amp; rương báu. Hỗ trợ xuất/nhập file <code>.json</code> để sao lưu ra máy.</p>
+        <p style="margin-bottom:8px">Lưu trọn vẹn vị trí 3D, đại vùng, đội hình 4 nhân vật, trạng thái cả 53 nhân vật, cảnh giới, Điểm Truyền Tống &amp; rương báu. Hỗ trợ xuất/nhập file <code>.json</code> để sao lưu ra máy.</p>
         <div class="save-slot-list"></div>
         <input id="save-import-file" type="file" accept=".json,application/json" style="display:none" />
         <div style="display:flex;gap:10px;margin-top:10px">
@@ -3025,7 +3039,31 @@ export class HudManager {
   closeModal(): void {
     this.wardrobeRenderGridFn = null;
     this.modalEl.classList.remove('wardrobe-side-mode');
+    this.clearCustomModal();
     this.modalEl.classList.add('hidden');
+  }
+
+  /** Opens a modal whose DOM is built by the caller; `modeClass` styles the backdrop. */
+  openCustomModal(modeClass: string, build: (host: HTMLElement) => void): void {
+    this.closeModal();
+    this.customModalClass = modeClass;
+    this.modalEl.replaceChildren();
+    build(this.modalEl);
+    this.modalEl.classList.add(modeClass);
+    this.modalEl.classList.remove('hidden');
+  }
+
+  isCustomModalOpen(modeClass: string): boolean {
+    return this.isModalOpen() && this.customModalClass === modeClass;
+  }
+
+  private clearCustomModal(): void {
+    if (this.customModalClass) this.modalEl.classList.remove(this.customModalClass);
+    this.customModalClass = '';
+  }
+
+  setLockedInputs(groups: readonly InputGroup[]): void {
+    this.hudWrap.dataset.lockedInputs = groups.join(' ');
   }
 
   isModalOpen(): boolean {

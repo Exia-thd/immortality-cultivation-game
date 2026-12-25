@@ -162,5 +162,5 @@ tsc và vitest phải pass. Chạy npm run dev, rồi ghi lại góc camera và 
 ## Mẹo khi chạy
 
 - Bật plan mode (Shift+Tab) cho các prompt lớn (1a, 2, 3) để duyệt kế hoạch trước khi Claude sửa code.
-- Thư mục này **chưa phải git repo**. Chạy `git init` và commit trạng thái hiện tại trước Bước 0, để mỗi bước đều quay lại được.
+- Đây đã là git repo. Tạo nhánh riêng và commit sau mỗi bước, để bước nào cũng quay lại được.
 - Xong mỗi phase, chạy `/code-review` trước khi merge.

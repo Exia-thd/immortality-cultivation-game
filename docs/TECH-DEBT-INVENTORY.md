@@ -17,6 +17,10 @@ Severity: 🔴 cao (sửa sớm) · 🟠 trung bình (sửa trong phase liên qu
 | B4 | 🟠 | ✅ Đã sửa — Toast dungeon hiện ở open zone | [gameApp.ts:4028](../01-TongMonTruTinh/web-3d-rpg/src/game/gameApp.ts#L4028), [gameApp.ts:1116](../01-TongMonTruTinh/web-3d-rpg/src/game/gameApp.ts#L1116) | Chỉ gọi `onEnemyDefeated` khi `!this.world?.isOpenWorld` nên giết quái/boss ở open zone không còn kích hoạt toast dungeon | Đã sửa |
 | B5 | 🟠 | ✅ Đã sửa — Sai tên boss khi hạ world boss | cùng chỗ B4 → [questSystem.ts:32-43](../01-TongMonTruTinh/web-3d-rpg/src/core/questSystem.ts#L32-L43) | `onEnemyDefeated(quest, isBoss, bossName = 'Huyết Sát Yêu Tôn')` dùng đúng `enemy.displayName`; ở open zone chỉ phát toast world boss với đúng tên boss | Đã sửa |
 | B6 | 🟡 | ✅ Đã sửa — Số nhân vật hiển thị lỗi thời | [hudManager.ts](../01-TongMonTruTinh/web-3d-rpg/src/ui/hudManager.ts) | Modal Trưởng Lão tính trực tiếp tổng số / Nữ / Nam từ `Object.values(HERO_CLASSES)` thay vì viết cứng 22 (19 Nữ · 3 Nam) | Đã sửa |
+| B7 | 🟠 | ✅ Đã sửa — Đạo Quả và Thiên Kiếp của lượt chơi trước lẫn sang game mới hoặc save khác | `gameApp.startNewGame` | `resetRunState()` xóa trạng thái một lượt chơi | Đã sửa |
+| B8 | 🟡 | Đạo Quả đã chọn không được lưu vào save, tải lại là mất | `gameApp.ownedDaoFruits` | Thêm vào save cùng trang bị | Phase 3 |
+| B9 | 🟡 | Tượng rồng ở quảng trường đặt sát đất nên trông như bị đổ | `openWorldBuilder.ts` (sanc-dragon) | Đặt lên bệ đá | Phase 3 |
+| B10 | 🟡 | Ô FPS luôn báo 1 draw call khi bật hậu kỳ, vì chỉ đọc pass cuối | `gameApp.loop` | Tắt `renderer.info.autoReset`, reset mỗi khung hình | Phase 2 |
 
 Sửa B1–B3: viết `sanitizePlayerState(raw)` tạo object mới theo whitelist field, ép kiểu và clamp từng field (`Number.isFinite`, khoảng hợp lệ), không spread object lạ. Thêm test: import JSON có `currentMapId: "<img src=x onerror=alert(1)>"` → giá trị bị loại.
 
