@@ -8,6 +8,7 @@ import {
 } from '../../core/outfitCatalog';
 import { PlayerState } from '../../core/types';
 import { HERO_CLASSES } from '../../data/heroes/index';
+import { bindRosterToggle, rosterToggleHtml } from '../rosterToggle';
 import type { HudManager } from '../hudManager';
 
 /** Outfit wardrobe. */
@@ -27,6 +28,14 @@ export class WardrobeModal {
     // Only override category if explicitly requested AND different; preserve subFilter, search & scroll across equips!
     if (initialCategory && initialCategory !== this.wardrobeCategory) {
       this.wardrobeCategory = initialCategory;
+      this.wardrobeSubFilter = 'all';
+      this.wardrobeScrollTop = 0;
+    }
+
+    // The pure style filter leaves only the xianxia half of the catalogue.
+    const pure = this.hud.rosterMode === 'pure';
+    if (pure && this.wardrobeCategory !== 'fantasy_elegant') {
+      this.wardrobeCategory = 'fantasy_elegant';
       this.wardrobeSubFilter = 'all';
       this.wardrobeScrollTop = 0;
     }
@@ -85,7 +94,8 @@ export class WardrobeModal {
           <span>${tr('Đang thay đồ 3D trực tiếp cho', 'Live 3D Wardrobe for')}: <strong id="w-hero-name" style="color:#fde68a">${hero.heroName}</strong></span>
           <span id="w-result-count" style="color:#94a3b8;font-size:11px"></span>
         </div>
-        <div class="diff-pill-row" style="margin-bottom:7px">
+        <div id="w-roster" style="margin-bottom:6px">${rosterToggleHtml(this.hud.rosterMode, false)}</div>
+        <div class="diff-pill-row ${pure ? 'hidden' : ''}" style="margin-bottom:7px">
           <button class="diff-pill w-cat ${this.wardrobeCategory === 'sexy_beach' ? 'active' : ''}" data-cat="sexy_beach">${tr('👙 100 Đồ Sexy · Biển', '👙 100 Sexy · Beach')}</button>
           <button class="diff-pill w-cat ${this.wardrobeCategory === 'fantasy_elegant' ? 'active' : ''}" data-cat="fantasy_elegant">${tr('👑 100 Tiên Hiệp · Đẹp', '👑 100 Fantasy · Chic')}</button>
         </div>
@@ -103,6 +113,8 @@ export class WardrobeModal {
         </div>
       </div>
     `;
+
+    bindRosterToggle(this.hud.modalEl.querySelector('#w-roster') as HTMLElement, this.hud, () => this.openWardrobeModal(currentPlayer, currentWardrobe));
 
     const chipRow = this.hud.modalEl.querySelector('#w-chip-row') as HTMLElement;
     const gridEl = this.hud.modalEl.querySelector('#w-outfit-grid') as HTMLElement;

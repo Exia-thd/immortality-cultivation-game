@@ -156,6 +156,12 @@ interface HullBatch {
 /** Hull geometry per loaded model, shared by all of its clones. */
 const batchesByModel = new WeakMap<THREE.Object3D, HullBatch[]>();
 
+/** Frees the outline meshes baked for a character model that leaves the asset cache. */
+export function disposeOutlineBatches(model: THREE.Object3D): void {
+  for (const batch of batchesByModel.get(model) ?? []) batch.geometry.dispose();
+  batchesByModel.delete(model);
+}
+
 function characterMeshes(root: THREE.Object3D): THREE.Mesh[] {
   const out: THREE.Mesh[] = [];
   root.traverse((o) => {

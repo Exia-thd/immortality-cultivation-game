@@ -1,3 +1,5 @@
+import { hasAnySavedProgress } from '../core/saveSystem';
+import { loadRosterMode, RosterMode } from '../data/heroes/styles';
 import * as THREE from 'three';
 import { type InputGroup } from '../core/quest/questTypes';
 import { GameLanguage, getLanguage, tr } from '../core/i18n';
@@ -123,6 +125,8 @@ export class HudManager {
   hudMinimalHidden = false;
   minimapCtx!: CanvasRenderingContext2D;
   selectedClass: HeroClassId = 'KiemTu';
+  /** Style filter shared by hero select, squad and wardrobe. */
+  rosterMode: RosterMode = loadRosterMode(hasAnySavedProgress());
   selectedDifficulty: DifficultyId = 'tu_la';
   readonly title = new TitleScreen(this);
   readonly combatHud = new CombatHud(this);
@@ -250,16 +254,16 @@ export class HudManager {
   buildDom(): void {
     this.root.innerHTML = `
       <div id="loading-screen" class="loading-screen interactive">
-        <div class="loading-title">ĐẠI LỤC THANH VÂN 3D · THẾ GIỚI MỞ & 9,999 BÍ CẢNH</div>
+        <div class="loading-title">Đại Lục Thanh Vân</div>
         <div class="loading-bar-wrap"><div id="loading-fill" class="loading-bar-fill"></div></div>
-        <div id="loading-sub" class="loading-sub">Đang nạp 6 Tiên Vực Thế Giới Mở, 53 Nhân Vật VRM 3D &amp; Lò Ghép Chiêu...</div>
+        <div id="loading-sub" class="loading-sub">Đang nạp tài nguyên...</div>
       </div>
 
       <div id="title-screen" class="title-screen interactive hidden">
         <div class="title-header" style="display:flex;justify-content:space-between;align-items:flex-start;gap:14px">
           <div>
-            <h1 id="title-h1">ĐẠI LỤC THANH VÂN 3D — 6 TIÊN VỰC &amp; 53 ANH HÙNG (50 NỮ · 3 NAM)</h1>
-            <p id="title-sub">Đồ Họa Realistic PBR · Phá Thế &amp; Trảm Sát [E] · Tiếp Ứng Đổi Người · Độ Kiếp Thiên Lôi · 18 Đạo Quả Roguelite</p>
+            <h1 id="title-h1">Đại Lục Thanh Vân</h1>
+            <p id="title-sub">6 đại vùng · 9.999 bí cảnh · 53 nhân vật</p>
           </div>
           <div style="display:flex;gap:8px;align-items:center">
             <button id="btn-toggle-title-guide" class="lang-pill" title="Ẩn/Hiện bảng phím tắt">❓ Phím Tắt</button>
@@ -270,7 +274,10 @@ export class HudManager {
           </div>
         </div>
         <div class="title-body">
-          <div id="class-list" class="class-column"></div>
+          <div class="class-column-wrap">
+            <div id="roster-toggle"></div>
+            <div id="class-list" class="class-column"></div>
+          </div>
           <div id="controls-guide" class="controls-guide collapsed">
             <h3>Điều Khiển Chiến Đấu &amp; Tu Tiên</h3>
             <div><span class="kbd">WASD</span> Di chuyển · <span class="kbd">Space</span> Nhảy / Bay Khinh Công · <span class="kbd">G</span> Ngự Phong 360°</div>
@@ -595,14 +602,14 @@ export class HudManager {
     const h1 = this.root.querySelector('#title-h1');
     if (h1) {
       h1.textContent = isEn
-        ? 'AZURE CLOUD CONTINENT 3D — 6 REALMS & 56 HEROES (53F · 3M)'
-        : 'ĐẠI LỤC THANH VÂN 3D — 6 ĐẠI VÙNG & 56 NHÂN VẬT (53 NỮ · 3 NAM)';
+        ? 'Azure Cloud Continent'
+        : 'Đại Lục Thanh Vân';
     }
     const sub = this.root.querySelector('#title-sub');
     if (sub) {
       sub.textContent = isEn
-        ? '53 Heroines (Hinata · Rosalynx · Ravenyth · Aerith · Cyberpunk · Deer Girl · Mitsuri · Cammy) · 3D Sci-Fi Katana · 200 Outfits [O]'
-        : '53 Nữ Hiệp Chân Dài (Hinata · Rosalynx · Ravenyth · Aerith · Cyberpunk · Tiểu Lộc · Mitsuri · Cammy) · Katana Sci-Fi 3D · 200 Outfit [O]';
+        ? '6 realms · 9,999 secret dungeons · 53 heroes'
+        : '6 đại vùng · 9.999 bí cảnh · 53 nhân vật';
     }
     const diffHead = this.root.querySelector('#title-diff-heading');
     if (diffHead) diffHead.textContent = isEn ? 'Select Starting Difficulty' : 'Chọn Độ Khó Khởi Đầu';
@@ -630,6 +637,7 @@ export class HudManager {
     this.setCameraControlModeLabel(camMode);
     this.setGraphicsQualityLabel(gfx);
     this.title.renderTitleDifficulties();
+    this.title.renderClassCards();
     this.lastPartyKey = '';
     if (activeClassId) {
       this.combatHud.rebuildHotbar(activeClassId, skillForge);

@@ -186,6 +186,7 @@ export class WorldSystem {
         await this.waitForOverlayPaint();
       }
     } finally {
+      this.app.assets.flushEvictedCharacters(this.app.scene);
       this.app.isZoneLoading = false;
       if (showOverlay) {
         this.app.hud.hideZoneTransition();
@@ -207,7 +208,7 @@ export class WorldSystem {
     this.app.vfx.spawnShockwave(this.app.playerPos, 4.5, 0x34d399, 0.6);
     this.app.audio.playGateOpen();
     const zInfo = getOpenWorldRegion(zoneId);
-    this.app.hud.showToast(`🌍 Đã tiến vào ${zInfo.name} (${zInfo.recommendedLevel} · ${DIFFICULTIES[difficulty].label})!`);
+    this.app.hud.showToast(`🌍 ${zInfo.name} · ${zInfo.recommendedLevel}`);
     this.app.session.persistProgress();
   }
 
@@ -253,6 +254,7 @@ export class WorldSystem {
       await this.waitForOverlayPaint();
       this.app.hud.showToast(`✨ Đã dịch chuyển nhanh tới ${wp.name}!`);
     } finally {
+      this.app.assets.flushEvictedCharacters(this.app.scene);
       this.app.isZoneLoading = false;
       this.app.hud.hideZoneTransition();
     }
@@ -436,6 +438,7 @@ export class WorldSystem {
         await this.waitForOverlayPaint();
       }
     } finally {
+      this.app.assets.flushEvictedCharacters(this.app.scene);
       this.app.isZoneLoading = false;
       if (showOverlay) {
         this.app.hud.hideZoneTransition();
@@ -457,9 +460,8 @@ export class WorldSystem {
     this.app.audio.playGateOpen();
 
     const bp = this.app.world!.blueprint;
-    const envTag = bp.biome.environment === 'outdoor' ? '🏔️ Núi Rừng' : '🏛️ Cổ Điện';
     this.app.hud.showToast(
-      `Tầng #${safeMap} · ${envTag} · ${bp.biome.name} [${bp.layoutName}] (${bp.rooms.length} khu, ${bp.enemySpawns.length} yêu ma)!`
+      `Tầng #${safeMap} · ${bp.biome.name} · ${bp.layoutName}`
     );
     this.app.session.persistProgress();
   }

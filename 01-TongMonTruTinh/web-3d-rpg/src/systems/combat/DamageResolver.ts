@@ -161,7 +161,7 @@ export class DamageResolver {
           '#fde047',
           22
         );
-        this.app.hud.showToast(`⚡ ${enemy.displayName} đã VỠ HỘ THỂ — Lại gần nhấn [E] tung ĐÒN TRẢM SÁT!`);
+        this.app.hud.showToast(`⚡ ${enemy.displayName} vỡ hộ thể: nhấn [E] trảm sát!`);
       }
     }
 
@@ -293,7 +293,7 @@ export class DamageResolver {
 
     if (enemy.isHeartDemon && this.app.tribulation?.active) {
       this.app.tribulation.heartDemonDefeated = true;
-      this.app.hud.showToast('⚔️ ĐÃ TRẢM TÂM MA PHÂN THÂN! Hãy vượt nốt Thiên Lôi để phi thăng!');
+      this.app.hud.showToast('⚔️ Đã trảm Tâm Ma! Còn Thiên Lôi.');
       this.app.hud.updateTribulationBanner(this.app.tribulation);
     }
 
@@ -303,7 +303,7 @@ export class DamageResolver {
         this.app.audio.playBreakthrough();
         this.app.cameraRig.addShake(0.45);
         this.app.hud.showToast(
-          `🏆 ĐẠI THẮNG WORLD BOSS · ${enemy.displayName}! (+${enemy.xpReward} XP · +${enemy.stoneReward} Linh Thạch — Tái sinh sau 45 giây!)`
+          `🏆 Hạ ${enemy.displayName}! +${enemy.xpReward} XP · +${enemy.stoneReward} Linh Thạch`
         );
         setTimeout(() => this.app.progression.promptDaoFruitChoice(`Chiến Lợi Phẩm Boss · ${enemy.displayName}`), 900);
       } else {

@@ -14,6 +14,7 @@ import {
 } from '../../core/skillForge';
 import { HeroClassId, PlayerState } from '../../core/types';
 import { HERO_CLASSES } from '../../data/heroes/index';
+import { skillIcon } from '../skillIcons';
 import type { HudManager } from '../hudManager';
 import { escapeHtml, safeCssColor } from '../hudManager';
 
@@ -95,7 +96,7 @@ export class SkillForgeModal {
                 return `
                   <div class="forge-card">
                     <div class="forge-card-info">
-                      <div style="font-weight:800;font-size:13px;color:#f8fafc">${r.icon} ${r.label} <span class="forge-lv-pill">Lv.${lv}/${MAX_SKILL_LEVEL}</span></div>
+                      <div style="font-weight:800;font-size:13px;color:#f8fafc">${skillIcon(r.icon)} ${r.label} <span class="forge-lv-pill">Lv.${lv}/${MAX_SKILL_LEVEL}</span></div>
                       <div style="font-size:11px;color:#94a3b8;margin-top:2px">${r.desc}</div>
                       <div style="font-size:11px;color:#7dd3fc;margin-top:4px">
                         Hiện tại: ST ×${cur.damageMultiplier} · CD ${cur.cooldown}s · Tầm ${cur.radius}m
@@ -124,7 +125,7 @@ export class SkillForgeModal {
               return `
                 <div class="forge-scroll-card ${equipped ? 'equipped' : ''}">
                   <div style="display:flex;justify-content:space-between;align-items:center;font-weight:800;font-size:12.5px">
-                    <span>${sc.icon} ${sc.name}</span>
+                    <span style="color:${badge.colorCss}">${skillIcon(sc.icon)} <span style="color:#f8fafc">${sc.name}</span></span>
                     <span style="font-size:10.5px;color:${badge.colorCss}">${badge.icon} ${badge.label}</span>
                   </div>
                   <div style="font-size:11px;color:#cbd5e1;margin:4px 0">${sc.description}</div>

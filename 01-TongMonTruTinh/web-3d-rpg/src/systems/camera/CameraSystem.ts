@@ -31,8 +31,8 @@ export class CameraSystem {
     }
     this.app.hud.showToast(
       mode === 'rmb_orbit'
-        ? '🖱️ Chuột Tự Do (2 Màn Hình): Giữ Chuột Phải xoay 360° · Nhấp Chuột Phải Chém Dọc Đường Dài (CD 3.5s) · Chuột Trái Combo 5 (Nhát 5 Rộng)'
-        : '🖱️ Tự Khóa 360°: Chuột Trái Combo 5 (Nhát 5 Rộng) · Chuột Phải Chém Dọc Đường Dài (CD 3.5s) · [Shift] Né · [F] Đỡ Đòn Xanh!'
+        ? '🖱️ Chuột tự do: giữ chuột phải để xoay'
+        : '🖱️ Tự khóa chuột 360°'
     );
     return mode;
   }

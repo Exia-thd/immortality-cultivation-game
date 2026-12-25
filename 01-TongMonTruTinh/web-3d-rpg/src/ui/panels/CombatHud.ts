@@ -17,6 +17,7 @@ import { getHeroCombatArchetype } from '../../core/combatDepth';
 import { DAO_FRUITS, TribulationTrialState } from '../../core/xianxiaBreakthrough';
 import { EnemyEntity } from '../../game/enemyController';
 import { TimeOfDayMode } from '../../engine/worldTypes';
+import { skillIcon } from '../skillIcons';
 import type { HudManager } from '../hudManager';
 import { escapeHtml, safeCssColor } from '../hudManager';
 
@@ -44,7 +45,7 @@ export class CombatHud {
       return lv > 1 ? `<span class="skill-lv-badge">Lv${lv}</span>` : '';
     };
     const extraInfo = skillForge ? getActiveExtraSkillInfo(skillForge) : null;
-    const extraIcon = escapeHtml(extraInfo?.icon ?? '⚔️');
+    const extraIcon = skillIcon(extraInfo?.icon ?? '⚔️');
     const extraShort = escapeHtml(extraInfo?.shortName ?? 'Vạn Kiếm');
     const extraBorder = safeCssColor(extraInfo?.colorCss ?? '#38bdf8');
     const extraTitle = escapeHtml(
@@ -56,12 +57,12 @@ export class CombatHud {
     bar.innerHTML = `
       <div class="skill-slot" data-slot="basic" title="Combo 5 Đòn Chuột Trái — Nhát thứ 5 kết liễu chém ngang cực rộng (~220°)!">
         <span class="skill-key">LMB</span>
-        <span class="skill-icon">⚔️</span>
+        <span class="skill-icon">${skillIcon('⚔️')}</span>
         <span class="skill-cost">Combo 5</span>
       </div>
       <div class="skill-slot" data-slot="rmb" style="border-color:#f59e0b" title="⚡ Phá Không Trường Trảm (Chuột Phải · CD 3.5s) — Chém chậm 1 phát bổ dọc xẻ 1 đường kiếm khí dài to (~13m) thẳng về trước, sát thương 1.95x!">
         <span class="skill-key">RMB</span>
-        <span class="skill-icon">🗡️</span>
+        <span class="skill-icon">${skillIcon('🗡️')}</span>
         <span class="skill-cost">Chém Dọc</span>
         <div class="skill-cd-overlay hidden" id="cd-slot-rmb"></div>
       </div>
@@ -72,7 +73,7 @@ export class CombatHud {
         <div class="skill-slot" data-slot="${s.slot}" title="${s.name}: ${s.description}">
           <span class="skill-key">${s.slot}</span>
           ${lvBadge(sk)}
-          <span class="skill-icon">${s.icon}</span>
+          <span class="skill-icon" style="color:${ELEMENT_BADGES[s.element].colorCss}">${skillIcon(s.icon)}</span>
           <span class="skill-cost">${s.mpCost} MP</span>
           <div class="skill-cd-overlay hidden" id="cd-slot-${s.slot}"></div>
         </div>
@@ -82,43 +83,43 @@ export class CombatHud {
       <div class="skill-slot skill-ult-thunder" data-slot="4" style="border-color:${cls.ultimate.colorCss}" title="${cls.ultimate.icon} ${cls.ultimate.name} (Phím 4 · ${cls.ultimate.mpCost} MP · ${cls.ultimate.cooldown}s CD): ${cls.ultimate.description}">
         <span class="skill-key">4</span>
         ${lvBadge('ult')}
-        <span class="skill-icon">${cls.ultimate.icon}</span>
+        <span class="skill-icon" style="color:${cls.ultimate.colorCss}">${skillIcon(cls.ultimate.icon)}</span>
         <span class="skill-cost">${cls.ultimate.shortName}</span>
         <div class="skill-cd-overlay hidden" id="cd-slot-4"></div>
       </div>
       <div class="skill-slot skill-charge-thunder" data-slot="5" title="⚡ Thái Cổ Lôi Hoàng Trảm · TÍCH LỰC 3 TẦNG (Giữ Phím 5 hoặc Giữ Chuột Trái >0.28s)">
         <span class="skill-key">5</span>
-        <span class="skill-icon">🔱</span>
+        <span class="skill-icon">${skillIcon('🔱')}</span>
         <span class="skill-cost">Tụ Lực</span>
         <div class="skill-cd-overlay hidden" id="cd-slot-5"></div>
       </div>
       <div class="skill-slot skill-extra-fused" data-slot="x" style="border-color:${extraBorder}" title="${extraTitle}">
         <span class="skill-key">X</span>
         ${extraInfo?.isFused ? '<span class="skill-lv-badge">HỢP</span>' : ''}
-        <span class="skill-icon">${extraIcon}</span>
+        <span class="skill-icon" style="color:${extraBorder}">${extraIcon}</span>
         <span class="skill-cost">${extraShort}</span>
         <div class="skill-cd-overlay hidden" id="cd-slot-x"></div>
       </div>
       <div class="skill-slot" id="slot-blade-morph" data-slot="morph" title="Hóa Hình Trảm Yêu Hoành Đao (Phím R · Nhị Giải ≥35 · Chung Giải ≥80)">
         <span class="skill-key">R</span>
-        <span class="skill-icon">🔥</span>
+        <span class="skill-icon">${skillIcon('🔥')}</span>
         <span class="skill-cost" id="hotbar-blade-txt">Hóa Hình</span>
       </div>
       <div class="skill-slot" id="slot-parry" data-slot="parry" style="border-color:#38bdf8" title="🛡️ Đỡ Đòn Xanh / Phản Tiễn (Phím F) · Choáng địch 1.85s + Phản Trảm! Lưu ý: Đòn Đỏ không đỡ được — phải né [Shift]!">
         <span class="skill-key">F</span>
-        <span class="skill-icon">🛡️</span>
+        <span class="skill-icon">${skillIcon('🛡️')}</span>
         <span class="skill-cost">Đỡ Xanh</span>
         <div class="skill-cd-overlay hidden" id="cd-slot-parry"></div>
       </div>
       <div class="skill-slot" data-slot="dash" title="💨 Lướt né tức thì — Né Đòn Đỏ & Dodge-Cancel mọi đòn (Phím Shift)">
         <span class="skill-key">SHF</span>
-        <span class="skill-icon">💨</span>
+        <span class="skill-icon">${skillIcon('💨')}</span>
         <span class="skill-cost">Né</span>
         <div class="skill-cd-overlay hidden" id="cd-slot-dash"></div>
       </div>
       <div class="skill-slot" data-slot="pill" title="Uống Đan Dược hồi HP & MP (Q)">
         <span class="skill-key">Q</span>
-        <span class="skill-icon">🧪</span>
+        <span class="skill-icon">${skillIcon('🧪')}</span>
         <span class="skill-cost" id="hotbar-pill-cnt">3</span>
       </div>
     `;

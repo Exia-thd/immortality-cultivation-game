@@ -26,14 +26,14 @@ Không bỏ PBR hoàn toàn: **địa hình và kiến trúc giữ PBR nhưng "n
 
 ### Definition of Done
 
-- [ ] 100% nhân vật (53 hero, NPC, quái) dùng một `ToonCharacterMaterial` thống nhất
-- [ ] Outline cho nhân vật, quái, prop lớn
-- [ ] Môi trường dùng terrain/foliage shader cùng bảng màu zone
-- [ ] Fog lớp + aerial perspective; núi ở 500 m+ tách được 3 lớp màu
-- [ ] God rays ở bamboo_forest và peach_valley
-- [ ] Outfit Filter "Thuần Tiên Hiệp / Tất Cả" hoạt động ở màn chọn hero và wardrobe
-- [ ] Preset `balanced` ≥ 55 FPS trên GPU tích hợp (Intel Iris Xe / UHD 7xx) ở 1080p, sanctuary
-- [ ] Bộ 10 ảnh mốc (chụp ở Phase 2 bước 0) có bản "sau" để so sánh
+- [x] 100% nhân vật (53 hero, NPC, quái) dùng một `ToonCharacterMaterial` thống nhất
+- [x] Outline cho nhân vật, quái (prop: chỉ preset `ultra`)
+- [x] Môi trường dùng terrain/foliage shader cùng bảng màu zone
+- [x] Fog lớp + aerial perspective; núi ở 500 m+ tách được 3 lớp màu
+- [x] God rays ở bamboo_forest và peach_valley
+- [x] Outfit Filter "Thuần Tiên Hiệp / Tất Cả" hoạt động ở màn chọn hero và wardrobe
+- [ ] Preset `balanced` ≥ 55 FPS trên GPU tích hợp (Intel Iris Xe / UHD 7xx) ở 1080p, sanctuary — **chưa đo**, không có máy GPU tích hợp để thử
+- [x] Ảnh trước/sau: 12 cặp, 6 vùng ([phase4-truoc-sau.jpg](images/phase4-truoc-sau.jpg))
 
 ## 3. Hạng mục kỹ thuật
 
@@ -156,3 +156,48 @@ Phần nhìn thấy nhiều nhất nhưng hay bị bỏ quên:
 | Outline làm tăng draw call gấp đôi cho nhân vật | Chỉ nhân vật trong 60 m có outline; xa hơn tắt |
 | Bug ANGLE D3D11 với FBO (đã gặp) khi thêm pass god rays | Pass mới dùng cùng cấu hình HalfFloat non-MSAA như composer hiện tại; test trên Intel UHD trước khi merge |
 | Đổi style làm người chơi cũ hụt hẫng | Giữ preset "Classic" (shader cũ) trong menu đồ họa 1 phiên bản |
+
+## 9. Kết quả triển khai (2026-12-26)
+
+![Trước và sau, 6 vùng](images/phase4-truoc-sau.jpg)
+
+### Số đo
+
+Preset `balanced`, GTX 970M, cửa sổ 1264 × 625, đứng ở điểm đến của vùng:
+
+| Vùng | FPS | Draw call | Tam giác |
+|---|---|---|---|
+| sanctuary | 57 | 476 | 2,27 triệu |
+| bamboo_forest | 74–91 | 269 | 2,23 triệu |
+| peach_valley | 98 | 266 | 1,43 triệu |
+| snow_peaks | 98–100 | 278–301 | 2,00 triệu |
+| volcanic_basin | 100 | 245 | 1,11 triệu |
+| thunder_ruins | 71–90 | 292 | 1,60 triệu |
+
+- Sanctuary ở 1904 × 1072: `fast` 60–79 FPS, `balanced` 45–61, `ultra` 35–42. Số dao động giữa các lần đo vì máy nóng dần.
+- Ngân sách ≤ 350 draw call đạt ở 5/6 vùng. **Sanctuary vượt (476)**; trước đó cùng khu quảng trường là 850.
+- Dungeon tầng 3: 1.037 → 461 draw call. Ải ngoài trời tầng 703: 1.589 → 773.
+- Số shader program sau 6 vùng: 141–155 (trước Phase 4: 134).
+- Đổi preset qua lại nhiều lần: số texture trở về đúng mức cũ, không rò render target.
+
+### Lỗi có sẵn được sửa trong lúc làm
+
+- Rò bộ nhớ GPU mỗi lần đổi bản đồ (khoảng 96 texture và 32 geometry mỗi lần vào ải), xem B13 trong [TECH-DEBT-INVENTORY.md](TECH-DEBT-INVENTORY.md). Sau khi sửa, đổi vùng 10 lần liên tiếp vẫn quanh 200–260 texture.
+- Mặc outfit làm nhân vật mất shader riêng, vì bản sao material không giữ phần patch.
+- Đá quét photogrammetry nặng 25–50 nghìn tam giác mỗi viên, giờ 3–5 nghìn.
+- Sân đá ở điểm đến bị địa hình cắt lẹm.
+- Tiêu đề ghi "56 nhân vật" trong khi có 53.
+
+### Khác với thiết kế
+
+| Thiết kế | Thực tế | Lý do |
+|---|---|---|
+| Nén texture KTX2 | Chưa làm | Cần công cụ nén ngoài và chạy lại 1,1 GB asset |
+| LOD bằng `THREE.LOD` | Ảnh thẻ (impostor) cho mọi cây và đá ở xa, vẽ một lần | Rẻ hơn và không cần tạo thêm model |
+| LUT 3D mỗi vùng | Màu tối, màu sáng, bão hòa, tương phản theo palette | Đủ tạo khác biệt, không cần file LUT |
+| Núi viền dùng model | Ba lớp núi karst dựng bằng code | Model cũ trông như tấm đá dựng đứng |
+| Rừng trúc dùng model có sẵn | Bụi trúc dựng bằng code, cao 7–17 m | Model cũ chỉ cao 0,5–1,5 m |
+| Preset "Classic" giữ shader cũ | Bỏ | Phải nuôi song song hai bộ shader |
+| Icon SVG | Skill trên hotbar, màn chọn hero, đội hình, lò ghép | Nút menu và toast vẫn dùng emoji |
+
+Người chơi mới (chưa có save) bắt đầu ở chế độ Thuần Tiên Hiệp với Tử Vi Nhi và đội hình cùng tông. Người đã có save giữ "Tất Cả". Bộ lọc có 16 nhân vật; hero đang chọn và đang trong đội luôn hiện dù khác phong cách. Font Charm và Be Vietnam Pro dùng giấy phép OFL, file nằm trong `src/ui/fonts/`.

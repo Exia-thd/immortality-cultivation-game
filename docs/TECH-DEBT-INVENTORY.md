@@ -23,6 +23,7 @@ Severity: 🔴 cao (sửa sớm) · 🟠 trung bình (sửa trong phase liên qu
 | B10 | 🟡 | Ô FPS luôn báo 1 draw call khi bật hậu kỳ, vì chỉ đọc pass cuối | `gameApp.loop` | Tắt `renderer.info.autoReset`, reset mỗi khung hình | ✅ Đã sửa (Phase 2) |
 | B11 | 🔴 | 12 loại tuyệt kỹ (15 hero) chỉ có hiệu ứng, không gây sát thương | `UltimateSystem.ts` | Thêm xử lý cho từng loại, test quét đủ hero | ✅ Đã sửa (Phase 2) |
 | B12 | 🟠 | Vành địa hình ngoài rìa dựng thành tường cao khoảng 5 km, che hết bầu trời ở mọi zone | `openWorldGenerator.ts` | Giới hạn độ cao vành ngoài | ✅ Đã sửa (Phase 3) |
+| B13 | 🔴 | Rò bộ nhớ GPU mỗi lần đổi bản đồ: bone texture của quái/NPC không giải phóng, và model bị đẩy khỏi cache khi bản sao còn đang vẽ | `enemyController.ts`, `assetLoader.ts` | `engine/disposal.ts`; giải phóng trễ qua `flushEvictedCharacters` | ✅ Đã sửa (Phase 4) |
 
 Sửa B1–B3: viết `sanitizePlayerState(raw)` tạo object mới theo whitelist field, ép kiểu và clamp từng field (`Number.isFinite`, khoảng hợp lệ), không spread object lạ. Thêm test: import JSON có `currentMapId: "<img src=x onerror=alert(1)>"` → giá trị bị loại.
 

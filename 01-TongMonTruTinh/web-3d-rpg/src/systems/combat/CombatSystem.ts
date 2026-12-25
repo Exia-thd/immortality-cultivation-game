@@ -128,7 +128,7 @@ export class CombatSystem {
     if (this.app.qinggong.mode === 'swim') {
       if (this.app.waterToastCd <= 0) {
         this.app.waterToastCd = 3.5;
-        this.app.hud.showToast('🌊 Đang bơi — Nhấn [Space] nhảy lên hoặc giữ [Shift] Lăng Ba Vi Bộ để chiến đấu!');
+        this.app.hud.showToast('🌊 Đang bơi: [Space] nhảy lên để chiến đấu');
       }
       return;
     }

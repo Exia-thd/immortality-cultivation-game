@@ -8,6 +8,7 @@ import { createInitialQinggongState, QinggongState } from '../core/qinggongPhysi
 import { createInitialQuestState } from '../core/questSystem';
 import { applyDungeonRunEvent } from '../core/quest/dungeonRun';
 import { GameEventBus } from '../core/quest/eventBus';
+import { PURE_STARTER } from '../data/heroes/styles';
 import { hasAnySavedProgress } from '../core/saveSystem';
 import { initLanguage, tr } from '../core/i18n';
 import { createInitialWardrobeState, OutfitWardrobeState } from '../core/outfitCatalog';
@@ -392,12 +393,13 @@ export class GameApp {
     // Lightweight boot: ONLY load Central Sanctuary zone & its native mobs!
     await this.zones.loadOpenZone('sanctuary', 'tu_la');
     this.sanctuaryPristine = true;
-    await this.avatar.spawnPlayerAvatar('KiemTu');
-
     const hasSave = hasAnySavedProgress();
+    const starter = this.hud.rosterMode === 'pure' && !hasSave ? PURE_STARTER : 'KiemTu';
+    await this.avatar.spawnPlayerAvatar(starter);
+
     this.mode = 'title';
     this.cameraRig.setAllowPointerLock(false);
-    this.hud.showTitleScreen(hasSave);
+    this.hud.showTitleScreen(hasSave, false, starter);
 
     this.lastTime = performance.now();
     requestAnimationFrame((t) => this.loop(t));

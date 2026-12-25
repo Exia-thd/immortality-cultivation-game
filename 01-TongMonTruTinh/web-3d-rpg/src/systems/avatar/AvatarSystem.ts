@@ -113,6 +113,7 @@ export class AvatarSystem {
     if (this.app.playerRoot) {
       this.app.scene.remove(this.app.playerRoot);
       disposeSkeletons(this.app.playerRoot);
+      this.app.assets.flushEvictedCharacters(this.app.scene);
     }
 
     const cloned = this.app.assets.cloneCharacter(activeModelKey, 1.74, previewIdleOnly);

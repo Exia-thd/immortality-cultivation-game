@@ -144,7 +144,7 @@ function createShoreMap(getGroundHeight: (x: number, z: number) => number, world
 }
 
 /**
- * Builds one MASSIVE Genshin-scale 1,600m x 1,600m dedicated Open Zone featuring:
+ * Builds one 1,600m x 1,600m dedicated Open Zone featuring:
  * - 210x210 PBR-textured ridged mountain & canyon terrain (Diffuse + Normal + Roughness)
  * - 4 Scenic Mountain Plateaus with Asian Pavilions, Shrines & Unlockable Waypoints
  * - 4 Walkable Floating Sky Islands (Tiên Đảo Lơ Lửng!) reachable via Qinggong Flight
@@ -388,6 +388,21 @@ export function buildOpenZone(
   }
 
   const posAttr = terrainGeo.attributes.position as THREE.BufferAttribute;
+  /** Height of the drawn terrain triangles, which are ~11 m wide and differ from the height function. */
+  const terrainMeshHeight = (x: number, z: number): number => {
+    const gx = THREE.MathUtils.clamp(((x + terrainSize / 2) / terrainSize) * segs, 0, segs - 0.001);
+    const gz = THREE.MathUtils.clamp(((z + terrainSize / 2) / terrainSize) * segs, 0, segs - 0.001);
+    const ix = Math.floor(gx);
+    const iz = Math.floor(gz);
+    const fx = gx - ix;
+    const fz = gz - iz;
+    const h = (cx: number, cz: number): number => posAttr.getY(cz * (segs + 1) + cx);
+    const near = h(ix + 1, iz);
+    const far = h(ix, iz + 1);
+    return fx + fz <= 1
+      ? h(ix, iz) + (near - h(ix, iz)) * fx + (far - h(ix, iz)) * fz
+      : h(ix + 1, iz + 1) + (far - h(ix + 1, iz + 1)) * (1 - fx) + (near - h(ix + 1, iz + 1)) * (1 - fz);
+  };
   const colors = new Float32Array(posAttr.count * 3);
 
   const baseCol = hasPbr
@@ -461,7 +476,7 @@ export function buildOpenZone(
     roughness: 0.92,
     metalness: 0.02,
   });
-  // Genshin-style Slope-Aware Anti-Tiling Stratified Terrain Shader!
+  // Slope-aware Anti-Tiling Stratified Terrain Shader!
   applySlopeTerrainShader(terrainMat, {
     cliffHex: palette.terrain.cliff,
     meadowHex: palette.terrain.meadow,
@@ -477,7 +492,7 @@ export function buildOpenZone(
   disposables.push(terrainGeo, terrainMat);
 
   // =========================================================================
-  // 1B. GENSHIN INSTANCED 3D WIND-SWAYING GRASS MEADOW (14,000 Blades, 1 Draw Call!)
+  // 1B. Instanced wind-swaying grass meadow (1 draw call)
   // =========================================================================
   const grassField = createInstancedGrassField({
     zoneId,
@@ -893,17 +908,26 @@ export function buildOpenZone(
     }
   } else {
     // Sub-Zone 1: Cozy Safe Camp Plaza around Central Spawn (NO boss ambushing spawn!)
-    const campGeo = new THREE.CircleGeometry(18, 40);
+    // The paving follows the ground; a flat disc was cut through by every bump.
+    const campGeo = new THREE.RingGeometry(0.01, 18, 48, 14);
     campGeo.rotateX(-Math.PI / 2);
+    const campPos = campGeo.attributes.position;
+    for (let i = 0; i < campPos.count; i++) {
+      const wx = campPos.getX(i);
+      const wz = campPos.getZ(i) + 10;
+      campPos.setY(i, Math.max(getGroundHeight(wx, wz), terrainMeshHeight(wx, wz)) + 0.05);
+    }
+    campGeo.computeVertexNormals();
     const campMat = new THREE.MeshStandardMaterial({
-      color: zoneId === 'volcanic_basin' ? 0x6b4b3e : zoneId === 'snow_peaks' ? 0xdbeafe : 0xdccbb2,
+      color: zoneId === 'volcanic_basin' ? 0x6b4b3e : zoneId === 'snow_peaks' ? 0x8d9bab : 0xdccbb2,
       map: cobblePbr?.map ?? null,
       normalMap: cobblePbr?.normalMap ?? null,
       roughnessMap: cobblePbr?.roughnessMap ?? null,
       roughness: 0.86,
     });
+    campMat.defines = { ...campMat.defines, NO_SNOW: '' }; // swept paving
     const campMesh = new THREE.Mesh(campGeo, campMat);
-    campMesh.position.set(0, centerY + 0.04, 10);
+    campMesh.position.set(0, 0, 10);
     campMesh.receiveShadow = true;
     worldGroup.add(campMesh);
     disposables.push(campGeo, campMat);

@@ -1,3 +1,4 @@
+import { isPureStyle, PURE_SQUAD } from '../../data/heroes/styles';
 import {
   buildDefaultSquadFor,
   createPartyRoster,
@@ -120,7 +121,7 @@ export class SessionSystem {
       return;
     }
     this.app.audio.playBreakthrough();
-    this.app.hud.showToast(`⬆️ Đã nhập tiến trình vào Ô Lưu #${slot}! Bấm "📂 Tải" để vào game.`);
+    this.app.hud.showToast(`⬆️ Đã nhập vào ô lưu #${slot}`);
     this.app.hud.openSaveManagerModal(listSaveSlots(), this.currentSaveSlot, this.app.mode === 'playing');
   }
 
@@ -229,7 +230,7 @@ export class SessionSystem {
     this.resetRunState();
     const lockedHeroes = classId === COMPANION_REWARD_HERO ? [] : [COMPANION_REWARD_HERO];
     this.app.quests.progress = createNewGameProgress(lockedHeroes);
-    this.app.activeSquad = buildDefaultSquadFor(classId);
+    this.app.activeSquad = buildDefaultSquadFor(classId, isPureStyle(classId) ? PURE_SQUAD : undefined);
     this.app.partyRoster = createPartyRoster(this.app.player);
     this.app.cds.resetAbilities();
     this.app.skillForge = createInitialSkillForgeState();
@@ -421,8 +422,8 @@ export class SessionSystem {
     this.app.audio.playHeal();
     this.app.hud.showToast(
       this.app.world.isOpenWorld
-        ? '✨ Đã hồi sinh tại Quảng Trường Thanh Vân Sơn Môn với đầy Sinh Lực & Linh Lực!'
-        : `✨ Đã hồi sinh tại đầu Tầng #${this.app.player.currentMapId} với đầy Sinh Lực & Linh Lực!`
+        ? '✨ Hồi sinh tại sơn môn'
+        : `✨ Hồi sinh tại đầu tầng #${this.app.player.currentMapId}`
     );
     this.persistProgress();
   }

@@ -1,7 +1,7 @@
 # Docs · Thanh Vân Bí Cảnh 3D — Review & Roadmap
 
 > Dành cho: dev sẽ triển khai 4 phase theo thứ tự.
-> Last updated: 2026-12-20
+> Last updated: 2026-12-26
 
 Thư mục này chứa review toàn cảnh game `01-TongMonTruTinh/web-3d-rpg` và roadmap 4 phase được chốt sau buổi review.
 
@@ -41,3 +41,4 @@ Prompt copy-paste để chạy từng bước bằng Claude Code: [PROMPTS.md](P
 |---|---|
 | 2026-12-20 | Bản đầu |
 | 2026-12-20 | Rà soát lại bằng code: sửa số test (43), sửa nhận định sai về Độ Kiếp (đã có), shader terrain (đã có chống lặp + vách đá + aerial perspective), con số fog (~22% ở 500 m), vị trí plateau (~495 m), tốc độ bay (22 m/s). Thêm phát hiện: 6 zone dùng chung bộ tọa độ cứng; lỗi B4–B6; mục "giới hạn của review" (chưa chơi thử trong trình duyệt) |
+| 2026-12-26 | Triển khai xong 4 phase trên nhánh `feat/roadmap-phases`; kết quả và phần khác thiết kế ghi ở cuối mỗi file phase |

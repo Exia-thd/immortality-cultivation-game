@@ -6,7 +6,7 @@ import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.j
 import * as SkeletonUtils from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { clusterDecimate } from './meshDecimate';
 import { applyFoliageWindShader } from './stylizedShaders';
-import { addCharacterOutline, toonifyCharacterMesh } from './toonCharacter';
+import { addCharacterOutline, disposeOutlineBatches, toonifyCharacterMesh } from './toonCharacter';
 import {
   type CharacterModelKey,
   type SharedAnimKey,
@@ -682,13 +682,39 @@ export class AssetLibrary {
     // Intentionally deferred to per-zone streaming
   }
 
-  /** Evicts cached character assets not in keepKeys when cache grows large so VRAM stays permanently bounded. */
+  private evictedModels: THREE.Object3D[] = [];
+
+  /** Drops the oldest character models not in keepKeys; `flushEvictedCharacters` frees their GPU memory. */
   trimCharacterCache(keepKeys: ReadonlySet<CharacterModelKey>, maxCached = 8): void {
     if (this.charCache.size <= maxCached) return;
     for (const [key, cached] of this.charCache.entries()) {
       if (this.charCache.size <= maxCached) break;
       if (keepKeys.has(key) || this.customCharBackup.has(key)) continue;
-      cached.scene.traverse((obj) => {
+      this.evictedModels.push(cached.scene);
+      this.charCache.delete(key);
+      this.charMetricsCache.delete(key);
+      this.retargetedAnimCache.delete(key);
+    }
+  }
+
+  /**
+   * Frees models dropped by `trimCharacterCache` once no clone in `scene` draws them any more.
+   * Disposing earlier makes three.js upload the same data again and then lose track of it.
+   */
+  flushEvictedCharacters(scene: THREE.Object3D): void {
+    if (this.evictedModels.length === 0) return;
+    const inUse = new Set<THREE.BufferGeometry>();
+    scene.traverse((o) => {
+      if ((o as THREE.Mesh).isMesh) inUse.add((o as THREE.Mesh).geometry);
+    });
+    this.evictedModels = this.evictedModels.filter((model) => {
+      let used = false;
+      model.traverse((o) => {
+        if ((o as THREE.Mesh).isMesh && inUse.has((o as THREE.Mesh).geometry)) used = true;
+      });
+      if (used) return true;
+      disposeOutlineBatches(model);
+      model.traverse((obj) => {
         if ((obj as THREE.Mesh).isMesh) {
           const mesh = obj as THREE.Mesh;
           mesh.geometry?.dispose();
@@ -707,10 +733,8 @@ export class AssetLibrary {
           }
         }
       });
-      this.charCache.delete(key);
-      this.charMetricsCache.delete(key);
-      this.retargetedAnimCache.delete(key);
-    }
+      return false;
+    });
   }
 
   private detectVrmSpec(gltf: GLTF): VrmSpecVersion {

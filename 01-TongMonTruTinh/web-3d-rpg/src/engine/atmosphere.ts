@@ -124,7 +124,7 @@ float toonRamp( const in vec3 n, const in vec3 l ) {
 #if ! defined( TOON_CHARACTER ) && ! defined( NO_SNOW )
   if ( atmoParams.w > 0.01 ) {
     float upness = ( normal * mat3( viewMatrix ) ).y;
-    diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.80, 0.87, 0.95 ), smoothstep( 0.25, 0.7, upness ) * atmoParams.w );
+    diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.62, 0.69, 0.78 ), smoothstep( 0.25, 0.7, upness ) * atmoParams.w );
   }
 #endif
 ` + chunks.lights_physical_fragment;

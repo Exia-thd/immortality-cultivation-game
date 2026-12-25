@@ -91,7 +91,7 @@ export class InteractionSystem {
           return {
             label: `🔒 Rương Phong Ấn — Tiêu diệt ${aliveGuards} yêu ma canh trại quanh đây để giải phong ấn!`,
             action: () =>
-              this.app.hud.showToast(`🔒 Còn ${aliveGuards} yêu ma canh trại đang phong ấn rương báu này!`),
+              this.app.hud.showToast(`🔒 Còn ${aliveGuards} yêu ma canh rương`),
           };
         }
         return {
@@ -161,7 +161,7 @@ export class InteractionSystem {
     this.app.vfx.spawnShockwave(wp.position, 5.2, 0x22d3ee, 0.72);
     this.app.vfx.spawnBurst(wp.position.clone().add(new THREE.Vector3(0, 2.2, 0)), 0x22d3ee, 22);
     this.app.hud.showToast(
-      `✨ Đã kích hoạt Điểm Truyền Tống · ${wp.name}! Hồi đầy HP/MP & mở Dịch Chuyển Nhanh trong [N]!`
+      `✨ Đã kích hoạt Điểm Truyền Tống · ${wp.name}`
     );
   }
 
@@ -207,7 +207,7 @@ export class InteractionSystem {
     this.app.vfx.spawnShockwave(shrine.position, 4.2, 0x34d399, 0.65);
     this.app.vfx.spawnBurst(this.app.playerPos.clone().add(new THREE.Vector3(0, 1.2, 0)), 0x34d399, 18);
     this.app.hud.spawnFloatingNumber(this.app.playerPos.clone().add(new THREE.Vector3(0, 2.35, 0)), `LINH TUYỀN +${hpAdd} HP`, '#34d399', 19);
-    this.app.hud.showToast('Hấp thu Linh Tuyền thành công! Hồi 65% Sinh Lực, Linh Lực & +40 Đao Ý!');
+    this.app.hud.showToast('Linh Tuyền: hồi 65% HP/MP, +40 Đao Ý');
   }
 
   activateAltar(altar: WorldBuildResult['altars'][number]): void {
@@ -228,7 +228,7 @@ export class InteractionSystem {
   tryUnlockBossGate(): void {
     if (!this.app.world) return;
     if (!this.app.player.hasBossKey) {
-      this.app.hud.showToast('Cần Chìa Khóa Bí Cảnh (nằm trong Rương Vàng ở nhánh Phòng Kho Báu)!');
+      this.app.hud.showToast('Cần chìa khóa trong rương vàng ở phòng kho báu');
       return;
     }
     this.app.world.bossGate.unlocked = true;

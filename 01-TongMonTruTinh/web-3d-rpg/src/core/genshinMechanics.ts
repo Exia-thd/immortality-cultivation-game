@@ -448,9 +448,9 @@ export function isValidHeroClassId(raw: unknown): raw is HeroClassId {
 }
 
 /** Builds a clean 4-slot active squad always containing the lead heroine first */
-export function buildDefaultSquadFor(lead: HeroClassId): HeroClassId[] {
+export function buildDefaultSquadFor(lead: HeroClassId, companions: readonly HeroClassId[] = DEFAULT_SQUAD): HeroClassId[] {
   const squad: HeroClassId[] = [lead];
-  for (const id of DEFAULT_SQUAD) {
+  for (const id of companions) {
     if (squad.length >= MAX_ACTIVE_SQUAD) break;
     if (!squad.includes(id)) squad.push(id);
   }

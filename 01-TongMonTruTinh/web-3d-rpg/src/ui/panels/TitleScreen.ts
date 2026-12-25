@@ -2,8 +2,11 @@ import { ALL_HERO_IDS, ELEMENT_BADGES } from '../../core/genshinMechanics';
 import { getDifficultyLabel, getLanguage, tr } from '../../core/i18n';
 import { DifficultyId, HeroClassId } from '../../core/types';
 import { HERO_CLASSES } from '../../data/heroes/index';
+import { filterRoster } from '../../data/heroes/styles';
 import { DIFFICULTIES } from '../../data/difficulties';
 import { HudManager } from '../hudManager';
+import { bindRosterToggle, rosterToggleHtml } from '../rosterToggle';
+import { skillIcon } from '../skillIcons';
 
 /** Loading screen, hero select and zone transition overlay. */
 export class TitleScreen {
@@ -29,9 +32,12 @@ export class TitleScreen {
   }
 
   renderClassCards(): void {
+    const toggle = this.hud.root.querySelector('#roster-toggle') as HTMLElement;
+    toggle.innerHTML = rosterToggleHtml(this.hud.rosterMode);
+    bindRosterToggle(toggle, this.hud, () => this.renderClassCards());
     const list = this.hud.root.querySelector('#class-list')!;
     list.innerHTML = '';
-    ALL_HERO_IDS.forEach((id) => {
+    filterRoster(ALL_HERO_IDS, this.hud.rosterMode, [this.hud.selectedClass]).forEach((id) => {
       const cls = HERO_CLASSES[id];
       const genderBadge =
         cls.gender === 'female'
@@ -50,8 +56,8 @@ export class TitleScreen {
         </div>
         <div class="class-desc">${cls.roleSummary}</div>
         <div class="class-skills-mini">
-          ${cls.skills.map((s) => `<span class="skill-chip">${s.icon} ${s.name}</span>`).join('')}
-          <span class="skill-chip" style="border-color:${cls.ultimate.colorCss};color:${cls.ultimate.colorCss}">[4] ${cls.ultimate.icon} ${cls.ultimate.shortName}</span>
+          ${cls.skills.map((s) => `<span class="skill-chip">${skillIcon(s.icon)} ${s.name}</span>`).join('')}
+          <span class="skill-chip" style="border-color:${cls.ultimate.colorCss};color:${cls.ultimate.colorCss}">[4] ${skillIcon(cls.ultimate.icon)} ${cls.ultimate.shortName}</span>
         </div>
       `;
       card.addEventListener('click', () => {
@@ -148,9 +154,8 @@ export class TitleScreen {
     this.hidePreviewLoading();
     if (activeClassId) {
       this.hud.selectedClass = activeClassId;
-      this.hud.root.querySelectorAll('.class-card').forEach((c) => {
-        c.classList.toggle('selected', c.getAttribute('data-hero-id') === activeClassId);
-      });
+      this.renderClassCards();
+      this.hud.root.querySelector('.class-card.selected')?.scrollIntoView({ block: 'nearest' });
     }
     const applyBtn = this.hud.root.querySelector('#btn-apply-hero-inplace') as HTMLElement | null;
     const cancelBtn = this.hud.root.querySelector('#btn-cancel-hero-inplace') as HTMLElement | null;

@@ -33,7 +33,7 @@ export class ProgressionSystem {
     this.app.skillForge.skillPoints += 2;
     this.app.audio.playBreakthrough();
     this.app.vfx.spawnShockwave(this.app.playerPos, 4.2, 0xfbbf24, 0.65);
-    this.app.hud.showToast(`THĂNG CẤP ${this.app.player.level}! +2 Điểm Tu Luyện Kỹ Năng [K]!`);
+    this.app.hud.showToast(`Thăng cấp ${this.app.player.level}! +2 điểm tu luyện [K]`);
   }
 
   getPillPrice(): number {
@@ -67,7 +67,7 @@ export class ProgressionSystem {
   handleBreakthrough(): void {
     // Phase 3: Launch playable Heavenly Tribulation (Độ Kiếp Thiên Lôi + Tâm Ma) instead of instant menu click!
     if (this.app.tribulation?.active) {
-      this.app.hud.showToast('⚡ Đang trong Thiên Kiếp! Hãy né/đỡ Thiên Lôi và trảm Tâm Ma!');
+      this.app.hud.showToast('⚡ Đang độ kiếp!');
       return;
     }
     const trialRes = createTribulationTrial(this.app.player, this.app.playerPos.x, this.app.playerPos.z);
@@ -102,7 +102,7 @@ export class ProgressionSystem {
       this.app.skillForge.skillPoints += 3;
       this.app.bus.emit({ type: 'realm:reached', realmIndex: this.app.player.realmIndex });
       this.app.session.persistProgress();
-      this.app.hud.showToast(`🌟 VƯỢT KIẾP THÀNH CÔNG · ${realm.name.toUpperCase()}! (+3 Điểm Kỹ Năng & Ngộ Đạo Quả!)`);
+      this.app.hud.showToast(`🌟 Đột phá ${realm.name}! +3 điểm tu luyện`);
       setTimeout(() => {
         if (this.app.mode === 'playing' && this.app.player.hp > 0) {
           this.promptDaoFruitChoice(`Độ Kiếp Thành Công · ${realm.name}`);
@@ -131,7 +131,7 @@ export class ProgressionSystem {
     const price = this.getPillPrice();
     if (buyPillFromElder(this.app.player, price)) {
       this.app.audio.playChestOpen();
-      this.app.hud.showToast(`Đã mua 1 Trúc Cơ Đan (-${price} Linh Thạch). Nhấn Q trong trận để hồi phục!`);
+      this.app.hud.showToast(`+1 Trúc Cơ Đan (-${price} Linh Thạch)`);
       this.app.session.persistProgress();
     } else {
       this.app.hud.showToast(`Không đủ ${price} Linh Thạch để mua Đan Dược!`);
@@ -191,7 +191,7 @@ export class ProgressionSystem {
           computePlayerAttack(this.app.player),
           this.app.tribulation.targetRealmName
         );
-        this.app.hud.showToast('👁️ TÂM MA PHÂN THÂN XUẤT HIỆN! Hãy chém hạ chính bóng ma của ngươi!');
+        this.app.hud.showToast('👁️ Tâm Ma xuất hiện!');
       }
       if (tribRes.spawnWarningAt) {
         const wPos = new THREE.Vector3(

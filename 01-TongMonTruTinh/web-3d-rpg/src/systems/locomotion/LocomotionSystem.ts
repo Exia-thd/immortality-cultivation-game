@@ -42,7 +42,7 @@ export class LocomotionSystem {
     } else if (res.action === 'start_soar') {
       this.app.audio.playGateOpen();
       this.app.vfx.spawnAirStepRing(this.app.playerPos, 0x38bdf8, 3.2);
-      this.app.hud.showToast('☁️ Ngự Phong Khinh Công! Hướng chuột lên/xuống để bay · [Shift] Xung Phong · [LMB] Không Trung Trảm!');
+      this.app.hud.showToast('☁️ Ngự Phong: nhìn lên/xuống để bay · [Shift] lao');
     }
   }
 
@@ -63,7 +63,7 @@ export class LocomotionSystem {
       }
       this.app.vfx.spawnAirStepRing(this.app.playerPos, 0x38bdf8, 3.4);
       this.app.vfx.spawnBurst(this.app.playerPos.clone().add(new THREE.Vector3(0, 0.4, 0)), 0x67e8f9, 14);
-      this.app.hud.showToast('☁️ Đại Khinh Công Ngự Phong! [Space] Bay cao · [Ctrl] Hạ thấp · [Shift] Xung Phong · [G] Hạ cánh');
+      this.app.hud.showToast('☁️ Ngự Phong: [Space] lên · [Ctrl] xuống · [G] hạ cánh');
     } else if (res.stopped) {
       this.app.audio.playDash();
       this.app.hud.showToast('Thu Khinh Công — Đang đáp xuống mặt đất');
@@ -306,7 +306,7 @@ export class LocomotionSystem {
         }
         if (this.app.qinggong.mode === 'swim' && this.app.waterToastCd <= 0) {
           this.app.waterToastCd = 6.0;
-          this.app.hud.showToast('🌊 Đang bơi! Giữ [Shift] + Di chuyển để thi triển Lăng Ba Vi Bộ · [Space] Nhảy khỏi nước!');
+          this.app.hud.showToast('🌊 Đang bơi: [Shift] lướt · [Space] nhảy khỏi nước');
         }
       }
 
@@ -331,7 +331,7 @@ export class LocomotionSystem {
         this.app.damage.damagePlayer(Math.max(8, Math.round(this.app.player.maxHp * 0.06)), 'Hoa');
         if (this.app.waterToastCd <= 0) {
           this.app.waterToastCd = 3.0;
-          this.app.hud.showToast('🔥 Nham thạch bỏng rát! Giữ [Shift] Lăng Ba Vi Bộ hoặc [Space]/[G] Khinh Công!');
+          this.app.hud.showToast('🔥 Nham thạch! [Shift] lướt hoặc [Space] nhảy ra');
         }
       }
 

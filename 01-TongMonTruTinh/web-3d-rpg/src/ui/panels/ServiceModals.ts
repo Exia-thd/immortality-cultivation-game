@@ -13,6 +13,9 @@ import {
 import { HERO_CLASSES } from '../../data/heroes/index';
 import { REALMS } from '../../data/realms';
 import { DaoFruitDef } from '../../core/xianxiaBreakthrough';
+import { filterRoster } from '../../data/heroes/styles';
+import { bindRosterToggle, rosterToggleHtml } from '../rosterToggle';
+import { skillIcon } from '../skillIcons';
 import type { HudManager } from '../hudManager';
 import { escapeHtml } from '../hudManager';
 
@@ -170,11 +173,12 @@ export class ServiceModals {
         })
         .join('');
 
-      const filteredIds = ALL_HERO_IDS.filter((cid) =>
+      const rosterIds = filterRoster(ALL_HERO_IDS, this.hud.rosterMode, [...activeSquad, activeClassId]);
+      const filteredIds = rosterIds.filter((cid) =>
         genderFilter === 'all' ? true : HERO_CLASSES[cid].gender === genderFilter
       );
-      const femaleCount = ALL_HERO_IDS.filter((cid) => HERO_CLASSES[cid].gender === 'female').length;
-      const maleCount = ALL_HERO_IDS.length - femaleCount;
+      const femaleCount = rosterIds.filter((cid) => HERO_CLASSES[cid].gender === 'female').length;
+      const maleCount = rosterIds.length - femaleCount;
 
       const heroCards = filteredIds
         .map((cid) => {
@@ -195,8 +199,8 @@ export class ServiceModals {
             </span>
           </div>
           <div style="font-size:10.5px;color:#94a3b8">${hero.styleTag} · ${hero.title}</div>
-          <div style="font-size:10.5px;color:#cbd5e1">${hero.skills.map((s) => `${s.icon}${s.name}`).join(' · ')}</div>
-          <div style="font-size:11px;font-weight:700;color:${hero.ultimate.colorCss}">[4] ${hero.ultimate.icon} ${hero.ultimate.name}</div>
+          <div style="font-size:10.5px;color:#cbd5e1">${hero.skills.map((s) => `${skillIcon(s.icon)} ${s.name}`).join(' · ')}</div>
+          <div style="font-size:11px;font-weight:700;color:${hero.ultimate.colorCss}">[4] ${skillIcon(hero.ultimate.icon)} ${hero.ultimate.name}</div>
           <div style="font-size:10.5px;color:#86efac">HP: ${m ? `${Math.ceil(m.hp)}/${m.maxHp}` : hero.baseHp}</div>
         </div>`;
         })
@@ -207,11 +211,12 @@ export class ServiceModals {
 
       this.hud.modalEl.innerHTML = `
         <div class="modal-card" style="max-width:800px">
-          <h2>👥 Đội Hình ${ALL_HERO_IDS.length} Nhân Vật (${femaleCount} Nữ Hiệp · ${maleCount} Nam Hiệp)</h2>
-          <p style="margin-bottom:8px">Chọn ô <strong>[F1]–[F4]</strong> bên dưới rồi bấm chọn nhân vật (đủ phong cách Mùa Hè, Nhật Bản Kimono, Trung Quốc Hán Phục &amp; Hoa Tiên). Hỗ trợ <strong>📂 Nạp file .VRM</strong> (VRoid Hub / Booth — cả VRM 0.x &amp; VRM 1.0) cho từng nhân vật!</p>
+          <h2>Đội Hình</h2>
+          <p style="margin-bottom:8px">Chọn ô <strong>[F1]–[F4]</strong> rồi bấm vào nhân vật. Có thể nạp file <strong>.VRM</strong> riêng cho từng người.</p>
           <div class="squad-slot-bar">${slotPills}</div>
+          <div id="squad-roster" style="margin-bottom:6px">${rosterToggleHtml(this.hud.rosterMode)}</div>
           <div class="diff-pill-row" style="margin-bottom:8px">
-            <button class="diff-pill squad-filter ${genderFilter === 'all' ? 'active' : ''}" data-filter="all">Tất Cả (${ALL_HERO_IDS.length})</button>
+            <button class="diff-pill squad-filter ${genderFilter === 'all' ? 'active' : ''}" data-filter="all">Nam &amp; Nữ (${rosterIds.length})</button>
             <button class="diff-pill squad-filter ${genderFilter === 'female' ? 'active' : ''}" data-filter="female">♀ Nữ Hiệp (${femaleCount})</button>
             <button class="diff-pill squad-filter ${genderFilter === 'male' ? 'active' : ''}" data-filter="male">♂ Nam Hiệp (${maleCount})</button>
           </div>
@@ -234,6 +239,8 @@ export class ServiceModals {
           render();
         });
       });
+
+      bindRosterToggle(this.hud.modalEl.querySelector('#squad-roster') as HTMLElement, this.hud, render);
 
       this.hud.modalEl.querySelectorAll('.squad-filter').forEach((el) => {
         el.addEventListener('click', () => {
