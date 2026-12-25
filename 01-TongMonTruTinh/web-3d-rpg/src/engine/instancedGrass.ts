@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { OpenWorldRegionId, WATER_LEVEL } from '../core/openWorldGenerator';
 import { sharedStyleUniforms } from './stylizedShaders';
-import { GraphicsQualityPreset } from './worldBuilder';
+import { GraphicsQualityPreset } from './worldTypes';
 
 export interface GrassPalette {
   baseHex: number;

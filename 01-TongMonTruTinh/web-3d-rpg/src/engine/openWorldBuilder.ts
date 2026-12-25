@@ -13,7 +13,8 @@ import {
   WATER_LEVEL,
 } from '../core/openWorldGenerator';
 import { getZoneNpcs } from '../data/quests/npcs';
-import { AssetLibrary, getZoneTerrainPbrKey, NatureModelKey, SceneryModelKey } from './assetLoader';
+import { AssetLibrary } from './assetLoader';
+import { getZoneTerrainPbrKey, NatureModelKey, SceneryModelKey } from '../data/assetManifest';
 import { CharacterAnimator } from './animator';
 import { AquaticLifeSystem, createAquaticFishSchools } from './aquaticLife';
 import { createProgressiveChunkedFlora, FloraPlacement } from './instancedFlora';
@@ -39,7 +40,7 @@ import {
   WeatherParticleSystem,
   WorldBuildResult,
   ZonePortalInstance,
-} from './worldBuilder';
+} from './worldTypes';
 
 function getRegionFlora(regionId: OpenWorldRegionId): {
   trees: NatureModelKey[];

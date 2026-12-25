@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { TimeOfDayMode } from './worldBuilder';
+import { TimeOfDayMode } from './worldTypes';
 import { createSoftParticleTexture, sharedStyleUniforms } from './stylizedShaders';
 
 export interface SkyAtmosphereSystem {

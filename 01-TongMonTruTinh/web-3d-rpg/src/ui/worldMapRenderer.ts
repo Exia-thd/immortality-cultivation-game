@@ -12,8 +12,8 @@ import {
   WATER_LEVEL,
   ZONE_PORTALS,
 } from '../core/openWorldGenerator';
-import { DungeonBlueprint } from '../core/dungeonGenerator';
-import { WaypointInstance } from '../engine/worldBuilder';
+import { DungeonBlueprint } from '../core/worldTypes';
+import { WaypointInstance } from '../engine/worldTypes';
 
 export type WorldMapViewLevel = 'world' | 'region' | 'realm';
 

@@ -1,4 +1,5 @@
-import { ElementType, HERO_CLASSES, HeroClassId, SkillDefinition } from './types';
+import { ElementType, HeroClassId, SkillDefinition } from './types';
+import { HERO_CLASSES } from '../data/heroes/index';
 
 export const MAX_SKILL_LEVEL = 5;
 

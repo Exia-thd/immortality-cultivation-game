@@ -1,13 +1,7 @@
-import {
-  BLADE_FORMS,
-  BladeForm,
-  ElementType,
-  HERO_CLASSES,
-  HeroClassId,
-  PlayerState,
-  REALMS,
-  RealmIndex,
-} from './types';
+import { BladeForm, ElementType, HeroClassId, PlayerState, RealmIndex } from './types';
+import { HERO_CLASSES } from '../data/heroes/index';
+import { BLADE_FORMS } from '../data/bladeForms';
+import { REALMS } from '../data/realms';
 
 export interface DamageResult {
   amount: number;

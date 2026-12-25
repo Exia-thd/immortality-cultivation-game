@@ -1,15 +1,14 @@
+import { getMapScaling, mulberry32 } from './dungeonGenerator';
 import {
   AltarBlueprint,
-  BiomeTheme,
   ChestBlueprint,
   DestructibleBlueprint,
   DungeonBlueprint,
   EnemySpawnBlueprint,
-  getMapScaling,
   HazardBlueprint,
-  mulberry32,
   ShrineBlueprint,
-} from './dungeonGenerator';
+} from './worldTypes';
+import { BiomeTheme } from '../data/dungeon/biomes';
 import {
   BoxCollider2D,
   DifficultyId,

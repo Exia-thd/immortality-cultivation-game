@@ -23,7 +23,8 @@ import {
   QuestUpdate,
 } from '../core/quest/questTypes';
 import { createNewGameProgress } from '../core/saveSystem';
-import { HERO_CLASSES, HeroClassId, PlayerState, QuestProgressState } from '../core/types';
+import { HeroClassId, PlayerState, QuestProgressState } from '../core/types';
+import { HERO_CLASSES } from '../data/heroes/index';
 import { tr } from '../core/i18n';
 import { DIALOGUES } from '../data/dialogues';
 import { ITEMS } from '../data/quests/items';

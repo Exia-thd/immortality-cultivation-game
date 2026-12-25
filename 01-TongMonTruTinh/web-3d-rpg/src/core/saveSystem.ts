@@ -11,14 +11,12 @@ import { ALL_INPUT_GROUPS, InputGroup, ItemId, QuestRuntime } from './quest/ques
 import {
   BladeForm,
   DifficultyId,
-  HERO_CLASSES,
   HeroClassId,
   PartyMemberState,
   PlayerState,
   QuestProgressState,
   QuestState,
   QuestStepId,
-  REALMS,
   RealmIndex,
   SaveDataV1,
   SaveDataV2,
@@ -27,6 +25,8 @@ import {
   SaveSlotId,
   SaveSlotSummary,
 } from './types';
+import { HERO_CLASSES } from '../data/heroes/index';
+import { REALMS } from '../data/realms';
 
 export const SAVE_STORAGE_KEY = 'thanh-van-bi-canh-3d-save-v1';
 const SAVE_SLOT_PREFIX = 'thanh-van-bi-canh-3d-slot-v2-';

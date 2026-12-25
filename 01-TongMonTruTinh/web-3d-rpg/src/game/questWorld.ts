@@ -4,9 +4,10 @@ import { getZoneTerrainHeight, OpenWorldRegionId, WATER_LEVEL } from '../core/op
 import { ENCOUNTER_NPC_ID, ESCORT_NPC_ID, getZoneNpcs, HERB_NODES, HERB_RESPAWN_SECONDS, NpcPlacementSpec, NPCS } from '../data/quests/npcs';
 import { ENCOUNTER_QUEST_ID, ESCORT_DESTINATION, ESCORT_QUEST_ID } from '../data/quests/quests';
 import { CharacterAnimator } from '../engine/animator';
-import type { AssetLibrary, CharacterModelKey } from '../engine/assetLoader';
+import type { AssetLibrary } from '../engine/assetLoader';
+import type { CharacterModelKey } from '../data/assetManifest';
 import { createContactShadowMesh } from '../engine/stylizedShaders';
-import type { WorldBuildResult } from '../engine/worldBuilder';
+import type { WorldBuildResult } from '../engine/worldTypes';
 import type { EnemyEntity } from './enemyController';
 import type { ObjectiveMarker, QuestOrchestrator } from './questOrchestrator';
 

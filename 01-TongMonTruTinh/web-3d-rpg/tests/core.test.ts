@@ -16,17 +16,11 @@ import {
   rollDaoFruitChoices,
   tickTribulationTrial,
 } from '../src/core/xianxiaBreakthrough';
-import { ENEMY_ARCHETYPES } from '../src/core/types';
+import { ENEMY_ARCHETYPES } from '../src/data/enemies';
 import { CharacterAnimator } from '../src/engine/animator';
-import {
-  computeFastCharacterBounds,
-  extractBindPoseOffsets,
-  extractMixamoRestPose,
-  getZoneSceneryKeys,
-  getZoneTerrainPbrKey,
-  normalizeBoneName,
-  retargetClipForModel,
-} from '../src/engine/assetLoader';
+import { computeFastCharacterBounds } from '../src/engine/assetLoader';
+import { extractBindPoseOffsets, extractMixamoRestPose, normalizeBoneName, retargetClipForModel } from '../src/engine/retarget';
+import { getZoneSceneryKeys, getZoneTerrainPbrKey } from '../src/data/assetManifest';
 import { computeOrbitCameraTransform, filterPointerDelta } from '../src/engine/cameraRig';
 import {
   buildJaggedLightningPoints,
@@ -39,33 +33,8 @@ import { createAquaticFishSchools } from '../src/engine/aquaticLife';
 import { BGM_PATHS, SFX_PATHS, SynthAudio } from '../src/engine/audioSystem';
 import { buildInstancedFlora } from '../src/engine/instancedFlora';
 import { getZoneGrassPalette } from '../src/engine/instancedGrass';
-import {
-  createAbyssArmorBreakerUltimate,
-  createAbyssalEmpressDomainUltimate,
-  createAmethystBladeSanctumUltimate,
-  createBikiniTidalBloomUltimate,
-  createBloodMoonUltimate,
-  createCatFlashDanceUltimate,
-  createDragonEmperorSealUltimate,
-  createDreamButterflyStormUltimate,
-  createFrostDomainUltimate,
-  createGoldenMeteorUltimate,
-  createKimonoIaidoUltimate,
-  createLotusBloomUltimate,
-  createMidnightCatInfernoUltimate,
-  createNineTailFoxFireUltimate,
-  createOceanBreezeVortexUltimate,
-  createPhoenixEmpressAscensionUltimate,
-  createPhoenixFlameUltimate,
-  createSakuraCharmTempestUltimate,
-  createShaderShockwave,
-  createShaderSlashArc,
-  createShadowVelvetStormUltimate,
-  createStarlightRainUltimate,
-  createSunflowerRadianceUltimate,
-  createTropicalWaveUltimate,
-  createWaterDragonUltimate,
-} from '../src/engine/shaderVfx';
+import { createAbyssArmorBreakerUltimate, createAbyssalEmpressDomainUltimate, createAmethystBladeSanctumUltimate, createBikiniTidalBloomUltimate, createBloodMoonUltimate, createCatFlashDanceUltimate, createDragonEmperorSealUltimate, createDreamButterflyStormUltimate, createFrostDomainUltimate, createGoldenMeteorUltimate, createKimonoIaidoUltimate, createLotusBloomUltimate, createMidnightCatInfernoUltimate, createNineTailFoxFireUltimate, createOceanBreezeVortexUltimate, createPhoenixEmpressAscensionUltimate, createPhoenixFlameUltimate, createSakuraCharmTempestUltimate, createShadowVelvetStormUltimate, createStarlightRainUltimate, createSunflowerRadianceUltimate, createTropicalWaveUltimate, createWaterDragonUltimate } from '../src/engine/shaderVfx';
+import { createShaderShockwave, createShaderSlashArc } from '../src/engine/vfx/shaderPrimitives';
 import { getLanguage, getRealmLabel, setLanguage, toggleLanguage, tr } from '../src/core/i18n';
 import {
   createInitialWardrobeState,
@@ -97,15 +66,9 @@ import {
   tickPartyOffField,
 } from '../src/core/genshinMechanics';
 import { deserializeSaveV2, migrateLegacyHeroClassId, serializeSaveV2 } from '../src/core/saveSystem';
-import { HERO_CLASSES } from '../src/core/types';
-import {
-  BIOMES,
-  findNextMapByEnvironment,
-  generateDungeonBlueprint,
-  getMapScaling,
-  LAYOUT_ARCHETYPES,
-  MAX_MAP_ID,
-} from '../src/core/dungeonGenerator';
+import { HERO_CLASSES } from '../src/data/heroes';
+import { BIOMES, LAYOUT_ARCHETYPES } from '../src/data/dungeon/biomes';
+import { findNextMapByEnvironment, generateDungeonBlueprint, getMapScaling, MAX_MAP_ID } from '../src/core/dungeonGenerator';
 import {
   generateOpenZoneBlueprint,
   getWalkableSurfaceHeight,
@@ -158,7 +121,8 @@ import {
   onTalkToElder,
 } from '../src/core/questSystem';
 import { deserializeSave, getSlotKey, listSaveSlots, serializeSave } from '../src/core/saveSystem';
-import { BoxCollider2D, REALMS } from '../src/core/types';
+import { BoxCollider2D } from '../src/core/types';
+import { REALMS } from '../src/data/realms';
 
 describe('Thanh Van Bi Canh 3D - Core RPG Engine & Transforming Hengdao', () => {
   it('computes Five-Elements advantage, critical hits, and shield mitigation', () => {
