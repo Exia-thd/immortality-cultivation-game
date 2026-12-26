@@ -1,0 +1,40 @@
+import { type DifficultyId, type DifficultyConfig } from '../core/types';
+
+export const DIFFICULTIES: Record<DifficultyId, DifficultyConfig> = {
+  pham_nhan: {
+    id: 'pham_nhan',
+    label: 'Phàm Nhân',
+    description: 'Tiêu chuẩn — phù hợp làm quen combo Hoành Đao & cơ chế né đòn.',
+    hpMult: 1.0,
+    atkMult: 1.0,
+    speedMult: 1.0,
+    cooldownMult: 1.0,
+    eliteChanceBonus: 0,
+    rewardMult: 1.0,
+    colorCss: '#34d399',
+  },
+  tu_la: {
+    id: 'tu_la',
+    label: 'Tu La (Khó)',
+    description: 'Quái trâu & đánh đau hơn 45%, AI hung hãn, nhiều quái Tinh Anh (+35% thưởng).',
+    hpMult: 1.45,
+    atkMult: 1.4,
+    speedMult: 1.15,
+    cooldownMult: 0.82,
+    eliteChanceBonus: 0.22,
+    rewardMult: 1.35,
+    colorCss: '#f97316',
+  },
+  dia_nguc: {
+    id: 'dia_nguc',
+    label: 'Địa Ngục · Trảm Yêu',
+    description: 'Cực khó — Quái 2.15x HP/Công, Boss xả đạn xoắn ốc + đa vòng sét (+80% thưởng)!',
+    hpMult: 2.15,
+    atkMult: 1.95,
+    speedMult: 1.28,
+    cooldownMult: 0.68,
+    eliteChanceBonus: 0.42,
+    rewardMult: 1.8,
+    colorCss: '#f43f5e',
+  },
+};

@@ -7,6 +7,13 @@ interface OccluderEntry {
   hidden: boolean;
 }
 
+/** Props drawn by a static batch hide their instance through this hook; others toggle `visible`. */
+function setHidden(root: THREE.Object3D, hidden: boolean): void {
+  const hook = root.userData.setOccluded as ((hidden: boolean) => void) | undefined;
+  if (hook) hook(hidden);
+  else root.visible = !hidden;
+}
+
 const SPATIAL_RADIUS_SQ = 22 * 22;
 
 /**
@@ -32,7 +39,7 @@ export class OcclusionManager {
   clear(): void {
     for (const e of this.entries) {
       if (e.hidden) {
-        e.root.visible = true;
+        setHidden(e.root, false);
         e.hidden = false;
       }
     }
@@ -69,7 +76,7 @@ export class OcclusionManager {
 
       if (shouldHide !== e.hidden) {
         e.hidden = shouldHide;
-        e.root.visible = !shouldHide;
+        setHidden(e.root, shouldHide);
       }
     }
   }

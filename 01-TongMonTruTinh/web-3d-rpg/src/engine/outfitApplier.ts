@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { applyToonCharacterShader, isOutlineMesh, isToonMaterial } from './toonCharacter';
 import { OutfitAccessoryKind, OutfitDefinition, OutfitPatternStyle } from '../core/outfitCatalog';
 
 const patternCache = new Map<string, THREE.CanvasTexture>();
@@ -137,6 +138,7 @@ export function applyOutfitStylingToCharacter(
   characterModel.traverse((obj) => {
     if (!(obj as THREE.Mesh).isMesh) return;
     const mesh = obj as THREE.Mesh;
+    if (isOutlineMesh(mesh)) return;
     const origMats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
     let replaced = false;
 
@@ -165,6 +167,8 @@ export function applyOutfitStylingToCharacter(
           std.emissive.copy(targetCol);
           std.emissiveIntensity = outfit.pattern === 'neon_trim' ? 0.55 : 0.28;
         }
+        // Material.clone() drops shader defines, so the toon look has to be put back.
+        if (isToonMaterial(m)) applyToonCharacterShader(std, { rimStrength: Number(m.defines?.TOON_CHARACTER) });
         std.needsUpdate = true;
       } else if ((cloned as THREE.MeshBasicMaterial).isMeshBasicMaterial) {
         const basic = cloned as THREE.MeshBasicMaterial;

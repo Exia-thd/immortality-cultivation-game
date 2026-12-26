@@ -1,13 +1,7 @@
-import {
-  BLADE_FORMS,
-  BladeForm,
-  ElementType,
-  HERO_CLASSES,
-  HeroClassId,
-  PlayerState,
-  REALMS,
-  RealmIndex,
-} from './types';
+import { BladeForm, ElementType, HeroClassId, PlayerState, RealmIndex } from './types';
+import { HERO_CLASSES } from '../data/heroes/index';
+import { BLADE_FORMS } from '../data/bladeForms';
+import { REALMS } from '../data/realms';
 
 export interface DamageResult {
   amount: number;
@@ -51,10 +45,10 @@ export function getElementMultiplier(attacker: ElementType, defender: ElementTyp
   return { mult: 1.0, label: null };
 }
 
-export function computeMaxHp(classId: HeroClassId, level: number, realmIndex: RealmIndex): number {
+export function computeMaxHp(classId: HeroClassId, level: number, realmIndex: RealmIndex, gearHpPct = 0): number {
   const cls = HERO_CLASSES[classId];
   const realm = REALMS[realmIndex];
-  return cls.baseHp + (level - 1) * 18 + realm.bonusHp;
+  return Math.round((cls.baseHp + (level - 1) * 18 + realm.bonusHp) * (1 + gearHpPct));
 }
 
 export function computeMaxMp(classId: HeroClassId, level: number, realmIndex: RealmIndex): number {
@@ -67,12 +61,12 @@ export function computePlayerAttack(player: PlayerState): number {
   const cls = HERO_CLASSES[player.classId];
   const realm = REALMS[player.realmIndex];
   const bladeMult = BLADE_FORMS[player.bladeForm].damageMultiplier;
-  return Math.round((cls.baseAttack + (player.level - 1) * 4.5) * realm.powerMultiplier * bladeMult);
+  return Math.round((cls.baseAttack + (player.level - 1) * 4.5) * realm.powerMultiplier * bladeMult * (1 + (player.gear?.atkPct ?? 0)));
 }
 
 export function computePlayerDefense(player: PlayerState): number {
   const cls = HERO_CLASSES[player.classId];
-  return Math.round(cls.baseDefense + (player.level - 1) * 1.6 + player.realmIndex * 3);
+  return Math.round((cls.baseDefense + (player.level - 1) * 1.6 + player.realmIndex * 3) * (1 + (player.gear?.defPct ?? 0)));
 }
 
 export function createInitialPlayerState(classId: HeroClassId, difficulty: PlayerState['difficulty'] = 'tu_la'): PlayerState {
@@ -216,7 +210,7 @@ export function grantXp(player: PlayerState, xpGain: number): { leveledUp: boole
     player.level += 1;
     levelsGained += 1;
     player.xpToNext = Math.round(100 * Math.pow(1.32, player.level - 1));
-    player.maxHp = computeMaxHp(player.classId, player.level, player.realmIndex);
+    player.maxHp = computeMaxHp(player.classId, player.level, player.realmIndex, player.gear?.hpPct);
     player.maxMp = computeMaxMp(player.classId, player.level, player.realmIndex);
     player.hp = player.maxHp;
     player.mp = player.maxMp;
@@ -260,7 +254,7 @@ export function performBreakthrough(player: PlayerState): BreakthroughOutcome {
   const next = REALMS[nextIndex];
   player.spiritStones -= next.stoneCost;
   player.realmIndex = nextIndex;
-  player.maxHp = computeMaxHp(player.classId, player.level, player.realmIndex);
+  player.maxHp = computeMaxHp(player.classId, player.level, player.realmIndex, player.gear?.hpPct);
   player.maxMp = computeMaxMp(player.classId, player.level, player.realmIndex);
   player.hp = player.maxHp;
   player.mp = player.maxMp;
@@ -299,7 +293,7 @@ export function buyPillFromElder(player: PlayerState, price = 25): boolean {
 
 export function switchHeroClass(player: PlayerState, nextClass: HeroClassId): void {
   player.classId = nextClass;
-  player.maxHp = computeMaxHp(nextClass, player.level, player.realmIndex);
+  player.maxHp = computeMaxHp(nextClass, player.level, player.realmIndex, player.gear?.hpPct);
   player.maxMp = computeMaxMp(nextClass, player.level, player.realmIndex);
   player.hp = Math.min(player.hp, player.maxHp);
   player.mp = Math.min(player.mp, player.maxMp);

@@ -1,5 +1,6 @@
 import { canAttemptBreakthrough } from './combatMath';
-import { PlayerState, REALMS, RealmIndex } from './types';
+import { PlayerState, RealmIndex } from './types';
+import { REALMS } from '../data/realms';
 
 // ============================================================================
 // 1. PLAYABLE HEAVENLY TRIBULATION BREAKTHROUGH (ĐỘ KIẾP THIÊN LÔI THỰC CHIẾN!)

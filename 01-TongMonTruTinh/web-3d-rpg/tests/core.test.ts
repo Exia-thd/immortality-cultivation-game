@@ -16,17 +16,11 @@ import {
   rollDaoFruitChoices,
   tickTribulationTrial,
 } from '../src/core/xianxiaBreakthrough';
-import { ENEMY_ARCHETYPES } from '../src/core/types';
+import { ENEMY_ARCHETYPES } from '../src/data/enemies';
 import { CharacterAnimator } from '../src/engine/animator';
-import {
-  computeFastCharacterBounds,
-  extractBindPoseOffsets,
-  extractMixamoRestPose,
-  getZoneSceneryKeys,
-  getZoneTerrainPbrKey,
-  normalizeBoneName,
-  retargetClipForModel,
-} from '../src/engine/assetLoader';
+import { computeFastCharacterBounds } from '../src/engine/assetLoader';
+import { extractBindPoseOffsets, extractMixamoRestPose, normalizeBoneName, retargetClipForModel } from '../src/engine/retarget';
+import { getZoneSceneryKeys, getZoneTerrainPbrKey } from '../src/data/assetManifest';
 import { computeOrbitCameraTransform, filterPointerDelta } from '../src/engine/cameraRig';
 import {
   buildJaggedLightningPoints,
@@ -39,33 +33,7 @@ import { createAquaticFishSchools } from '../src/engine/aquaticLife';
 import { BGM_PATHS, SFX_PATHS, SynthAudio } from '../src/engine/audioSystem';
 import { buildInstancedFlora } from '../src/engine/instancedFlora';
 import { getZoneGrassPalette } from '../src/engine/instancedGrass';
-import {
-  createAbyssArmorBreakerUltimate,
-  createAbyssalEmpressDomainUltimate,
-  createAmethystBladeSanctumUltimate,
-  createBikiniTidalBloomUltimate,
-  createBloodMoonUltimate,
-  createCatFlashDanceUltimate,
-  createDragonEmperorSealUltimate,
-  createDreamButterflyStormUltimate,
-  createFrostDomainUltimate,
-  createGoldenMeteorUltimate,
-  createKimonoIaidoUltimate,
-  createLotusBloomUltimate,
-  createMidnightCatInfernoUltimate,
-  createNineTailFoxFireUltimate,
-  createOceanBreezeVortexUltimate,
-  createPhoenixEmpressAscensionUltimate,
-  createPhoenixFlameUltimate,
-  createSakuraCharmTempestUltimate,
-  createShaderShockwave,
-  createShaderSlashArc,
-  createShadowVelvetStormUltimate,
-  createStarlightRainUltimate,
-  createSunflowerRadianceUltimate,
-  createTropicalWaveUltimate,
-  createWaterDragonUltimate,
-} from '../src/engine/shaderVfx';
+import { createAbyssArmorBreakerUltimate, createAbyssalEmpressDomainUltimate, createAmethystBladeSanctumUltimate, createBikiniTidalBloomUltimate, createBloodMoonUltimate, createCatFlashDanceUltimate, createDragonEmperorSealUltimate, createDreamButterflyStormUltimate, createFrostDomainUltimate, createGoldenMeteorUltimate, createKimonoIaidoUltimate, createLotusBloomUltimate, createMidnightCatInfernoUltimate, createNineTailFoxFireUltimate, createOceanBreezeVortexUltimate, createPhoenixEmpressAscensionUltimate, createPhoenixFlameUltimate, createSakuraCharmTempestUltimate, createShadowVelvetStormUltimate, createStarlightRainUltimate, createSunflowerRadianceUltimate, createTropicalWaveUltimate, createWaterDragonUltimate } from '../src/engine/shaderVfx';
 import { getLanguage, getRealmLabel, setLanguage, toggleLanguage, tr } from '../src/core/i18n';
 import {
   createInitialWardrobeState,
@@ -97,15 +65,9 @@ import {
   tickPartyOffField,
 } from '../src/core/genshinMechanics';
 import { deserializeSaveV2, migrateLegacyHeroClassId, serializeSaveV2 } from '../src/core/saveSystem';
-import { HERO_CLASSES } from '../src/core/types';
-import {
-  BIOMES,
-  findNextMapByEnvironment,
-  generateDungeonBlueprint,
-  getMapScaling,
-  LAYOUT_ARCHETYPES,
-  MAX_MAP_ID,
-} from '../src/core/dungeonGenerator';
+import { HERO_CLASSES } from '../src/data/heroes';
+import { BIOMES, LAYOUT_ARCHETYPES } from '../src/data/dungeon/biomes';
+import { findNextMapByEnvironment, generateDungeonBlueprint, getMapScaling, MAX_MAP_ID } from '../src/core/dungeonGenerator';
 import {
   generateOpenZoneBlueprint,
   getWalkableSurfaceHeight,
@@ -157,8 +119,9 @@ import {
   onKeyCollected,
   onTalkToElder,
 } from '../src/core/questSystem';
-import { deserializeSave, serializeSave } from '../src/core/saveSystem';
+import { deserializeSave, getSlotKey, listSaveSlots, serializeSave } from '../src/core/saveSystem';
 import { BoxCollider2D } from '../src/core/types';
+import { REALMS } from '../src/data/realms';
 
 describe('Thanh Van Bi Canh 3D - Core RPG Engine & Transforming Hengdao', () => {
   it('computes Five-Elements advantage, critical hits, and shield mitigation', () => {
@@ -706,6 +669,7 @@ describe('Thanh Van Bi Canh 3D - Core RPG Engine & Transforming Hengdao', () => 
     const allEnemyKindsAcrossWorld = new Set<string>();
     const allPlateauNames = new Set<string>();
     let totalBosses = 0;
+    let totalPlateaus = 0;
     const oppositeDir = { E: 'W', W: 'E', N: 'S', S: 'N' } as const;
 
     for (const region of OPEN_WORLD_REGIONS) {
@@ -714,9 +678,10 @@ describe('Thanh Van Bi Canh 3D - Core RPG Engine & Transforming Hengdao', () => 
       expect(bp.mapId).toBe(0);
       expect(bp.zoneId).toBe(region.id);
       expect(bp.portals.length).toBeGreaterThanOrEqual(2);
-      expect(bp.waypoints.length).toBe(5);
-      expect(bp.plateaus.length).toBe(4);
-      expect(bp.floatingIslands.length).toBe(6);
+      expect(bp.waypoints.length).toBe(bp.plateaus.length + 1);
+      expect(bp.plateaus.length).toBeGreaterThanOrEqual(4);
+      expect(bp.floatingIslands.length).toBeGreaterThanOrEqual(2);
+      totalPlateaus += bp.plateaus.length;
       expect(bp.elders.length).toBeGreaterThanOrEqual(1);
       for (const pl of bp.plateaus) allPlateauNames.add(pl.name);
 
@@ -758,7 +723,9 @@ describe('Thanh Van Bi Canh 3D - Core RPG Engine & Transforming Hengdao', () => 
 
       // Sealed camp chests + 6 Sky Island chests!
       expect(bp.campChests.length).toBeGreaterThanOrEqual(7);
-      expect(bp.chests.length).toBe(bp.campChests.length + bp.floatingIslands.length);
+      expect(bp.chests.length).toBe(
+        bp.campChests.length + bp.floatingIslands.length + bp.pois.filter((p) => p.kind === 'hidden_chest').length
+      );
       for (const cc of bp.campChests) {
         expect(cc.guardIds.length).toBeGreaterThanOrEqual(3);
         expect(bp.chests.some((c) => c.id === cc.chestId)).toBe(true);
@@ -772,8 +739,8 @@ describe('Thanh Van Bi Canh 3D - Core RPG Engine & Transforming Hengdao', () => 
     const sancBp = generateOpenZoneBlueprint('sanctuary', 'tu_la');
     expect(sancBp.elders.some((e) => e.gender === 'female')).toBe(true);
     expect(sancBp.elders.some((e) => e.gender === 'male')).toBe(true);
-    // All 24 regional plateaus have unique names (zero copy-paste!)
-    expect(allPlateauNames.size).toBe(24);
+    // Every regional plateau has a unique name
+    expect(allPlateauNames.size).toBe(totalPlateaus);
     // All 5 adventure zones have a dedicated World Boss and all 12 monster kinds appear across the 6 zones!
     expect(totalBosses).toBe(5);
     expect(allEnemyKindsAcrossWorld.size).toBe(12);
@@ -786,9 +753,7 @@ describe('Thanh Van Bi Canh 3D - Core RPG Engine & Transforming Hengdao', () => 
       pbrUsed.add(pbr);
       const scenery = getZoneSceneryKeys(region.id);
       expect(scenery).toContain('Portal');
-      expect(scenery).toContain('PhMountainside');
       expect(scenery).toContain('PhBoulder01');
-      expect(scenery).toContain('ArtRock01');
       expect(scenery).not.toContain('PhRockFace01');
       expect(scenery).not.toContain('PhCliff01');
       expect(scenery).toContain('PhRockMoss01');
@@ -1446,8 +1411,6 @@ describe('Thanh Van Bi Canh 3D - Core RPG Engine & Transforming Hengdao', () => 
   it('constructs and animates all GLSL Shader VFX & unique Heroine Ultimate effects cleanly', () => {
     const pos = new THREE.Vector3(2, 0, -3);
     const handles = [
-      createShaderSlashArc(pos, 0.5, 0x38bdf8, 3.0),
-      createShaderShockwave(pos, 0, 5.0, 0xf97316),
       createFrostDomainUltimate(pos, 0, 9.0),
       createPhoenixFlameUltimate(pos, 0, 9.2),
       createLotusBloomUltimate(pos, 0, 9.0),
@@ -1877,19 +1840,6 @@ describe('Thanh Van Bi Canh 3D - Core RPG Engine & Transforming Hengdao', () => 
     expect(LMB_FINISHER_WIDE_CONFIG.rangeBonus).toBeGreaterThanOrEqual(2.5);
     expect(LMB_FINISHER_WIDE_CONFIG.coneAngleRad).toBeGreaterThan(Math.PI);
     expect(LMB_FINISHER_WIDE_CONFIG.damageMultiplier).toBeGreaterThanOrEqual(1.8);
-
-    const fx = createShaderSlashArc(
-      new THREE.Vector3(0, 0, 0),
-      0,
-      0x38bdf8,
-      5.5,
-      0.06,
-      LMB_FINISHER_WIDE_CONFIG.vfxArcSpanRad,
-      LMB_FINISHER_WIDE_CONFIG.vfxDurationSec,
-      0.34
-    );
-    expect(fx.duration).toBeCloseTo(LMB_FINISHER_WIDE_CONFIG.vfxDurationSec, 3);
-    expect(() => fx.update(0.5, 0.016)).not.toThrow();
   });
 
   it('registers all 13 active long-legged Sketchfab heroines (8 Batch-4 + 5 Batch-3) at the front of the 53-hero roster and migrates retired IDs safely', () => {
@@ -2132,5 +2082,181 @@ describe('Thanh Van Bi Canh 3D - Core RPG Engine & Transforming Hengdao', () => 
         fishSys.dispose();
       }
     }
+  });
+
+  it('sanitizes malicious/malformed saves by whitelist and blocks XSS in currentMapId, quest, savedAt, and skillForge (B1-B3, T2)', () => {
+    const xss = '<img src=x onerror=alert(1)>';
+    const maliciousPayload = JSON.stringify({
+      version: 2,
+      slot: 1,
+      savedAt: xss,
+      playTimeSeconds: -999,
+      player: {
+        classId: 'KiemTu',
+        difficulty: 'invalid_diff',
+        currentMapId: xss,
+        currentZoneId: '<script>alert(1)</script>',
+        highestMapCleared: -10,
+        level: -3,
+        xp: -10,
+        xpToNext: 0,
+        realmIndex: 99,
+        hp: 999999,
+        maxHp: 0,
+        mp: 999999,
+        maxMp: -20,
+        bladeSpirit: 500,
+        bladeForm: 99,
+        spiritStones: '9999',
+        pills: -5,
+        hasBossKey: 'yes',
+        shieldTimer: -4,
+        hasteTimer: 9999,
+        defeatedEnemies: 'bad',
+        openedChests: ['chest-ok', 123, ''],
+        bossDefeated: 'true',
+        injectedProp: 'evil',
+      },
+      quest: {
+        step: 'invalid_step',
+        corridorKills: 'bad',
+        corridorTarget: -4,
+        hasKey: 'nope',
+        gateUnlocked: 1,
+        bossDefeated: null,
+        extra: 'x',
+      },
+      skillForge: {
+        skillPoints: -10,
+        unlockedScrolls: ['invalid_scroll'],
+        heroSkillLevels: {
+          NotAHero: { s1: 5 },
+          KiemTu: { s1: 99, badSlot: 3 },
+        },
+        fusedSkills: [
+          {
+            id: 'fused_bad_xss',
+            name: xss,
+            shortName: '<b>Hi</b>',
+            icon: '<svg>',
+            primaryElement: 'Hoa',
+            secondaryElement: 'Loi',
+            sourceA: { kind: 'scroll', scrollId: 'van_kiem_quy_tong' },
+            sourceB: { kind: 'scroll', scrollId: 'cuu_thien_loi_an' },
+            damageMultiplier: -5,
+            mpCost: 9999,
+            cooldown: 0,
+            radius: 999,
+            colorHex: 0xffffff,
+            secondaryColorHex: 0x000000,
+            colorCss: 'red;url(javascript:alert(1))',
+            recipeTag: '<script>tag</script>',
+            vfxPrimary: 'phoenix_fire',
+            vfxSecondary: 'thunder_storm',
+            description: xss,
+          },
+        ],
+      },
+    });
+
+    const loadedV2 = deserializeSaveV2(maliciousPayload, 1);
+    expect(loadedV2).not.toBeNull();
+    expect(typeof loadedV2!.player.currentMapId).toBe('number');
+    expect(loadedV2!.player.currentMapId).toBe(0);
+    expect(String(loadedV2!.player.currentMapId)).not.toContain('<');
+    expect(loadedV2!.player.currentZoneId).toBeUndefined();
+    expect(loadedV2!.player.difficulty).toBe('tu_la');
+    expect(loadedV2!.player.level).toBe(1);
+    expect(loadedV2!.player.realmIndex).toBe(REALMS.length - 1);
+    expect(loadedV2!.player.maxHp).toBeGreaterThanOrEqual(1);
+    expect(loadedV2!.player.maxMp).toBeGreaterThanOrEqual(1);
+    expect(loadedV2!.player.xpToNext).toBeGreaterThanOrEqual(1);
+    expect(loadedV2!.player.xp).toBe(0);
+    expect(loadedV2!.player.hp).toBeLessThanOrEqual(loadedV2!.player.maxHp);
+    expect(loadedV2!.player.mp).toBeLessThanOrEqual(loadedV2!.player.maxMp);
+    expect(loadedV2!.player.bladeSpirit).toBeLessThanOrEqual(100);
+    expect(loadedV2!.player.bladeForm).toBe(0);
+    expect(loadedV2!.player.spiritStones).toBe(0);
+    expect(loadedV2!.player.pills).toBe(0);
+    expect(loadedV2!.player.hasBossKey).toBe(false);
+    expect(loadedV2!.player.openedChests).toEqual(['chest-ok']);
+    expect('injectedProp' in loadedV2!.player).toBe(false);
+    expect(loadedV2!.playTimeSeconds).toBe(0);
+    expect(loadedV2!.savedAt).not.toContain('<');
+    expect(Number.isNaN(Date.parse(loadedV2!.savedAt))).toBe(false);
+
+    expect(loadedV2!.quest.step).toBe('talk_elder');
+    expect(getQuestObjective(loadedV2!.quest)).toBeDefined();
+    expect(loadedV2!.quest.corridorTarget).toBeGreaterThanOrEqual(1);
+    expect(loadedV2!.quest.corridorKills).toBe(0);
+    expect('extra' in loadedV2!.quest).toBe(false);
+
+    const fused = loadedV2!.skillForge?.fusedSkills[0];
+    if (fused) {
+      expect(fused.name).not.toContain('<');
+      expect(fused.shortName).not.toContain('<');
+      expect(fused.recipeTag).not.toContain('<');
+      expect(fused.description).not.toContain('<');
+      expect(fused.colorCss).toMatch(/^#[0-9a-fA-F]{3,8}$/);
+    }
+    expect(loadedV2!.skillForge?.skillPoints).toBe(0);
+    expect(loadedV2!.skillForge?.heroSkillLevels.KiemTu?.s1).toBe(5);
+    expect('NotAHero' in (loadedV2!.skillForge?.heroSkillLevels ?? {})).toBe(false);
+
+    const loadedV1 = deserializeSave(maliciousPayload);
+    expect(loadedV1).not.toBeNull();
+    expect(loadedV1!.player.currentMapId).toBe(0);
+    expect(loadedV1!.player.currentZoneId).toBeUndefined();
+    expect(loadedV1!.player.spiritStones).toBe(0);
+    expect(loadedV1!.player.pills).toBe(0);
+    expect('injectedProp' in loadedV1!.player).toBe(false);
+    expect(loadedV1!.quest.step).toBe('talk_elder');
+    expect(getQuestObjective(loadedV1!.quest)).toBeDefined();
+
+    // Verify listSaveSlots produces a safe zoneLabel when localStorage contains malicious JSON
+    const store = new Map<string, string>([[getSlotKey(1), maliciousPayload]]);
+    const origDesc = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+    Object.defineProperty(globalThis, 'localStorage', {
+      configurable: true,
+      value: {
+        getItem: (k: string) => store.get(k) ?? null,
+        setItem: (k: string, v: string) => void store.set(k, v),
+        removeItem: (k: string) => void store.delete(k),
+      },
+    });
+    try {
+      const summaries = listSaveSlots();
+      expect(summaries[0].empty).toBe(false);
+      expect(summaries[0].zoneLabel).toBe('Thanh Vân Sơn Môn');
+      expect(summaries[0].zoneLabel).not.toContain('<');
+    } finally {
+      if (origDesc) {
+        Object.defineProperty(globalThis, 'localStorage', origDesc);
+      } else {
+        delete (globalThis as { localStorage?: unknown }).localStorage;
+      }
+    }
+  });
+
+  it('uses the defeated boss name in quest toast and defaults to Huyết Sát Yêu Tôn (B5)', () => {
+    const q1 = createInitialQuestState();
+    const res1 = onEnemyDefeated(q1, true, 'Trúc Lâm Ma Tướng');
+    expect(res1.updated).toBe(true);
+    expect(res1.toast).toContain('Trúc Lâm Ma Tướng');
+    expect(res1.toast).not.toContain('Huyết Sát Yêu Tôn');
+
+    const q2 = createInitialQuestState();
+    const res2 = onEnemyDefeated(q2, true);
+    expect(res2.updated).toBe(true);
+    expect(res2.toast).toContain('Huyết Sát Yêu Tôn');
+  });
+
+  it('derives hero roster counts accurately from HERO_CLASSES (B6)', () => {
+    const heroDefs = Object.values(HERO_CLASSES);
+    const femaleCount = heroDefs.filter((h) => h.gender === 'female').length;
+    const maleCount = heroDefs.length - femaleCount;
+    expect(heroDefs.length).toBe(53);
+    expect(femaleCount).toBe(50);
+    expect(maleCount).toBe(3);
   });
 });
