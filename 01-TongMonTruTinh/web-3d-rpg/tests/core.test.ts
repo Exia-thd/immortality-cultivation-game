@@ -22,12 +22,6 @@ import { computeFastCharacterBounds } from '../src/engine/assetLoader';
 import { extractBindPoseOffsets, extractMixamoRestPose, normalizeBoneName, retargetClipForModel } from '../src/engine/retarget';
 import { getZoneSceneryKeys, getZoneTerrainPbrKey } from '../src/data/assetManifest';
 import { computeOrbitCameraTransform, filterPointerDelta } from '../src/engine/cameraRig';
-import {
-  buildJaggedLightningPoints,
-  createChainLightning,
-  createSkyThunderStrike,
-  createThunderDomain,
-} from '../src/engine/thunderVfx';
 import { createAnimatedLiquidMaterial } from '../src/engine/waterShader';
 import { createAquaticFishSchools } from '../src/engine/aquaticLife';
 import { BGM_PATHS, SFX_PATHS, SynthAudio } from '../src/engine/audioSystem';
@@ -1068,39 +1062,6 @@ describe('Thanh Van Bi Canh 3D - Core RPG Engine & Transforming Hengdao', () => 
     expect(qLava.mode).toBe('water_run');
     expect(safeLavaRun.lavaBurned).toBe(false);
     expect(safeLavaRun.nextY).toBeGreaterThanOrEqual(waterY);
-  });
-
-  it('builds jagged 3D branching Lôi Tổ lightning paths, sky thunder strikes, chain lightning, and thunder storm domains cleanly', () => {
-    const start = new THREE.Vector3(0, 22, 0);
-    const end = new THREE.Vector3(0, 0, 0);
-    let seed = 42;
-    const detRng = () => {
-      seed = (seed * 1664525 + 1013904223) >>> 0;
-      return seed / 4294967296;
-    };
-
-    const pts = buildJaggedLightningPoints(start, end, 10, 1.2, detRng);
-    expect(pts.length).toBe(11);
-    expect(pts[0].distanceTo(start)).toBeCloseTo(0, 5);
-    expect(pts[pts.length - 1].distanceTo(end)).toBeCloseTo(0, 5);
-    // Midpoint vertices must genuinely zig-zag off the straight line in 3D!
-    const maxLateral = Math.max(...pts.slice(1, -1).map((p) => Math.hypot(p.x, p.z)));
-    expect(maxLateral).toBeGreaterThan(0.2);
-
-    const strike = createSkyThunderStrike(new THREE.Vector3(3, 0, -4), 0, 0xa855f7, 1.2, true);
-    expect(strike.group.children.length).toBeGreaterThanOrEqual(5);
-    expect(() => strike.update(0.3, 0.016)).not.toThrow();
-
-    const chain = createChainLightning(
-      [new THREE.Vector3(0, 1, 0), new THREE.Vector3(4, 1, -2), new THREE.Vector3(7, 1, 3)],
-      0x38bdf8
-    );
-    expect(chain.group.children.length).toBe(2);
-    expect(() => chain.update(0.5, 0.016)).not.toThrow();
-
-    const domain = createThunderDomain(new THREE.Vector3(0, 0, 0), 0, 9.0, 2.5, 0xa855f7);
-    expect(domain.group.children.length).toBeGreaterThanOrEqual(4);
-    expect(() => domain.update(0.4, 0.016)).not.toThrow();
   });
 
   it('scales 3-Tier Charged Skill (Tích Lực) cleanly across Tier I/II/III and rewards Perfect Release window', () => {

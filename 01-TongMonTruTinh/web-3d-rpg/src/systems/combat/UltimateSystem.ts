@@ -125,7 +125,7 @@ export class UltimateSystem {
         break;
       case 'thunder_storm':
         this.app.vfx.spawnThunderDomain(center, radius * 0.95, 1.5, colorHex);
-        this.app.vfx.spawnLightningBolt(center, colorHex, 1.35, true);
+        this.app.vfx.spawnLightningBolt(center, colorHex, 1.35);
         break;
       case 'phoenix_fire':
         this.app.vfx.spawnUniqueUltimateVfx('phoenix_flame', center, radius * 0.92, colorHex);
@@ -262,7 +262,7 @@ export class UltimateSystem {
 
       const isFinal = storm.strikesLeft === 0;
       const col = storm.strikesLeft % 2 === 0 ? 0xa855f7 : 0x38bdf8;
-      this.app.vfx.spawnLightningBolt(strikePos, col, isFinal ? 1.55 : 1.15, true);
+      this.app.vfx.spawnLightningBolt(strikePos, col, isFinal ? 1.55 : 1.15);
       if (isFinal) {
         this.app.audio.playLightning(true);
         this.app.cameraRig.addShake(0.38);

@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { strokeRandom } from './palette';
-import { createArcMaterial, createRingMaterial, createStripMaterial, setStrokeColor } from './strokeMaterials';
+import { createArcMaterial, createLinkMaterial, createRingMaterial, createStripMaterial, LINK_BENDS, setStrokeColor } from './strokeMaterials';
 
 export interface ArcOptions {
   origin: THREE.Vector3;
@@ -55,6 +55,32 @@ export interface StripOptions {
   jagged?: number;
 }
 
+export interface LinkOptions {
+  from: THREE.Vector3;
+  to: THREE.Vector3;
+  color: number;
+  /** Half width in metres at the start; `taper` is the share left at the end. */
+  width: number;
+  taper?: number;
+  /** Sideways reach of the corners in metres: lightning. */
+  jag?: number;
+  /** Radius of a coil in metres: vines, ribbons of water, smoke. */
+  wave?: number;
+  turns?: number;
+  /** Height of the arc between the two points. */
+  bow?: number;
+  sweep?: number;
+  hold?: number;
+  fade?: number;
+  delay?: number;
+  glow?: number;
+  order?: number;
+  /** Lines with the same seed take the same path, e.g. a colour over its ink. */
+  seed?: number;
+  /** The start follows the end instead of dissolving in place. */
+  follow?: boolean;
+}
+
 type GroundFn = (x: number, z: number) => number;
 
 interface Item {
@@ -100,6 +126,7 @@ export class StrokePool {
   private readonly arcs: Item[] = [];
   private readonly rings: Item[] = [];
   private readonly strips: Item[] = [];
+  private readonly links: Item[] = [];
   private readonly all: Item[] = [];
 
   constructor(private readonly groundY: GroundFn) {
@@ -107,7 +134,9 @@ export class StrokePool {
     const arcGeo = grid(ARC_STEPS, 1);
     for (let i = 0; i < 18; i++) this.arcs.push(this.add(arcGeo, createArcMaterial()));
     for (let i = 0; i < 14; i++) this.rings.push(this.add(grid(RING_STEPS, RING_BANDS), createRingMaterial()));
-    for (let i = 0; i < 6; i++) this.strips.push(this.add(grid(STRIP_STEPS, 2), createStripMaterial()));
+    for (let i = 0; i < 12; i++) this.strips.push(this.add(grid(STRIP_STEPS, 2), createStripMaterial()));
+    const linkGeo = grid(LINK_BENDS * 2, 2);
+    for (let i = 0; i < 28; i++) this.links.push(this.add(linkGeo, createLinkMaterial()));
   }
 
   get active(): number {
@@ -237,7 +266,8 @@ export class StrokePool {
     item.mat.uniforms.uLength.value = o.length;
     item.mat.uniforms.uJagged.value = o.jagged ?? 1;
     item.mesh.position.set(o.origin.x, 0, o.origin.z);
-    item.mesh.renderOrder = 2;
+    // Solid ink lies under the colour.
+    item.mesh.renderOrder = o.glow === 0 ? 1.5 : 2;
     const pos = item.mesh.geometry.attributes.position as THREE.BufferAttribute;
     const sin = Math.sin(o.yaw);
     const cos = Math.cos(o.yaw);
@@ -252,6 +282,39 @@ export class StrokePool {
       }
     }
     pos.needsUpdate = true;
+    item.step(0, 0);
+  }
+
+  link(o: LinkOptions): void {
+    const sweep = o.sweep ?? 0.08;
+    const hold = o.hold ?? 0.1;
+    const fade = o.fade ?? 0.18;
+    const seed = o.seed ?? strokeRandom();
+    let flickers = 0;
+    const item = this.take(this.links, o.delay ?? 0, sweep + hold + fade, (t) => {
+      const u = item.mat.uniforms;
+      const out = Math.max(0, (t - sweep - hold) / fade);
+      u.uHead.value = easeOut(t / sweep) * 1.1;
+      u.uTail.value = o.follow ? out * 1.1 - 0.13 : -0.13;
+      u.uErode.value = o.follow ? out * 0.4 : Math.pow(out, 1.2) * 1.5;
+      // Lightning jumps to a new path a few times while it lasts.
+      if (o.jag && t > sweep + flickers * 0.07) {
+        flickers++;
+        u.uSeed.value = (seed + flickers * 0.618) % 1;
+      }
+    });
+    const u = item.mat.uniforms;
+    setStrokeColor(item.mat, o.color, o.glow ?? 1);
+    u.uSeed.value = seed;
+    u.uA.value.copy(o.from);
+    u.uB.value.copy(o.to);
+    u.uWidth.value = o.width;
+    u.uTaper.value.set(1, o.taper ?? 0.3);
+    u.uJag.value = o.jag ?? 0;
+    u.uWave.value = o.wave ?? 0;
+    u.uTurns.value = o.turns ?? 2;
+    u.uBow.value = o.bow ?? 0;
+    item.mesh.renderOrder = o.order ?? 5;
     item.step(0, 0);
   }
 

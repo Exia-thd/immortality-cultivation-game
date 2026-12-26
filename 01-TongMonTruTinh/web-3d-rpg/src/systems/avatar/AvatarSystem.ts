@@ -285,6 +285,12 @@ export class AvatarSystem {
   }
 
   /** Plays a sword cut from just before the blade moves, see `ATTACK_SWINGS`. */
+  /** The shield takes the colour of the element that raised it. */
+  setShieldColor(color: number): void {
+    const mat = this.app.playerShieldMesh?.material as THREE.ShaderMaterial | undefined;
+    mat?.uniforms.uColor.value.setHex(color);
+  }
+
   playSwing(id: SwingId): void {
     const s = ATTACK_SWINGS[id];
     this.app.playerAnimator?.playOnce(s.clip, s.lock, s.speed, 0.05, s.startAt);

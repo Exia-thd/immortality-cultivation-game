@@ -7,8 +7,14 @@ import { MovementVfx } from './vfx/MovementVfx';
 import { ArcaneVfx } from './vfx/ArcaneVfx';
 import { TelegraphVfx } from './vfx/TelegraphVfx';
 import { HitVfx } from './vfx/HitVfx';
-import { ParticlePool } from './vfx/stroke/ParticlePool';
+import { LightningVfx } from './vfx/LightningVfx';
+import { SkillVfx } from './vfx/SkillVfx';
+import { strokeRandom } from './vfx/stroke/palette';
+import { ParticlePool, type HeldParticle } from './vfx/stroke/ParticlePool';
 import { StrokePool } from './vfx/stroke/StrokePool';
+
+/** An orb is collected after this time wherever it is. */
+const ORB_SECONDS = 3.6;
 
 export interface Projectile {
   mesh: THREE.Object3D;
@@ -23,6 +29,8 @@ export interface Projectile {
   splashRadius: number;
   life: number;
   color: number;
+  /** Sheds pieces of its element while it flies. */
+  trail?: { element: ElementType; scale: number; timer: number };
 }
 
 export interface TelegraphZone {
@@ -60,10 +68,13 @@ export interface LootDrop {
 }
 
 export interface ElementalEnergyOrb {
-  mesh: THREE.Group;
+  parts: readonly HeldParticle[];
+  color: number;
   position: THREE.Vector3;
   velocity: THREE.Vector3;
   age: number;
+  /** Seconds until the next piece of its tail. */
+  tail: number;
   energyValue: number;
   mpValue: number;
 }
@@ -105,6 +116,8 @@ export class VfxSystem {
   readonly particles = new ParticlePool();
   readonly strokes = new StrokePool((x, z) => this.groundHeightFn(x, z));
   readonly hits = new HitVfx(this.particles, this.strokes, (x, z) => this.groundHeightFn(x, z));
+  readonly skills = new SkillVfx(this);
+  readonly lightning = new LightningVfx(this);
   readonly blade = new BladeVfx(this);
   readonly motion = new MovementVfx(this);
   readonly arcane = new ArcaneVfx(this);
@@ -146,10 +159,6 @@ export class VfxSystem {
     return this.blade.spawnGuardBreakShatter(...args);
   }
 
-  spawnSwordRain(...args: Parameters<BladeVfx['spawnSwordRain']>): ReturnType<BladeVfx['spawnSwordRain']> {
-    return this.blade.spawnSwordRain(...args);
-  }
-
   spawnAirStepRing(...args: Parameters<MovementVfx['spawnAirStepRing']>): ReturnType<MovementVfx['spawnAirStepRing']> {
     return this.motion.spawnAirStepRing(...args);
   }
@@ -174,40 +183,67 @@ export class VfxSystem {
     return this.arcane.spawnUniqueUltimateVfx(...args);
   }
 
-  spawnLightningBolt(...args: Parameters<ArcaneVfx['spawnLightningBolt']>): ReturnType<ArcaneVfx['spawnLightningBolt']> {
-    return this.arcane.spawnLightningBolt(...args);
+  /** Swords falling on an area, for scrolls, ultimates and enemies. */
+  spawnSwordRain(center: THREE.Vector3, radius: number, color = 0x60a5fa): void {
+    this.spawnShockwave(center, radius, color, 0.6);
+    this.skills.rain(center, radius * 0.9, 14, 'Kim', color);
   }
 
-  spawnChainLightning(...args: Parameters<ArcaneVfx['spawnChainLightning']>): ReturnType<ArcaneVfx['spawnChainLightning']> {
-    return this.arcane.spawnChainLightning(...args);
+  spawnLightningBolt(target: THREE.Vector3, color = 0xa855f7, scale = 1): void {
+    this.lightning.strike(target, color, scale);
   }
 
-  spawnThunderDomain(...args: Parameters<ArcaneVfx['spawnThunderDomain']>): ReturnType<ArcaneVfx['spawnThunderDomain']> {
-    return this.arcane.spawnThunderDomain(...args);
+  spawnChainLightning(points: readonly THREE.Vector3[], color = 0x38bdf8): void {
+    this.lightning.chain(points, color);
   }
 
-  spawnThunderAuraBurst(...args: Parameters<ArcaneVfx['spawnThunderAuraBurst']>): ReturnType<ArcaneVfx['spawnThunderAuraBurst']> {
-    return this.arcane.spawnThunderAuraBurst(...args);
+  spawnThunderDomain(center: THREE.Vector3, radius = 8.5, duration = 2.6, color = 0xa855f7): void {
+    this.lightning.domain(center, radius, duration, color);
   }
 
-  spawnLightningTrail(...args: Parameters<ArcaneVfx['spawnLightningTrail']>): ReturnType<ArcaneVfx['spawnLightningTrail']> {
-    return this.arcane.spawnLightningTrail(...args);
+  spawnThunderAuraBurst(origin: THREE.Vector3, color = 0x38bdf8): void {
+    this.lightning.aura(origin, color);
   }
 
-  spawnElementalOrbs(...args: Parameters<ArcaneVfx['spawnElementalOrbs']>): ReturnType<ArcaneVfx['spawnElementalOrbs']> {
-    return this.arcane.spawnElementalOrbs(...args);
+  spawnChargedThunderBeam(...args: Parameters<LightningVfx['beam']>): void {
+    this.lightning.beam(...args);
   }
 
-  spawnChargeInwardBurst(...args: Parameters<ArcaneVfx['spawnChargeInwardBurst']>): ReturnType<ArcaneVfx['spawnChargeInwardBurst']> {
-    return this.arcane.spawnChargeInwardBurst(...args);
+  /** Motes pulled into the hero while a charge builds up. */
+  spawnChargeInwardBurst(center: THREE.Vector3, color: number, tier: number): void {
+    const to = center.clone().setY(center.y + 1.25);
+    this.skills.gather(to, { cell: 'needle', color, size: [0.14 + tier * 0.03, 0.24 + tier * 0.04], glow: 1 }, 6 + tier * 4, 2.2 + tier * 0.8, 0.3);
   }
 
-  spawnChargedThunderBeam(...args: Parameters<ArcaneVfx['spawnChargedThunderBeam']>): ReturnType<ArcaneVfx['spawnChargedThunderBeam']> {
-    return this.arcane.spawnChargedThunderBeam(...args);
+  spawnElementalReactionVfx(position: THREE.Vector3, reactionId: string, color: number): void {
+    this.skills.reaction(position, reactionId, color);
   }
 
-  spawnElementalReactionVfx(...args: Parameters<ArcaneVfx['spawnElementalReactionVfx']>): ReturnType<ArcaneVfx['spawnElementalReactionVfx']> {
-    return this.arcane.spawnElementalReactionVfx(...args);
+  /** Beads of energy that leap out of an enemy and fly to the hero. */
+  spawnElementalOrbs(origin: THREE.Vector3, count: number, color: number, energyEach = 7, mpEach = 4): void {
+    for (let i = 0; i < count && this.energyOrbs.length < 24; i++) {
+      const position = origin.clone().setY(origin.y + 1.15);
+      const life: [number, number] = [ORB_SECONDS + 1, ORB_SECONDS + 1];
+      const angle = strokeRandom() * Math.PI * 2;
+      const speed = 3.2 + strokeRandom() * 2.8;
+      this.energyOrbs.push({
+        parts: [
+          this.particles.hold({ cell: 'brushRing', at: position, color, life, size: [0.21, 0.21], spin: 9, glow: 0.6, hold: 0.95 }),
+          this.particles.hold({ cell: 'ember', at: position, color, life, size: [0.17, 0.17], glow: 1, hold: 0.95 }),
+        ],
+        color,
+        position,
+        velocity: new THREE.Vector3(Math.cos(angle) * speed, 3.8 + strokeRandom() * 2.4, Math.sin(angle) * speed),
+        age: 0,
+        tail: 0,
+        energyValue: energyEach,
+        mpValue: mpEach,
+      });
+    }
+  }
+
+  private endOrb(orb: ElementalEnergyOrb): void {
+    for (const part of orb.parts) this.particles.end(part);
   }
 
   spawnTelegraph(...args: Parameters<TelegraphVfx['spawnTelegraph']>): ReturnType<TelegraphVfx['spawnTelegraph']> {
@@ -260,10 +296,7 @@ export class VfxSystem {
       disposeVfxObject(fx.obj);
     }
     this.effects.length = 0;
-    for (const orb of this.energyOrbs) {
-      this.scene.remove(orb.mesh);
-      disposeVfxObject(orb.mesh);
-    }
+    for (const orb of this.energyOrbs) this.endOrb(orb);
     this.energyOrbs.length = 0;
     this.particles.clear();
     this.strokes.clear();
@@ -349,6 +382,12 @@ export class VfxSystem {
     onOrbCollected?: (energyGain: number, mpGain: number) => void
   ): void {
     this.hits.nextFrame();
+    this.skills.nextFrame();
+    for (const p of this.projectiles) {
+      if (!p.trail || (p.trail.timer -= dt) > 0) continue;
+      p.trail.timer = 0.028;
+      this.skills.trailPuff(p.position, p.velocity, p.trail.element, p.trail.scale);
+    }
     this.particles.update(dt);
     this.strokes.update(dt);
     for (const fx of this.effects) this.prepare(fx.obj);
@@ -367,9 +406,8 @@ export class VfxSystem {
         const dy = destY - orb.position.y;
         const dz = destZ - orb.position.z;
         const dist = Math.hypot(dx, dy, dz);
-        if (dist < 0.85 || orb.age > 3.6) {
-          this.scene.remove(orb.mesh);
-          disposeVfxObject(orb.mesh);
+        if (dist < 0.85 || orb.age > ORB_SECONDS) {
+          this.endOrb(orb);
           this.energyOrbs.splice(i, 1);
           onOrbCollected?.(orb.energyValue, orb.mpValue);
           continue;
@@ -380,9 +418,12 @@ export class VfxSystem {
         orb.velocity.y -= 9.5 * dt;
       }
       orb.position.addScaledVector(orb.velocity, dt);
-      orb.mesh.position.copy(orb.position);
-      orb.mesh.rotation.y += dt * 6;
-      orb.mesh.rotation.x += dt * 4;
+      for (const part of orb.parts) this.particles.moveTo(part, orb.position);
+      orb.tail -= dt;
+      if (orb.tail <= 0) {
+        orb.tail = 0.035;
+        this.particles.emit({ cell: 'ember', count: 1, at: orb.position, color: orb.color, life: [0.2, 0.28], size: [0.1, 0.13], growth: 0.3, hold: 0.3 });
+      }
     }
     // Update transient effects
     for (let i = this.effects.length - 1; i >= 0; i--) {

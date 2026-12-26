@@ -404,6 +404,7 @@ export class GameApp {
     const starter = this.hud.rosterMode === 'pure' && !hasSave ? PURE_STARTER : 'KiemTu';
     await this.avatar.spawnPlayerAvatar(starter);
     this.warmup.primeEffects();
+    await this.hud.overlays.prime();
 
     this.mode = 'title';
     this.cameraRig.setAllowPointerLock(false);

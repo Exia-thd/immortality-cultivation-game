@@ -48,10 +48,9 @@ export class Projectiles {
 
       if (p.life <= 0 || isPointBlocked(p.position.x, p.position.z, this.app.world.colliders, 0.15, p.position.y)) {
         if (p.splashRadius > 0 && p.fromPlayer) {
-          this.app.vfx.spawnShockwave(p.position, p.splashRadius, p.color, 0.45);
+          this.app.vfx.skills.impact(p.position, p.element, p.splashRadius);
           this.app.damage.applyRadiusDamage(p.position, p.splashRadius, 0.9, p.element);
-        }
-        this.app.vfx.spawnBurst(p.position, p.color, 6);
+        } else this.app.vfx.spawnBurst(p.position, p.color, 6);
         this.app.vfx.removeProjectile(i);
         continue;
       }
@@ -65,10 +64,8 @@ export class Projectiles {
           const dist = Math.hypot(e.position.x - p.position.x, e.position.z - p.position.z);
           if (dist <= p.radius + hitPad) {
             if (p.splashRadius > 0) {
-              this.app.vfx.spawnShockwave(p.position, p.splashRadius, p.color, 0.45);
-              this.app.vfx.spawnLightningBolt(p.position, p.color, 0.95, false);
-              this.app.audio.playElectricCrack();
-              this.app.vfx.spawnBurst(p.position, p.color, 14);
+              this.app.vfx.skills.impact(p.position, p.element, p.splashRadius);
+              if (p.element === 'Loi') this.app.audio.playElectricCrack();
               this.app.cameraRig.addShake(0.2);
               const atk = Math.max(1, computePlayerAttack(this.app.player));
               this.app.damage.applyRadiusDamage(p.position, p.splashRadius, p.damage / atk, p.element);

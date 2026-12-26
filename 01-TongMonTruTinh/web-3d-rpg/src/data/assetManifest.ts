@@ -415,35 +415,6 @@ export type TerrainPbrKey =
   | 'stone_tiles_02'
   | 'ganges_river_pebbles';
 
-export type VfxTextureKey =
-  | 'spark_01'
-  | 'spark_04'
-  | 'spark_05'
-  | 'spark_06'
-  | 'scorch_01'
-  | 'scorch_02'
-  | 'scorch_03'
-  | 'magic_04'
-  | 'magic_05'
-  | 'smoke_07'
-  | 'flare_01'
-  | 'light_02';
-
-export const VFX_TEXTURE_KEYS: readonly VfxTextureKey[] = [
-  'spark_01',
-  'spark_04',
-  'spark_05',
-  'spark_06',
-  'scorch_01',
-  'scorch_02',
-  'scorch_03',
-  'magic_04',
-  'magic_05',
-  'smoke_07',
-  'flare_01',
-  'light_02',
-] as const;
-
 export function getZoneTerrainPbrKey(zoneId: OpenWorldRegionId): TerrainPbrKey {
   switch (zoneId) {
     case 'sanctuary':

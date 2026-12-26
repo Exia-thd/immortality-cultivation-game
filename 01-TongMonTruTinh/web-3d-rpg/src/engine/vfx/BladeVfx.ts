@@ -20,6 +20,8 @@ export class BladeVfx {
     color: number;
     scale?: number;
     fromPlayer?: boolean;
+    /** Colour of the inner crescent. */
+    accent?: number;
   }): void {
     const s = opts.scale ?? 1.0;
     const fromPlayer = opts.fromPlayer ?? true;
@@ -28,7 +30,7 @@ export class BladeVfx {
     // Two crescents crossed at an angle, so the wave has a shape from behind as well as from above.
     const arcs = [
       strokes.heldArc({ color: opts.color, radius: 1.45 * s, from: -1.25, to: 1.25, inner: 0.3, roll: 0.22, pitch: 0.45 }),
-      strokes.heldArc({ color: opts.color, radius: 1.3 * s, from: -1.0, to: 1.0, inner: 0.5, roll: 0.9, pitch: 0.3, glow: 0.7 }),
+      strokes.heldArc({ color: opts.accent ?? opts.color, radius: 1.3 * s, from: -1.0, to: 1.0, inner: 0.5, roll: 0.9, pitch: 0.3, glow: 0.7 }),
     ];
     for (const arc of arcs) {
       arc.position.z = -0.75 * s;
@@ -54,6 +56,7 @@ export class BladeVfx {
       splashRadius: fromPlayer ? 1.45 * s : 0,
       life: fromPlayer ? 0.72 : 1.45,
       color: opts.color,
+      trail: fromPlayer ? { element: opts.element, scale: s, timer: 0 } : undefined,
     });
   }
 
@@ -238,43 +241,5 @@ export class BladeVfx {
 
   spawnGuardBreakShatter(position: THREE.Vector3, yaw = 0): void {
     this.vfx.hits.guardBreak(position, yaw);
-  }
-
-  spawnSwordRain(center: THREE.Vector3, radius: number, color = 0x60a5fa): void {
-    this.vfx.spawnShockwave(center, radius, color, 0.65);
-    this.vfx.arcane.spawnThunderDomain(center, radius * 1.05, 1.15, color);
-    // Strike 3 dramatic sky lightning bolts into the sword rain zone!
-    for (let b = 0; b < 3; b++) {
-      const ba = (b / 3) * Math.PI * 2 + Math.random() * 0.6;
-      const br = radius * 0.45;
-      this.vfx.arcane.spawnLightningBolt(
-        new THREE.Vector3(center.x + Math.cos(ba) * br, center.y, center.z + Math.sin(ba) * br),
-        b === 0 ? 0xa855f7 : color,
-        0.9,
-        b === 0
-      );
-    }
-    for (let i = 0; i < 9; i++) {
-      const angle = (i / 9) * Math.PI * 2;
-      const r = (0.3 + Math.random() * 0.7) * radius;
-      const sx = center.x + Math.cos(angle) * r;
-      const sz = center.z + Math.sin(angle) * r;
-      const gy = this.vfx.groundY(sx, sz);
-      const mat = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.95 });
-      const blade = new THREE.Mesh(new THREE.ConeGeometry(0.16, 2.2, 4), mat);
-      blade.rotation.x = Math.PI;
-      blade.position.set(sx, gy + 8.5 + Math.random() * 3, sz);
-      this.vfx.scene.add(blade);
-
-      this.vfx.effects.push({
-        obj: blade,
-        elapsed: 0,
-        duration: 0.55,
-        update: (t) => {
-          blade.position.y = THREE.MathUtils.lerp(gy + 9.5, gy + 0.8, Math.min(1, t * 1.6));
-          if (t > 0.65) mat.opacity = Math.max(0, 1 - (t - 0.65) / 0.35);
-        },
-      });
-    }
   }
 }

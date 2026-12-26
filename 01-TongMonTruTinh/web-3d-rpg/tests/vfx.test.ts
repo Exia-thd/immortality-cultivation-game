@@ -2,6 +2,8 @@ import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import type { ElementType } from '../src/core/types';
 import { ATTACK_SWINGS, COMBO_SWINGS, swingTiming } from '../src/data/attackSwings';
+import { HERO_CLASSES } from '../src/data/heroes/index';
+import { ELEMENT_KITS, REACTION_ELEMENTS, SKILL_RECIPES, type SkillKind } from '../src/data/vfx/skillVfx';
 import type { AssetLibrary } from '../src/engine/assetLoader';
 import { ELEMENT_COLORS, setStrokeSeed } from '../src/engine/vfx/stroke/palette';
 import { ParticlePool } from '../src/engine/vfx/stroke/ParticlePool';
@@ -154,5 +156,102 @@ describe('basic attacks and impacts', () => {
       // The pose is held until the blade has passed.
       expect(delay + sweep).toBeLessThan(s.lock);
     }
+  });
+});
+
+describe('skills by element', () => {
+  const cells = (v: VfxSystem): Set<string> => {
+    const out = new Set<string>();
+    for (let i = 0; i < v.particles.data.length; i += 24) if (v.particles.data[i + 7] > 0) out.add(STROKE_CELLS[v.particles.data[i + 11]]);
+    return out;
+  };
+  /** Lines with sharp corners, i.e. lightning. */
+  const jagged = (v: VfxSystem): number =>
+    v.strokes.root.children.filter((m) => {
+      const mat = (m as THREE.Mesh).material as THREE.ShaderMaterial;
+      return mat.name === 'StrokeLink' && mat.uniforms.uJag.value > 0.2;
+    }).length;
+  const make = (): { scene: THREE.Scene; v: VfxSystem } => {
+    const scene = new THREE.Scene();
+    return { scene, v: new VfxSystem(scene, {} as AssetLibrary) };
+  };
+  const castOn = (v: VfxSystem, kind: SkillKind, element: ElementType, radius = 5): void => {
+    v.skills.cast({ kind, element, accent: 0xffffff, origin: at(), yaw: 0, radius, target: at(0, 0, 5), victims: [at(0, 0, 5), at(2, 0, 4)], end: kind === 'dash_slash' ? at(0, 0, 6) : undefined });
+    if (kind === 'fan_projectiles') for (let i = 0; i < 5; i++) v.skills.missile({ origin: at(0, 1, 0), direction: at(i - 2, 0, 5), speed: 16, damage: 1, element });
+    if (kind === 'projectile_aoe' || kind === 'water_surge') v.spawnBladeWave({ origin: at(0, 1, 0), direction: at(0, 0, 1), speed: 15, damage: 1, element, color: 1 });
+  };
+  const skills = Object.values(HERO_CLASSES).flatMap((h) => h.skills);
+
+  it('draws every hero skill with shapes of its element, and lightning only for Loi', () => {
+    expect(skills.length).toBe(159);
+    for (const s of skills) {
+      const { v } = make();
+      castOn(v, s.kind, s.element, s.radius);
+      // Missiles and waves shed their pieces in flight.
+      for (let i = 0; i < 6; i++) v.update(1 / 60);
+      const kit = ELEMENT_KITS[s.element];
+      const own = [kit.rise, kit.fall, kit.missile, kit.mote, kit.mark, kit.dust].map((x) => x.cell);
+      const drawn = cells(v);
+      expect(own.some((c) => drawn.has(c)), `${s.id}: ${[...drawn].join()}`).toBe(true);
+      if (s.element !== 'Loi') {
+        expect(drawn.has('bolt'), s.id).toBe(false);
+        expect(jagged(v), s.id).toBe(0);
+      }
+    }
+  });
+
+  it('looks different for every element, whatever the kind', () => {
+    for (const kind of Object.keys(SKILL_RECIPES) as SkillKind[]) {
+      const looks = ELEMENTS.map((element) => {
+        const { v } = make();
+        castOn(v, kind, element);
+        return [...cells(v)].sort().join();
+      });
+      expect(new Set(looks).size, kind).toBe(ELEMENTS.length);
+    }
+  });
+
+  it('creates no objects, ends within 2.5 s and leaves room in the pools', () => {
+    for (const kind of Object.keys(SKILL_RECIPES) as SkillKind[]) {
+      for (const element of ELEMENTS) {
+        const { scene, v } = make();
+        const before = countObjects(scene);
+        castOn(v, kind, element);
+        expect(v.particles.active, `${kind} ${element}`).toBeLessThan(400);
+        while (v.projectiles.length) v.removeProjectile(0);
+        expect(countObjects(scene)).toBe(before);
+        for (let i = 0; i < 150; i++) v.update(1 / 60);
+        expect(v.particles.active + v.strokes.active, `${kind} ${element}`).toBe(0);
+      }
+    }
+  });
+
+  it('shows both elements of a reaction and no new objects', () => {
+    for (const [id, pair] of Object.entries(REACTION_ELEMENTS)) {
+      const { scene, v } = make();
+      const before = countObjects(scene);
+      v.spawnElementalReactionVfx(at(), id, 0xffffff);
+      expect(countObjects(scene)).toBe(before);
+      expect(cells(v).has('bolt'), id).toBe(pair.includes('Loi'));
+    }
+  });
+
+  it('flies energy orbs to the hero without meshes', () => {
+    const { scene, v } = make();
+    const before = countObjects(scene);
+    v.spawnElementalOrbs(at(4, 0, 0), 5, 0xffffff, 7, 4);
+    expect(countObjects(scene)).toBe(before);
+    let energy = 0;
+    for (let i = 0; i < 240; i++) v.update(1 / 60, at(), (e) => (energy += e));
+    expect(energy).toBe(35);
+    expect(v.particles.active).toBe(0);
+  });
+
+  it('ends a missile head when it hits', () => {
+    const { v } = make();
+    v.skills.missile({ origin: at(0, 1, 0), direction: at(0, 0, 1), speed: 16, damage: 1, element: 'Kim' });
+    expect(v.particles.active).toBe(2);
+    v.removeProjectile(0);
+    expect(v.particles.active).toBe(0);
   });
 });

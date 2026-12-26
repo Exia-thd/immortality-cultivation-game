@@ -2,6 +2,9 @@ import * as THREE from 'three';
 import { makePalette, paletteFor } from './palette';
 import { ATLAS_GRID, CELL_SIZE, strokeTextures } from './strokeAtlas';
 
+/** Corners of a lightning line; the mesh has two steps between corners. */
+export const LINK_BENDS = 12;
+
 /**
  * Flat three-tone shading shared by every stroke. `d` is 0 at the edge and 1 in the middle.
  * Output is premultiplied: only the core adds light, the rest covers what is behind it, which
@@ -225,6 +228,81 @@ export function createRibbonMaterial(): THREE.ShaderMaterial {
   );
 }
 
+/**
+ * Line between two points that always faces the camera. uv.x runs from start to end. The bends sit in
+ * the vertices, so lightning keeps its sharp corners.
+ */
+export function createLinkMaterial(): THREE.ShaderMaterial {
+  return strokeMaterial(
+    'StrokeLink',
+    {
+      ...paletteUniforms(),
+      uA: { value: new THREE.Vector3() },
+      uB: { value: new THREE.Vector3(0, 1, 0) },
+      uWidth: { value: 0.2 },
+      uTaper: { value: new THREE.Vector2(1, 0.3) },
+      uJag: { value: 0 },
+      uWave: { value: 0 },
+      uTurns: { value: 2 },
+      uBow: { value: 0 },
+      uHead: { value: 1 },
+      uTail: { value: 0 },
+      uErode: { value: 0 },
+    },
+    /* glsl */ `
+      uniform vec3 uA;
+      uniform vec3 uB;
+      uniform float uWidth;
+      uniform vec2 uTaper;
+      uniform float uJag;
+      uniform float uWave;
+      uniform float uTurns;
+      uniform float uBow;
+      uniform float uSeed;
+      varying vec2 vUv;
+      float rnd(float n) { return fract(sin(n * 91.7 + uSeed * 57.3) * 4375.85) * 2.0 - 1.0; }
+      vec3 point(float u, vec3 s1, vec3 s2) {
+        float free = min(1.0, min(u, 1.0 - u) * 7.0); // The ends stay where they are.
+        float k = u * ${LINK_BENDS}.0;
+        float i = floor(k);
+        float f = fract(k);
+        float a = u * 6.2832 * uTurns + uSeed * 6.2832;
+        vec3 p = mix(uA, uB, u);
+        p.y += uBow * 4.0 * u * (1.0 - u);
+        p += s1 * free * (uJag * mix(rnd(i), rnd(i + 1.0), f) + uWave * sin(a));
+        return p + s2 * free * (uJag * mix(rnd(i + 40.0), rnd(i + 41.0), f) + uWave * cos(a));
+      }
+      void main() {
+        vUv = uv;
+        vec3 along = normalize(uB - uA + vec3(0.0, 1e-4, 0.0));
+        vec3 s1 = normalize(cross(along, abs(along.y) > 0.9 ? vec3(1.0, 0.0, 0.0) : vec3(0.0, 1.0, 0.0)));
+        vec3 s2 = cross(along, s1);
+        vec3 p = point(uv.x, s1, s2);
+        vec4 view = viewMatrix * vec4(p, 1.0);
+        vec3 next = (viewMatrix * vec4(point(uv.x + 0.03, s1, s2), 1.0)).xyz;
+        vec3 last = (viewMatrix * vec4(point(uv.x - 0.03, s1, s2), 1.0)).xyz;
+        vec3 side = normalize(cross(next - last, view.xyz) + vec3(1e-5, 0.0, 0.0));
+        view.xyz += side * (uv.y * 2.0 - 1.0) * uWidth * mix(uTaper.x, uTaper.y, uv.x);
+        view.z += 0.12;
+        gl_Position = projectionMatrix * view;
+      }
+    `,
+    /* glsl */ `
+      ${SURFACE_FRAGMENT_HEAD}
+      uniform float uHead;
+      uniform float uTail;
+      uniform float uErode;
+      void main() {
+        float ends = min(clamp((uHead - vUv.x) * 12.0, 0.0, 1.0), clamp((vUv.x - uTail) * 8.0, 0.0, 1.0));
+        float wear = texture2D(uNoise, vec2(vUv.x * 0.9 + uSeed, vUv.y * 0.8 + uSeed)).r;
+        float d = (1.0 - abs(vUv.y * 2.0 - 1.0)) * ends - wear * uErode;
+        if (d <= 0.0) discard;
+        gl_FragColor = inkTone(d, uCore, uBody, uRim, 0.3, 0.62, uGlow);
+      }
+    `
+  );
+}
+
 /** All particles in one draw. The motion runs in the vertex shader, see `ParticlePool`. */
 export function createParticleMaterial(): THREE.ShaderMaterial {
   const { atlas, noise } = strokeTextures();
@@ -261,7 +339,7 @@ export function createParticleMaterial(): THREE.ShaderMaterial {
           vec3 up = cross(n, side);
           vec2 q = mat2(cos(angle), sin(angle), -sin(angle), cos(angle)) * corner * size;
           view = viewMatrix * vec4(iPosBirth.xyz + side * q.x + up * q.y, 1.0);
-          view.xyz *= 0.985; // In front of the ground it lies on.
+          view.xyz *= 0.95; // In front of the bumps of the ground it lies on.
         } else {
           float k = iShape.z;
           float decay = exp(-k * t);

@@ -49,6 +49,70 @@ export class WorldOverlays {
     });
   }
 
+  /**
+   * Shows one of everything that pops up in a fight, almost invisible, over the loading screen. The
+   * browser loads fonts and emoji and compiles its own shaders at the first use, which froze the first
+   * seconds of the first fight.
+   */
+  async prime(): Promise<void> {
+    const box = document.createElement('div');
+    box.style.cssText = 'position:fixed;inset:0;z-index:99999;opacity:0.012;pointer-events:none;overflow:hidden';
+    box.inert = true;
+    const icons = ['⚡💧🔥🌿❄️🌑🪨⚔️', '💥☠️💔🩸🛡️🔱🗡️✨', '🌺🌸🌊💚🌟👁️🦊🐉'];
+    const texts = ['CRIT 0123456789!', 'ĐÓNG BĂNG · BỐC HƠI · QUÁ TẢI', 'HỒI TOÀN ĐỘI +HP ×2.0', ...icons];
+    const floats: HTMLElement[] = [];
+    // The sizes used by damage, skills and reactions.
+    [13, 16, 17, 18, 19, 20, 22].forEach((size, i) => {
+      texts.forEach((text, j) => {
+        const el = document.createElement('div');
+        el.className = 'damage-float';
+        el.textContent = text;
+        el.style.cssText = `color:#fbbf24;font-size:${size}px`;
+        el.dataset.at = `translate3d(${20 + j * 190}px, ${20 + i * 40}px, 0)`;
+        floats.push(el);
+        box.append(el);
+      });
+    });
+    const bar = document.createElement('div');
+    bar.className = 'enemy-hp-float posture-broken';
+    bar.innerHTML = '<div class="enemy-hp-name">Yêu <span class="enemy-aura-badge">🔥💔</span></div><div class="enemy-hp-bar"><div class="enemy-hp-fill" style="width:60%"></div></div><div class="enemy-posture-bar"><div class="enemy-posture-fill broken" style="width:80%"></div></div>';
+    bar.style.transform = 'translate3d(300px, 400px, 0)';
+    const toast = document.createElement('div');
+    toast.className = 'toast-item';
+    toast.textContent = '📂 Đã tải';
+    const hud = this.hudCopy();
+    box.append(hud, bar, toast);
+    document.body.append(box);
+    // Moving and fading, as in the game: each state of a layer has its own path in the browser.
+    for (let frame = 0; frame < 6; frame++) {
+      if (frame === 3) this.litStates(hud);
+      floats.forEach((el) => {
+        el.style.transform = `${el.dataset.at} translate(0, ${-frame * 2}px)`;
+        el.style.opacity = String(1 - frame * 0.12);
+      });
+      await new Promise<void>((r) => requestAnimationFrame(() => r()));
+    }
+    box.remove();
+  }
+
+  /** The HUD of a running fight: cooldowns counting, bars half full, banners open. */
+  private hudCopy(): HTMLElement {
+    this.hud.combatHud.rebuildHotbar(this.hud.selectedClass);
+    const copy = this.hud.hudWrap.cloneNode(true) as HTMLElement;
+    for (const el of [copy, ...copy.querySelectorAll<HTMLElement>('.hidden')]) el.classList.remove('hidden');
+    copy.querySelectorAll('.skill-cd-overlay').forEach((el, i) => (el.textContent = `${i}.${9 - i}`));
+    copy.querySelectorAll<HTMLElement>('[id$="-fill"]').forEach((el) => (el.style.width = '37%'));
+    return copy;
+  }
+
+  private litStates(hud: HTMLElement): void {
+    hud.querySelectorAll('.skill-cd-overlay').forEach((el) => el.classList.add('hidden'));
+    hud.querySelectorAll('.skill-slot').forEach((el, i) => el.classList.toggle('skill-error-pulse', i < 3));
+    hud.querySelector('#slot-parry')?.classList.add('parry-active');
+    hud.querySelector('#slot-blade-morph')?.classList.add('blade-ready');
+    hud.querySelector('#charge-gauge-wrap')?.classList.add('tier-3');
+  }
+
   updateWorldOverlays(
     dt: number,
     camera: THREE.Camera,

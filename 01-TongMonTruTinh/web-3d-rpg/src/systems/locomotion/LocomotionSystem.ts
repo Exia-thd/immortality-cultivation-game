@@ -457,7 +457,7 @@ export class LocomotionSystem {
             const plungeCol = this.app.player.bladeForm > 0 ? bladeCfg.colorHex : 0xa855f7;
             this.app.audio.playLightning(true);
             this.app.cameraRig.addShake(0.42);
-            this.app.vfx.spawnLightningBolt(this.app.playerPos, plungeCol, 1.4, true);
+            this.app.vfx.spawnLightningBolt(this.app.playerPos, plungeCol, 1.4);
             this.app.vfx.spawnThunderDomain(this.app.playerPos, 6.2, 1.25, plungeCol);
             this.app.vfx.spawnShockwave(this.app.playerPos, 6.2, plungeCol, 0.65);
             this.app.vfx.spawnBurst(this.app.playerPos.clone().add(new THREE.Vector3(0, 0.6, 0)), plungeCol, 24);

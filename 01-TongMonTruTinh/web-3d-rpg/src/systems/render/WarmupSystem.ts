@@ -73,7 +73,7 @@ export class WarmupSystem {
     vfx.spawnChainLightning([at, near]);
     vfx.spawnThunderDomain(at);
     vfx.spawnThunderAuraBurst(at);
-    vfx.spawnLightningTrail(at, near);
+    vfx.strokes.link({ from: at, to: near, color: 0xffffff, width: 0.1 });
     vfx.spawnElementalOrbs(at, 1, 0xffffff);
     vfx.spawnChargeInwardBurst(at, 0xffffff, 3);
     vfx.spawnChargedThunderBeam(at, 0, 8, 1, 0xffffff, 3);

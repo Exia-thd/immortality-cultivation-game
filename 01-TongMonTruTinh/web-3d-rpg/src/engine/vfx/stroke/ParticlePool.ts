@@ -39,6 +39,12 @@ export interface EmitSpec {
   plane?: THREE.Vector3;
 }
 
+/** One particle that is steered or ended by the game, such as the head of a missile. */
+export interface HeldParticle {
+  slot: number;
+  birth: number;
+}
+
 const STRIDE = 24;
 const NO_FLOOR = -1e5;
 const CELL_INDEX = Object.fromEntries(STROKE_CELLS.map((c, i) => [c, i])) as Record<StrokeCell, number>;
@@ -63,7 +69,7 @@ export class ParticlePool {
   private lastEnd = 0;
   time = 0;
 
-  constructor(readonly capacity = 1024) {
+  constructor(readonly capacity = 2048) {
     this.data = new Float32Array(capacity * STRIDE);
     this.buffer = new THREE.InstancedInterleavedBuffer(this.data, STRIDE, 1);
     this.buffer.setUsage(THREE.DynamicDrawUsage);
@@ -94,6 +100,37 @@ export class ParticlePool {
     this.color.setHex(s.color);
     for (let n = 0; n < count; n++) this.write(s);
     this.mesh.visible = true;
+  }
+
+  /** Emits one particle and returns a handle for it. */
+  hold(s: Omit<EmitSpec, 'count'>): HeldParticle {
+    const slot = this.next;
+    this.color.setHex(s.color);
+    this.write({ ...s, count: 1 });
+    this.mesh.visible = true;
+    return { slot, birth: this.data[slot * STRIDE + 3] };
+  }
+
+  /** Places a held particle; does nothing if its slot was taken over. */
+  moveTo(p: HeldParticle, at: THREE.Vector3): void {
+    const o = p.slot * STRIDE;
+    if (this.data[o + 3] !== p.birth) return;
+    this.data[o] = at.x;
+    this.data[o + 1] = at.y;
+    this.data[o + 2] = at.z;
+    this.touch(o);
+  }
+
+  end(p: HeldParticle): void {
+    const o = p.slot * STRIDE;
+    if (this.data[o + 3] !== p.birth) return;
+    this.data[o + 7] = 0;
+    this.touch(o);
+  }
+
+  private touch(offset: number): void {
+    this.buffer.addUpdateRange(offset, STRIDE);
+    this.buffer.needsUpdate = true;
   }
 
   private write(s: EmitSpec): void {
@@ -133,8 +170,7 @@ export class ParticlePool {
     d[o + 22] = s.floor ?? NO_FLOOR;
     d[o + 23] = s.cell === 'puff' ? 1 : 0;
     this.lastEnd = Math.max(this.lastEnd, d[o + 3] + life);
-    this.buffer.addUpdateRange(o, STRIDE);
-    this.buffer.needsUpdate = true;
+    this.touch(o);
     this.next = (this.next + 1) % this.capacity;
   }
 

@@ -1,6 +1,6 @@
 # Phase 5 · Hiệu ứng chiến đấu
 
-> Kiểm tra ngày 2026-12-26 trên nhánh `feat/roadmap-phases`. Phần 1 (giật khung hình) **đã sửa**. Phần 2–6 là kế hoạch, **chưa làm**.
+> Kiểm tra ngày 2026-12-26 trên nhánh `feat/roadmap-phases`. Phần 1 (giật khung hình) **đã sửa**. Phần 2–6 là kế hoạch; bước 5.1–5.3 **đã xong**.
 
 ## 1. Giật và đứng khung hình — đã sửa
 
@@ -91,9 +91,22 @@ Sét chỉ dành cho chiêu và hero có chủ đề lôi.
 - Chưa dùng 12 texture CC0; atlas sinh bằng code đã đủ.
 - Tia báo đòn xanh/đỏ của địch để lại cho bước 5.5. Hạt năng lượng và sét của kỹ năng vẫn là hình cũ, thuộc bước 5.3.
 
-### Bước 5.3 · Kỹ năng theo nguyên tố
+### Bước 5.3 · Kỹ năng theo nguyên tố — xong 26/12/2026
 - `castSkill` chỉ nói "loại chiêu + nguyên tố"; bảng dữ liệu `data/vfx/skillVfx.ts` quyết định hình (V2).
 - 11 loại chiêu × 5 nguyên tố ghép từ khoảng 15 mảnh dùng lại, cộng biến thể lôi.
+
+**Kết quả 5.3** · [ảnh sau khi làm](images/phase5-sau-buoc-5-3.jpg)
+
+- `data/vfx/skillVfx.ts` có hai bảng: bộ hình của 7 nguyên tố và công thức của 11 loại chiêu (17 mảnh). Thêm kỹ năng mới không cần viết code vẽ; `engine/vfx/SkillVfx.ts` lo phần vẽ.
+- Màu nguyên tố dẫn, màu riêng của từng hero chỉ làm điểm nhấn.
+- Sét chỉ còn ở nguyên tố Lôi. Bộ sét cũ (`thunderVfx.ts`) đã bỏ, thay bằng nét mực trong `LightningVfx.ts`; đòn tụ lực, bão sét và sét của boss cũng đổi theo.
+- Làm lại cả phản ứng nguyên tố, hạt năng lượng, đạn kỹ năng và chỗ đạn nổ. Vòng khiên đổi màu theo nguyên tố.
+- Sửa luật chơi: `earth_slam` luôn gây sát thương Thổ dù chiêu thuộc Hỏa (4 kỹ năng). Nay đúng nguyên tố ghi trên chiêu.
+- Tung đủ 159 kỹ năng vào 5 quái ở 1904×1072 (trình duyệt): trung vị 10,3 ms, 95% dưới 16,7 ms, không biên dịch shader game.
+- Khựng khi đánh lần đầu là do trình duyệt vẽ chữ sát thương và ô hồi chiêu lần đầu. Nay giao diện chiến đấu được vẽ thử sau màn tải (`WorldOverlays.prime`): khung chậm nhất 707 → 133 ms. Ẩn giao diện thì khung chậm nhất là 32 ms.
+- Bản exe, bấm phím thật, không có quái: kỹ năng 97 FPS, một khung 93 ms.
+
+**Còn lại:** 12 ảnh trong `public/textures/vfx` không còn dùng.
 
 ### Bước 5.4 · Tuyệt kỹ
 - Làm riêng cho 16 hero Thuần Tiên Hiệp trước: rồng nước có thân và đầu, phượng hoàng có cánh, mưa kiếm là kiếm thật, ấn Long Đế là ngọc tỷ có chữ (V1, V4).
@@ -111,7 +124,7 @@ Sét chỉ dành cho chiêu và hero có chủ đề lôi.
 ## 5. Hoàn thành khi
 
 - [ ] Không còn hộp, nón, hình thoi trơn nào lộ ra trong ảnh chụp toàn bộ hiệu ứng
-- [ ] Mỗi kỹ năng ra đúng nguyên tố; có test quét đủ 159 kỹ năng và 36 loại tuyệt kỹ
+- [ ] Mỗi kỹ năng ra đúng nguyên tố; có test quét đủ 159 kỹ năng (xong) và 36 loại tuyệt kỹ (chờ 5.4)
 - [ ] Sau nhịp bùng nổ, hiệu ứng phủ tối đa 35% màn hình
 - [ ] Đánh 5 quái ở 1080p, preset Cân bằng, GTX 970M: 95% khung hình dưới 25 ms, không khung nào quá 50 ms do code game
 - [ ] Không có shader biên dịch trong lúc đánh
