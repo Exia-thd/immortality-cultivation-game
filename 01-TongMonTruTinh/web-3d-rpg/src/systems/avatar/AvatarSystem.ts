@@ -7,6 +7,7 @@ import { HERO_CLASSES } from '../../data/heroes/index';
 import { BLADE_FORMS } from '../../data/bladeForms';
 import { CharacterAnimator } from '../../engine/animator';
 import { CharacterModelKey } from '../../data/assetManifest';
+import { ATTACK_SWINGS, type SwingId } from '../../data/attackSwings';
 import { HengdaoWeapon } from '../../engine/hengdaoWeapon';
 import { applyOutfitStylingToCharacter } from '../../engine/outfitApplier';
 import { createContactShadowMesh, createEnergyShieldMaterial } from '../../engine/stylizedShaders';
@@ -281,6 +282,12 @@ export class AvatarSystem {
       const col = BLADE_FORMS[this.app.player.bladeForm].colorHex;
       this.app.vfx.spawnBurst(this.app.playerPos.clone().add(new THREE.Vector3(0, 1.32, 0)), col, 6);
     }
+  }
+
+  /** Plays a sword cut from just before the blade moves, see `ATTACK_SWINGS`. */
+  playSwing(id: SwingId): void {
+    const s = ATTACK_SWINGS[id];
+    this.app.playerAnimator?.playOnce(s.clip, s.lock, s.speed, 0.05, s.startAt);
   }
 
   drawWeaponToHand(keepDrawnSec = 2.6): void {

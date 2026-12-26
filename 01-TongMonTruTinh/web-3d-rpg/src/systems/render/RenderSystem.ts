@@ -146,6 +146,7 @@ export class RenderSystem {
           ? Math.min(rawDpr, 1.15)
           : 1.0;
     setAtmosphereDirectOutput(this.app.graphicsQuality === 'fast');
+    this.app.vfx.particles.density = this.app.graphicsQuality === 'fast' ? 0.6 : 1;
     this.app.renderer.setPixelRatio(targetDpr);
     this.app.renderer.shadowMap.enabled = this.app.graphicsQuality !== 'fast';
     if (this.app.graphicsQuality !== 'fast') {

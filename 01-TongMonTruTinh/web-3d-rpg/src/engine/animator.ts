@@ -245,13 +245,15 @@ export class CharacterAnimator {
     this.currentState = state;
   }
 
-  playOnce(state: AnimState, lockDuration = 0.38, timeScale = 1.45, fadeIn = 0.07): void {
+  /** `startAt` skips the wind-up of a clip, in clip seconds. */
+  playOnce(state: AnimState, lockDuration = 0.38, timeScale = 1.45, fadeIn = 0.07, startAt = 0): void {
     if (this.dead) return;
     const next = this.actions.get(state) ?? this.actions.get('attack1');
     if (!next) return;
 
     next.enabled = true;
     next.reset();
+    next.time = startAt;
     next.setLoop(THREE.LoopOnce, 1);
     next.clampWhenFinished = false;
     next.setEffectiveWeight(1);
@@ -264,7 +266,7 @@ export class CharacterAnimator {
       next.fadeIn(fadeIn).play();
     }
 
-    const clipDur = next.getClip().duration / Math.max(0.2, timeScale);
+    const clipDur = (next.getClip().duration - startAt) / Math.max(0.2, timeScale);
     // Release lock slightly before clip ends so we smoothly blend back into Run/Idle with ZERO end-freeze!
     this.lockedUntil = Math.min(lockDuration, Math.max(0.16, clipDur * 0.8));
     this.currentAction = next;

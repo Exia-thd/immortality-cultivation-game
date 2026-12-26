@@ -2,11 +2,13 @@ import * as THREE from 'three';
 import { ElementType } from '../core/types';
 import { AssetLibrary } from './assetLoader';
 import { drawInOnePass, releaseMaterial } from './shaderStability';
-import { createShaderShockwave } from './vfx/shaderPrimitives';
 import { BladeVfx } from './vfx/BladeVfx';
 import { MovementVfx } from './vfx/MovementVfx';
 import { ArcaneVfx } from './vfx/ArcaneVfx';
 import { TelegraphVfx } from './vfx/TelegraphVfx';
+import { HitVfx } from './vfx/HitVfx';
+import { ParticlePool } from './vfx/stroke/ParticlePool';
+import { StrokePool } from './vfx/stroke/StrokePool';
 
 export interface Projectile {
   mesh: THREE.Object3D;
@@ -74,6 +76,8 @@ interface TransientEffect {
 }
 
 export function disposeVfxObject(root: THREE.Object3D): void {
+  // Pooled meshes go back to their pool instead of being disposed.
+  (root.userData.release as (() => void) | undefined)?.();
   root.traverse((obj) => {
     const anyObj = obj as { geometry?: THREE.BufferGeometry; material?: THREE.Material | THREE.Material[] };
     if (anyObj.geometry) {
@@ -98,6 +102,9 @@ export class VfxSystem {
   readonly effects: TransientEffect[] = [];
   private readonly prepared = new WeakSet<THREE.Object3D>();
   groundHeightFn: (x: number, z: number) => number = () => 0;
+  readonly particles = new ParticlePool();
+  readonly strokes = new StrokePool((x, z) => this.groundHeightFn(x, z));
+  readonly hits = new HitVfx(this.particles, this.strokes, (x, z) => this.groundHeightFn(x, z));
   readonly blade = new BladeVfx(this);
   readonly motion = new MovementVfx(this);
   readonly arcane = new ArcaneVfx(this);
@@ -223,7 +230,9 @@ export class VfxSystem {
     return this.warnings.spawnLootDrop(...args);
   }
 
-  constructor(readonly scene: THREE.Scene, readonly assets: AssetLibrary) {}
+  constructor(readonly scene: THREE.Scene, readonly assets: AssetLibrary) {
+    scene.add(this.strokes.root, this.particles.mesh);
+  }
 
   setGroundHeightFn(fn: (x: number, z: number) => number): void {
     this.groundHeightFn = fn;
@@ -256,6 +265,8 @@ export class VfxSystem {
       disposeVfxObject(orb.mesh);
     }
     this.energyOrbs.length = 0;
+    this.particles.clear();
+    this.strokes.clear();
   }
 
   spawnProjectile(opts: {
@@ -301,48 +312,11 @@ export class VfxSystem {
   }
 
   spawnShockwave(center: THREE.Vector3, maxRadius: number, color: number, duration = 0.48): void {
-    const fx = createShaderShockwave(center, this.groundY(center.x, center.z), maxRadius, color, duration);
-    this.scene.add(fx.group);
-    this.effects.push({
-      obj: fx.group,
-      elapsed: 0,
-      duration: fx.duration,
-      update: fx.update,
-    });
+    this.strokes.ring({ center, radius: maxRadius, color, duration });
   }
 
   spawnBurst(origin: THREE.Vector3, color: number, count = 10): void {
-    const group = new THREE.Group();
-    const particles: Array<{ mesh: THREE.Mesh; vel: THREE.Vector3 }> = [];
-    const geo = new THREE.OctahedronGeometry(0.14, 0);
-    const mat = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.95 });
-
-    for (let i = 0; i < count; i++) {
-      const m = new THREE.Mesh(geo, mat);
-      m.position.copy(origin);
-      const a = Math.random() * Math.PI * 2;
-      const spd = 2.0 + Math.random() * 4.5;
-      particles.push({
-        mesh: m,
-        vel: new THREE.Vector3(Math.cos(a) * spd, 2.2 + Math.random() * 3.8, Math.sin(a) * spd),
-      });
-      group.add(m);
-    }
-    this.scene.add(group);
-
-    this.effects.push({
-      obj: group,
-      elapsed: 0,
-      duration: 0.55,
-      update: (t, dt) => {
-        for (const p of particles) {
-          p.vel.y -= 11 * dt;
-          p.mesh.position.addScaledVector(p.vel, dt);
-          p.mesh.scale.setScalar(1 - t * 0.85);
-        }
-        mat.opacity = 0.95 * (1 - t);
-      },
-    });
+    this.hits.burst(origin, color, count);
   }
 
   private prepare(root: THREE.Object3D): void {
@@ -374,6 +348,9 @@ export class VfxSystem {
     playerTargetPos?: THREE.Vector3,
     onOrbCollected?: (energyGain: number, mpGain: number) => void
   ): void {
+    this.hits.nextFrame();
+    this.particles.update(dt);
+    this.strokes.update(dt);
     for (const fx of this.effects) this.prepare(fx.obj);
     for (const p of this.projectiles) this.prepare(p.mesh);
     for (const z of this.telegraphs) this.prepare(z.group);

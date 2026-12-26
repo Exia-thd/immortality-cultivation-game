@@ -149,7 +149,7 @@ export class ChargeSkill {
     this.app.avatar.drawWeaponToHand(3.4);
     this.app.hengdao?.triggerSlashTrail(1.0);
     this.app.playerAnimator?.cancelOneShot();
-    this.app.playerAnimator?.playOnce('attack3', 0.48, 1.55, 0.04);
+    this.app.playerAnimator?.playOnce('attack3', 0.48, 1.3, 0.04, 0.7);
     this.app.lungeVel.copy(dir).multiplyScalar(res.tier === 3 ? 8.5 : 5.5);
     gainBladeSpirit(this.app.player, 18 + res.tier * 10);
 

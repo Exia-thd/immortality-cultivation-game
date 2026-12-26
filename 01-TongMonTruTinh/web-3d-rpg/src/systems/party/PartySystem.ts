@@ -81,13 +81,13 @@ export class PartySystem {
         this.app.cameraRig.addShake(0.36);
         sharedStyleUniforms.uImpactPulse.value = 0.92;
         this.app.audio.playParryClash();
-        this.app.vfx.spawnParryClashBurst(this.app.playerPos);
+        this.app.vfx.spawnParryClashBurst(this.app.playerPos, this.app.playerYaw);
         this.app.avatar.drawWeaponToHand(3.0);
         this.app.playerYaw = Math.atan2(
           attackingEnemy.position.x - this.app.playerPos.x,
           attackingEnemy.position.z - this.app.playerPos.z
         );
-        this.app.playerAnimator?.playOnce('attack3', 0.42, 1.65, 0.03);
+        this.app.playerAnimator?.playOnce('attack3', 0.42, 1.4, 0.03, 0.7);
         const { justBroken } = this.app.enemies.applyPostureHit(attackingEnemy, assist.postureDamage);
         this.app.damage.dealDamageToEnemy(attackingEnemy, 2.35, hero.element, 0.5);
         if (assist.grantShieldSeconds > 0) {

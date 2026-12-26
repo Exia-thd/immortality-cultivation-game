@@ -461,13 +461,13 @@ export class LocomotionSystem {
             this.app.vfx.spawnThunderDomain(this.app.playerPos, 6.2, 1.25, plungeCol);
             this.app.vfx.spawnShockwave(this.app.playerPos, 6.2, plungeCol, 0.65);
             this.app.vfx.spawnBurst(this.app.playerPos.clone().add(new THREE.Vector3(0, 0.6, 0)), plungeCol, 24);
-            this.app.playerAnimator?.playOnce('attack3', 0.34, 1.5, 0.05);
+            this.app.playerAnimator?.playOnce('attack3', 0.34, 1.3, 0.05, 0.75);
             this.app.damage.applyRadiusDamage(this.app.playerPos, 5.6, qRes.plungeImpactMultiplier, 'Loi');
             gainBladeSpirit(this.app.player, 24);
           } else {
             // On cooldown: clean drop landing only — ZERO lightning VFX and ZERO AoE damage!
             this.app.vfx.spawnAirStepRing(this.app.playerPos, 0xcbd5e1, 1.45);
-            this.app.playerAnimator?.playOnce('attack3', 0.26, 1.6, 0.05);
+            this.app.playerAnimator?.playOnce('attack3', 0.26, 1.4, 0.05, 0.78);
             this.app.hud.spawnFloatingNumber(
               this.app.playerPos.clone().add(new THREE.Vector3(0, 2.2, 0)),
               `⏳ Không Trung Trảm hồi chiêu (${this.app.cds.plungeLightning.toFixed(1)}s)`,

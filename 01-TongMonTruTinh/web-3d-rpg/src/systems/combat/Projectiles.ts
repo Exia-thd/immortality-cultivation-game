@@ -98,7 +98,7 @@ export class Projectiles {
             gainBladeSpirit(this.app.player, 18);
             this.app.player.mp = Math.min(this.app.player.maxMp, this.app.player.mp + 15);
             this.app.audio.playParryClash();
-            this.app.vfx.spawnParryClashBurst(this.app.playerPos);
+            this.app.vfx.spawnParryClashBurst(this.app.playerPos, this.app.playerYaw);
             this.app.hud.spawnFloatingNumber(
               this.app.playerPos.clone().add(new THREE.Vector3(0, 2.45, 0)),
               '🛡️ PHẢN TIỄN!',

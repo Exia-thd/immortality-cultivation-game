@@ -1,8 +1,12 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { BladeForm } from '../core/types';
+import { releaseMaterial } from './shaderStability';
+import { createRibbonMaterial, setStrokeColor } from './vfx/stroke/strokeMaterials';
 
-const TRAIL_SEGMENTS = 14;
+const TRAIL_SEGMENTS = 24;
+/** Seconds a point of the ribbon stays; short, so that it hugs the blade at any frame rate. */
+const TRAIL_SECONDS = 0.13;
 
 /**
  * Bespoke 3-Stage Transforming Asian Hengdao (Đường Hoành Đao / Trảm Yêu Đao Hóa Hình)
@@ -36,8 +40,11 @@ export class HengdaoWeapon {
   private readonly trailMesh: THREE.Mesh;
   private readonly trailPositions: Float32Array;
   private readonly trailGeo: THREE.BufferGeometry;
-  private readonly trailMat: THREE.MeshBasicMaterial;
-  private readonly trailHistory: Array<{ base: THREE.Vector3; tip: THREE.Vector3 }> = [];
+  private readonly trailUv: THREE.BufferAttribute;
+  private readonly trailMat = createRibbonMaterial();
+  private trailStrength = 0;
+  private trailColor: number | null = null;
+  private readonly trailHistory: Array<{ base: THREE.Vector3; tip: THREE.Vector3; at: number }> = [];
   private readonly tmpBase = new THREE.Vector3();
   private readonly tmpTip = new THREE.Vector3();
 
@@ -238,15 +245,12 @@ export class HengdaoWeapon {
       indices.push(a, b, c, b, d, c);
     }
     this.trailGeo.setIndex(indices);
-    this.trailMat = new THREE.MeshBasicMaterial({
-      color: 0x38bdf8,
-      transparent: true,
-      opacity: 0.0,
-      side: THREE.DoubleSide,
-      depthWrite: false,
-    });
+    this.trailUv = new THREE.BufferAttribute(new Float32Array(TRAIL_SEGMENTS * 2 * 2), 2);
+    for (let i = 0; i < TRAIL_SEGMENTS; i++) this.trailUv.setY(i * 2 + 1, 1);
+    this.trailGeo.setAttribute('uv', this.trailUv);
     this.trailMesh = new THREE.Mesh(this.trailGeo, this.trailMat);
     this.trailMesh.frustumCulled = false;
+    this.trailMesh.visible = false;
     this.scene.add(this.trailMesh);
 
     // 9. Asynchronously load the 3D Sci-Fi Katana GLB and swap out the procedural sword seamlessly!
@@ -302,9 +306,15 @@ export class HengdaoWeapon {
 
   clearTrail(): void {
     this.trailHistory.length = 0;
-    this.trailMat.opacity = 0;
+    this.trailStrength = 0;
+    this.trailMesh.visible = false;
     this.trailPositions.fill(0);
     this.trailGeo.attributes.position.needsUpdate = true;
+  }
+
+  /** Colour of the ribbon; null follows the blade form. */
+  setTrailColor(hex: number | null): void {
+    this.trailColor = hex;
   }
 
   triggerSlashTrail(duration = 0.42): void {
@@ -314,7 +324,7 @@ export class HengdaoWeapon {
   dispose(): void {
     this.scene.remove(this.trailMesh);
     this.trailGeo.dispose();
-    this.trailMat.dispose();
+    releaseMaterial(this.trailMat);
   }
 
   update(dt: number): void {
@@ -356,7 +366,7 @@ export class HengdaoWeapon {
         km.emissiveIntensity = 0.12 + this.morphLevel * 0.52;
       }
     }
-    this.trailMat.color.copy(activeColor);
+    setStrokeColor(this.trailMat, this.trailColor ?? activeColor);
 
     // Orbiting spirit shards
     if (this.morphLevel > 0.25) {
@@ -397,38 +407,38 @@ export class HengdaoWeapon {
     // Update 3D world-space ribbon blade trail (only active when drawn in hand!)
     if (this.sheathed) {
       this.trailActiveTimer = 0;
-      this.trailMat.opacity = 0;
+      this.trailStrength = 0;
+      this.trailMesh.visible = false;
       return;
     }
 
     this.baseMarker.getWorldPosition(this.tmpBase);
     this.tipMarker.getWorldPosition(this.tmpTip);
 
-    this.trailHistory.unshift({ base: this.tmpBase.clone(), tip: this.tmpTip.clone() });
-    if (this.trailHistory.length > TRAIL_SEGMENTS) {
+    this.trailHistory.unshift({ base: this.tmpBase.clone(), tip: this.tmpTip.clone(), at: this.elapsed });
+    while (this.trailHistory.length > TRAIL_SEGMENTS || this.elapsed - this.trailHistory[this.trailHistory.length - 1].at > TRAIL_SECONDS * 1.5) {
       this.trailHistory.pop();
     }
 
     if (this.trailActiveTimer > 0) {
       this.trailActiveTimer = Math.max(0, this.trailActiveTimer - dt);
     }
+    const target = this.trailActiveTimer > 0 ? 1 : this.morphLevel > 0.85 ? 0.45 : 0;
+    this.trailStrength = THREE.MathUtils.lerp(this.trailStrength, target, Math.min(1, dt * 14));
+    this.trailMat.uniforms.uStrength.value = this.trailStrength;
+    this.trailMesh.visible = this.trailStrength > 0.03 && this.trailHistory.length >= 2;
+    if (!this.trailMesh.visible) return;
 
-    const showTrail = this.trailActiveTimer > 0 || this.morphLevel > 0.85;
-    const targetAlpha = this.trailActiveTimer > 0 ? 0.65 : this.morphLevel > 0.85 ? 0.24 : 0;
-    this.trailMat.opacity = THREE.MathUtils.lerp(this.trailMat.opacity, showTrail ? targetAlpha : 0, Math.min(1, dt * 14));
-
-    if (this.trailHistory.length >= 2) {
-      let ptr = 0;
-      for (let i = 0; i < TRAIL_SEGMENTS; i++) {
-        const sample = this.trailHistory[Math.min(i, this.trailHistory.length - 1)];
-        this.trailPositions[ptr++] = sample.base.x;
-        this.trailPositions[ptr++] = sample.base.y;
-        this.trailPositions[ptr++] = sample.base.z;
-        this.trailPositions[ptr++] = sample.tip.x;
-        this.trailPositions[ptr++] = sample.tip.y;
-        this.trailPositions[ptr++] = sample.tip.z;
-      }
-      this.trailGeo.attributes.position.needsUpdate = true;
+    const position = this.trailGeo.attributes.position as THREE.BufferAttribute;
+    for (let i = 0; i < TRAIL_SEGMENTS; i++) {
+      const sample = this.trailHistory[Math.min(i, this.trailHistory.length - 1)];
+      const age = i >= this.trailHistory.length ? 1 : Math.min(1, (this.elapsed - sample.at) / TRAIL_SECONDS);
+      position.setXYZ(i * 2, sample.base.x, sample.base.y, sample.base.z);
+      position.setXYZ(i * 2 + 1, sample.tip.x, sample.tip.y, sample.tip.z);
+      this.trailUv.setX(i * 2, age);
+      this.trailUv.setX(i * 2 + 1, age);
     }
+    position.needsUpdate = true;
+    this.trailUv.needsUpdate = true;
   }
 }

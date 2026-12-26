@@ -22,6 +22,9 @@ import { sharedStyleUniforms } from '../../engine/stylizedShaders';
 import { EnemyEntity } from '../../game/enemyController';
 import type { GameApp } from '../../game/gameApp';
 
+/** From this damage multiplier on, a hit is drawn as a heavy one. */
+const HEAVY_HIT_MULT = 1.5;
+
 /** Who gets hit, for how much, and what happens when something dies. */
 export class DamageResolver {
   constructor(private readonly app: GameApp) {}
@@ -151,6 +154,7 @@ export class DamageResolver {
       const pDmg = basePosture * arch.postureDamageMult * dao.postureMult;
       const { justBroken } = this.app.enemies.applyPostureHit(enemy, pDmg);
       if (justBroken) {
+        this.app.vfx.hits.postureBreak(enemy.position, enemy.archetype.targetHeight);
         this.app.hitStop(0.09);
         sharedStyleUniforms.uImpactPulse.value = Math.max(sharedStyleUniforms.uImpactPulse.value, 0.82);
         this.app.cameraRig.addShake(0.32);
@@ -166,7 +170,14 @@ export class DamageResolver {
     }
 
     this.app.audio.playHit(res.isCrit);
-    this.app.vfx.spawnBurst(enemy.position.clone().add(new THREE.Vector3(0, 1.25, 0)), res.isCrit ? 0xfbbf24 : bladeCfg.colorHex, res.isCrit ? 12 : 6);
+    const height = enemy.archetype.targetHeight;
+    this.app.vfx.hits.hit({
+      at: enemy.position.clone().setY(enemy.position.y + height * 0.58),
+      dir: knock,
+      element,
+      strength: res.isCrit ? 'crit' : skillMult >= HEAVY_HIT_MULT ? 'heavy' : 'normal',
+      scale: THREE.MathUtils.clamp(height / 1.8, 0.8, 1.9),
+    });
 
     if (this.app.player.bladeForm === 0) {
       gainBladeSpirit(this.app.player, 12);
@@ -350,7 +361,7 @@ export class DamageResolver {
         this.app.player.mp = Math.min(this.app.player.maxMp, this.app.player.mp + outcome.mpGain);
         grantPartyElementalEnergy(this.app.partyRoster, this.app.player.classId, outcome.burstEnergyGain, 0);
         this.app.audio.playPerfectDodge();
-        this.app.vfx.spawnShockwave(this.app.playerPos, 3.2, 0x22d3ee, 0.35);
+        this.app.vfx.hits.dodge(this.app.playerPos, this.app.playerYaw);
         this.app.hud.spawnFloatingNumber(
           this.app.playerPos.clone().add(new THREE.Vector3(0, 2.4, 0)),
           signal === 'red' ? '✨ NÉ ĐÒN ĐỎ HOÀN MỸ!' : '✨ NÉ HOÀN MỸ!',
@@ -372,9 +383,9 @@ export class DamageResolver {
       this.app.player.mp = Math.min(this.app.player.maxMp, this.app.player.mp + outcome.mpGain);
       grantPartyElementalEnergy(this.app.partyRoster, this.app.player.classId, outcome.burstEnergyGain, 0);
       this.app.audio.playParryClash();
-      this.app.vfx.spawnParryClashBurst(this.app.playerPos);
+      this.app.vfx.spawnParryClashBurst(this.app.playerPos, this.app.playerYaw);
       this.app.hengdao?.triggerSlashTrail(0.65);
-      this.app.playerAnimator?.playOnce('attack2', 0.34, 1.8, 0.03);
+      this.app.playerAnimator?.playOnce('attack2', 0.34, 1.5, 0.03, 0.27);
       this.app.hud.spawnFloatingNumber(
         this.app.playerPos.clone().add(new THREE.Vector3(0, 2.55, 0)),
         '🛡️ PHẢN ĐÒN HOÀN MỸ!',
@@ -409,7 +420,7 @@ export class DamageResolver {
       this.app.cds.parry = PARRY_GUARD_BREAK_COOLDOWN;
       this.app.cds.invuln = 0;
       this.app.audio.playGuardBreak();
-      this.app.vfx.spawnGuardBreakShatter(this.app.playerPos);
+      this.app.vfx.spawnGuardBreakShatter(this.app.playerPos, this.app.playerYaw);
       this.app.cameraRig.addShake(0.38);
       this.app.hud.spawnFloatingNumber(
         this.app.playerPos.clone().add(new THREE.Vector3(0, 2.55, 0)),
@@ -481,7 +492,7 @@ export class DamageResolver {
     this.app.cameraRig.triggerCinematicZoom(0.58, -11, -1.7);
     this.app.cameraRig.addShake(0.48);
     this.app.hengdao?.triggerSlashTrail(1.0);
-    this.app.playerAnimator?.playOnce('attack3', 0.56, 1.25, 0.03);
+    this.app.playerAnimator?.playOnce('attack3', 0.56, 1.1, 0.03, 0.66);
     this.app.audio.playParryClash();
     this.app.audio.playElectricCrack();
 
@@ -499,9 +510,8 @@ export class DamageResolver {
     enemy.posture.posture = 0;
     enemy.posture.executedCount += 1;
 
-    this.app.vfx.spawnShockwave(enemy.position, 5.4, 0xfbbf24, 0.72);
     this.app.vfx.spawnHeavyWideSlashArc(this.app.playerPos, this.app.playerYaw, 0xfbbf24, 4.6, Math.PI * 1.15, 0.45);
-    this.app.vfx.spawnBurst(enemy.position.clone().add(new THREE.Vector3(0, 1.3, 0)), 0xfef08a, 28);
+    this.app.vfx.hits.execution(enemy.position, this.app.playerPos, enemy.archetype.targetHeight);
 
     const { killed } = this.app.enemies.damageEnemy(enemy, exec.damage, toEnemy);
     this.app.player.hp = Math.min(this.app.player.maxHp, this.app.player.hp + exec.healHp);

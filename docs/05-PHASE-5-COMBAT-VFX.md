@@ -25,7 +25,7 @@
 | Shader biên dịch giữa trận, một vòng đánh | 33 | 1 |
 | Nạp vùng núi lửa | 22,5 giây (lúc đang sửa, đã gồm nạp trước) | 7,3 giây |
 
-Bản exe, cửa sổ 1520×825, chơi bằng phím thật, không có quái: 75–98 FPS; lần mở thứ hai khung chậm nhất 22 ms.
+Bản exe, cửa sổ 1520×825, chạy, chém và né bằng phím thật, không có quái: 75–98 FPS (kỹ năng còn khóa theo nhiệm vụ nên chưa đo trên exe); lần mở thứ hai khung chậm nhất 22 ms.
 
 **Còn lại:** ở lần mở đầu tiên sau khi cài, trình duyệt biên dịch shader cho giao diện HTML và có thể khựng 0,1–0,3 giây khi một kiểu giao diện mới hiện ra. Trong lần thử exe, lần mở thứ hai không còn khung nào quá 50 ms.
 
@@ -67,16 +67,29 @@ Sét chỉ dành cho chiêu và hero có chủ đề lôi.
 
 ## 4. Các bước
 
-### Bước 5.1 · Nền tảng
+### Bước 5.1 · Nền tảng — xong 26/12/2026
 - Bộ phát hạt instanced: một lần vẽ cho mỗi loại hạt, dùng pool, không tạo mesh khi đánh (V10).
 - Một shader hiệu ứng chung: texture nhiễu cuộn, tan dần theo ngưỡng, dải ba tông màu, mềm theo độ sâu (V9).
 - Atlas nét vẽ (khói, lửa, lá, giọt nước, mảnh đá, vệt kiếm) sinh bằng code, cộng 12 texture CC0 đã có trong `public/textures/vfx`.
 - Trang thử hiệu ứng chỉ có ở bản dev: chọn hiệu ứng, tua thời gian, chụp ảnh.
 
-### Bước 5.2 · Đòn cơ bản và trúng đòn
+### Bước 5.2 · Đòn cơ bản và trúng đòn — xong 26/12/2026
 - Vệt chém bám đường đi thật của lưỡi đao (V6); chém nặng thêm nét mực.
 - Trúng đòn theo nguyên tố và độ mạnh: thường, chí mạng, phá thế (V7).
 - Đỡ, né hoàn mỹ, phá thế có hình riêng.
+
+**Kết quả 5.1 và 5.2** · [ảnh sau khi làm](images/phase5-sau-buoc-5-2.jpg)
+
+- **Animation bị cắt (lỗi mới tìm ra).** Đòn 1 vung ra sau lưng; đòn kết thúc và chuột phải dừng khi còn đang lấy đà, nên nhát chém không bao giờ hiện ra. Nay mỗi đòn phát từ ngay trước nhát chém (`data/attackSwings.ts`), dưới 0,12 giây sau khi bấm; vệt chém dùng cùng góc, độ nghiêng và thời điểm với lưỡi đao.
+- Hạt: một lần vẽ cho **mọi** loại, chuyển động tính trên GPU. Vệt chém, vòng sóng, vết nứt dùng lại mesh có sẵn. Chém, trúng đòn, đỡ, né, phá thế không tạo vật thể nào.
+- Mọi chỗ gọi `spawnShockwave` và `spawnBurst` cũng dùng hình mới.
+- Trang thử: chạy `npm run dev` rồi mở `http://localhost:4100/?fx` (thêm `&zone=snow_peaks` để đổi map).
+- Đánh 5 quái ở 1904×1072: đánh thường trung vị 15,6 ms (trước 22,2 ms), 95% khung dưới 25,7 ms, không biên dịch shader. Vẫn có 2 khung trên 80 ms khi giao diện mới hiện lần đầu.
+
+**Khác plan**
+- Không làm mềm theo độ sâu: cách này phải vẽ thêm một lượt độ sâu. Thay vào đó hạt được kéo về phía camera và dừng trên mặt đất.
+- Chưa dùng 12 texture CC0; atlas sinh bằng code đã đủ.
+- Tia báo đòn xanh/đỏ của địch để lại cho bước 5.5. Hạt năng lượng và sét của kỹ năng vẫn là hình cũ, thuộc bước 5.3.
 
 ### Bước 5.3 · Kỹ năng theo nguyên tố
 - `castSkill` chỉ nói "loại chiêu + nguyên tố"; bảng dữ liệu `data/vfx/skillVfx.ts` quyết định hình (V2).

@@ -19,6 +19,7 @@ import { resolveCircleCollisions } from '../../core/collision';
 import { triggerAerialPlunge } from '../../core/qinggongPhysics';
 import { getHeroSkillLevel, getScaledSkillStats, SkillSlotKey } from '../../core/skillForge';
 import { HERO_CLASSES } from '../../data/heroes/index';
+import { COMBO_SWINGS } from '../../data/attackSwings';
 import { BLADE_FORMS } from '../../data/bladeForms';
 import { EnemyEntity } from '../../game/enemyController';
 import type { GameApp } from '../../game/gameApp';
@@ -181,7 +182,8 @@ export class CombatSystem {
     this.app.lungeVel.copy(attackDir).multiplyScalar(cfg.lungeSpeed);
 
     this.app.avatar.drawWeaponToHand(3.2);
-    this.app.playerAnimator?.playOnce('attack3', cfg.animDurationSec, cfg.animSpeed, 0.08);
+    this.app.avatar.playSwing('cleave');
+    this.app.hengdao?.setTrailColor(this.app.player.bladeForm > 0 ? null : parseInt(cls.accentColor.slice(1), 16));
     this.app.hengdao?.triggerSlashTrail(0.95);
     this.app.audio.playSlash();
     this.app.audio.playElectricCrack();
@@ -256,14 +258,10 @@ export class CombatSystem {
     this.app.lungeVel.copy(attackDir).multiplyScalar(isFinisher ? finCfg.lungeSpeed : 4.8);
 
     const comboMult = finCfg.hitMultipliers[hitIdx] ?? 1.0;
-    const anim = isFinisher ? 'attack3' : hitIdx % 2 === 0 ? 'attack1' : 'attack2';
+    const swing = COMBO_SWINGS[hitIdx] ?? 'crossLeft';
     this.app.avatar.drawWeaponToHand(2.8);
-    this.app.playerAnimator?.playOnce(
-      anim,
-      isFinisher ? finCfg.animDurationSec : 0.34,
-      isFinisher ? finCfg.animSpeed : 1.65,
-      0.06
-    );
+    this.app.avatar.playSwing(swing);
+    this.app.hengdao?.setTrailColor(this.app.player.bladeForm > 0 ? null : parseInt(cls.accentColor.slice(1), 16));
     this.app.hengdao?.triggerSlashTrail(isFinisher ? 0.85 : 0.48);
     this.app.audio.playSlash();
 
@@ -276,14 +274,15 @@ export class CombatSystem {
         slashColor,
         effectiveRange,
         finCfg.vfxArcSpanRad,
-        finCfg.vfxDurationSec
+        finCfg.vfxDurationSec,
+        swing
       );
-      this.app.vfx.spawnThunderAuraBurst(this.app.playerPos, this.app.player.bladeForm === 2 ? 0xa855f7 : 0x38bdf8);
-      this.app.audio.playElectricCrack();
+      this.app.vfx.blade.spawnFinisherDebris(this.app.playerPos, attackDir, effectiveRange, cls.element);
+      if (cls.element === 'Loi') this.app.audio.playElectricCrack();
       this.app.cameraRig.addShake(0.18);
       this.app.damage.applyConeMeleeDamage(effectiveRange, finCfg.coneAngleRad, comboMult, cls.element);
     } else {
-      this.app.vfx.spawnSlashArc(this.app.playerPos, this.app.playerYaw, slashColor, effectiveRange);
+      this.app.vfx.spawnSlashArc(this.app.playerPos, this.app.playerYaw, slashColor, effectiveRange, swing);
       this.app.damage.applyConeMeleeDamage(effectiveRange, Math.PI * 0.84, comboMult, cls.element);
     }
 
@@ -403,7 +402,7 @@ export class CombatSystem {
         break;
       }
       case 'projectile_aoe': {
-        this.app.playerAnimator?.playOnce('attack3', 0.4, 1.55);
+        this.app.playerAnimator?.playOnce('attack3', 0.4, 1.3, 0.05, 0.7);
         this.app.lungeVel.copy(dir).multiplyScalar(5.0);
         this.app.audio.playCast();
         this.app.audio.playElectricCrack();
@@ -498,7 +497,7 @@ export class CombatSystem {
         break;
       }
       case 'water_surge': {
-        this.app.playerAnimator?.playOnce('attack3', 0.42, 1.5);
+        this.app.playerAnimator?.playOnce('attack3', 0.42, 1.3, 0.05, 0.7);
         this.app.lungeVel.copy(dir).multiplyScalar(4.8);
         this.app.audio.playCast();
         this.app.vfx.spawnShockwave(this.app.playerPos, 4.8, skill.colorHex, 0.52);
@@ -517,7 +516,7 @@ export class CombatSystem {
         break;
       }
       case 'earth_slam': {
-        this.app.playerAnimator?.playOnce('attack3', 0.5, 1.45);
+        this.app.playerAnimator?.playOnce('attack3', 0.5, 1.25, 0.05, 0.68);
         this.app.audio.playBreakthrough();
         this.app.cameraRig.addShake(0.36);
         this.app.vfx.spawnShockwave(this.app.playerPos, skill.radius, skill.colorHex, 0.62);

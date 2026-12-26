@@ -34,7 +34,6 @@ import { BGM_PATHS, SFX_PATHS, SynthAudio } from '../src/engine/audioSystem';
 import { buildInstancedFlora } from '../src/engine/instancedFlora';
 import { getZoneGrassPalette } from '../src/engine/instancedGrass';
 import { createAbyssArmorBreakerUltimate, createAbyssalEmpressDomainUltimate, createAmethystBladeSanctumUltimate, createBikiniTidalBloomUltimate, createBloodMoonUltimate, createCatFlashDanceUltimate, createDragonEmperorSealUltimate, createDreamButterflyStormUltimate, createFrostDomainUltimate, createGoldenMeteorUltimate, createKimonoIaidoUltimate, createLotusBloomUltimate, createMidnightCatInfernoUltimate, createNineTailFoxFireUltimate, createOceanBreezeVortexUltimate, createPhoenixEmpressAscensionUltimate, createPhoenixFlameUltimate, createSakuraCharmTempestUltimate, createShadowVelvetStormUltimate, createStarlightRainUltimate, createSunflowerRadianceUltimate, createTropicalWaveUltimate, createWaterDragonUltimate } from '../src/engine/shaderVfx';
-import { createShaderShockwave, createShaderSlashArc } from '../src/engine/vfx/shaderPrimitives';
 import { getLanguage, getRealmLabel, setLanguage, toggleLanguage, tr } from '../src/core/i18n';
 import {
   createInitialWardrobeState,
@@ -1412,8 +1411,6 @@ describe('Thanh Van Bi Canh 3D - Core RPG Engine & Transforming Hengdao', () => 
   it('constructs and animates all GLSL Shader VFX & unique Heroine Ultimate effects cleanly', () => {
     const pos = new THREE.Vector3(2, 0, -3);
     const handles = [
-      createShaderSlashArc(pos, 0.5, 0x38bdf8, 3.0),
-      createShaderShockwave(pos, 0, 5.0, 0xf97316),
       createFrostDomainUltimate(pos, 0, 9.0),
       createPhoenixFlameUltimate(pos, 0, 9.2),
       createLotusBloomUltimate(pos, 0, 9.0),
@@ -1843,19 +1840,6 @@ describe('Thanh Van Bi Canh 3D - Core RPG Engine & Transforming Hengdao', () => 
     expect(LMB_FINISHER_WIDE_CONFIG.rangeBonus).toBeGreaterThanOrEqual(2.5);
     expect(LMB_FINISHER_WIDE_CONFIG.coneAngleRad).toBeGreaterThan(Math.PI);
     expect(LMB_FINISHER_WIDE_CONFIG.damageMultiplier).toBeGreaterThanOrEqual(1.8);
-
-    const fx = createShaderSlashArc(
-      new THREE.Vector3(0, 0, 0),
-      0,
-      0x38bdf8,
-      5.5,
-      0.06,
-      LMB_FINISHER_WIDE_CONFIG.vfxArcSpanRad,
-      LMB_FINISHER_WIDE_CONFIG.vfxDurationSec,
-      0.34
-    );
-    expect(fx.duration).toBeCloseTo(LMB_FINISHER_WIDE_CONFIG.vfxDurationSec, 3);
-    expect(() => fx.update(0.5, 0.016)).not.toThrow();
   });
 
   it('registers all 13 active long-legged Sketchfab heroines (8 Batch-4 + 5 Batch-3) at the front of the 53-hero roster and migrates retired IDs safely', () => {
