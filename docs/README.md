@@ -14,7 +14,7 @@ Thư mục này chứa review toàn cảnh game `01-TongMonTruTinh/web-3d-rpg` v
 | [02-PHASE-2-REFACTOR.md](02-PHASE-2-REFACTOR.md) | Tách `gameApp.ts` 5661 dòng thành 6 system | 2–3 tuần |
 | [03-PHASE-3-MAP-REWORK.md](03-PHASE-3-MAP-REWORK.md) | Mỗi zone 1 signature mechanic · 9,999 dungeon → 500 handcraft + roguelite | 2–4 tuần |
 | [04-PHASE-4-VISUAL-UNIFY.md](04-PHASE-4-VISUAL-UNIFY.md) | Toon shader · volumetric god rays · outfit filter preset | 1 tháng |
-| [05-PHASE-5-COMBAT-VFX.md](05-PHASE-5-COMBAT-VFX.md) | Sửa giật khung hình (đã xong) · làm lại hiệu ứng chiến đấu theo ngũ hành (xong 5.1–5.3) | — |
+| [05-PHASE-5-COMBAT-VFX.md](05-PHASE-5-COMBAT-VFX.md) | Sửa giật khung hình (đã xong) · làm lại hiệu ứng chiến đấu theo ngũ hành (đã xong) | — |
 | [BENCHMARK-REFERENCE-GAMES.md](BENCHMARK-REFERENCE-GAMES.md) | Phân tích chi tiết 7 game tham khảo và bài học áp dụng | — |
 | [TECH-DEBT-INVENTORY.md](TECH-DEBT-INVENTORY.md) | Danh sách nợ kỹ thuật cụ thể theo file · dòng · severity | — |
 
@@ -46,3 +46,4 @@ Prompt copy-paste để chạy từng bước bằng Claude Code: [PROMPTS.md](P
 | 2026-12-26 | Thêm Phase 5: kết quả sửa giật khung hình và kế hoạch làm lại hiệu ứng chiến đấu |
 | 2026-12-26 | Phase 5.1–5.2: nền tảng hiệu ứng nét mực, chém và trúng đòn theo nguyên tố, sửa animation chém bị cắt |
 | 2026-12-26 | Phase 5.3: 159 kỹ năng ra đúng nguyên tố, sét chỉ còn ở hệ Lôi, giảm khựng khi đánh lần đầu |
+| 2026-12-26 | Phase 5.4–5.6: 36 tuyệt kỹ mới, cảnh báo đỏ/xanh theo địa hình, mức hiệu ứng trong menu, chữ sát thương hết gây khựng |

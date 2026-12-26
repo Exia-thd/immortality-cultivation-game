@@ -10,6 +10,8 @@ import { setAtmosphereDirectOutput } from '../../engine/atmosphere';
 import { createColorGradePass, createInkEdgePass, GodRaysPass } from '../../engine/postEffects';
 import { sharedStyleUniforms } from '../../engine/stylizedShaders';
 import { updateCharacterVisibility } from '../../engine/toonCharacter';
+import { EFFECT_LEVELS, loadEffectSettings, saveEffectSettings } from '../../engine/vfx/effectSettings';
+import { viewDistance } from '../../engine/vfx/stroke/strokeMaterials';
 import { GraphicsQualityPreset, TimeOfDayMode } from '../../engine/worldTypes';
 import type { GameApp } from '../../game/gameApp';
 
@@ -42,6 +44,7 @@ function limitAoToSolids(pass: GTAOPass, scene: THREE.Scene): void {
 
 /** Post-processing chain, quality presets, HDRI sky and resizing. */
 export class RenderSystem {
+  private readonly effects = loadEffectSettings();
   composer: EffectComposer | null = null;
   gtaoPass: GTAOPass | null = null;
   bloomPass: UnrealBloomPass | null = null;
@@ -108,6 +111,8 @@ export class RenderSystem {
   }
 
   renderScene(): void {
+    if (this.effects.calm) sharedStyleUniforms.uImpactPulse.value = 0;
+    viewDistance.value = this.app.camera.position.distanceTo(this.app.playerPos);
     updateCharacterVisibility(this.app.camera, this.app.graphicsQuality !== 'fast');
     if (this.app.graphicsQuality === 'ultra' || this.app.graphicsQuality === 'balanced') {
       this.ensureUltraComposer();
@@ -146,7 +151,7 @@ export class RenderSystem {
           ? Math.min(rawDpr, 1.15)
           : 1.0;
     setAtmosphereDirectOutput(this.app.graphicsQuality === 'fast');
-    this.app.vfx.particles.density = this.app.graphicsQuality === 'fast' ? 0.6 : 1;
+    this.applyEffectSettings();
     this.app.renderer.setPixelRatio(targetDpr);
     this.app.renderer.shadowMap.enabled = this.app.graphicsQuality !== 'fast';
     if (this.app.graphicsQuality !== 'fast') {
@@ -165,6 +170,24 @@ export class RenderSystem {
       };
       this.app.hud.showToast(msg[this.app.graphicsQuality]);
     }
+  }
+
+  private applyEffectSettings(): void {
+    this.app.vfx.configure(this.effects, this.app.graphicsQuality === 'fast' ? 0.6 : 1);
+    this.app.cameraRig.shakeScale = this.effects.calm ? 0.2 : 1;
+    this.app.hud.setEffectLabels(this.effects);
+  }
+
+  cycleEffectLevel(): void {
+    this.effects.level = EFFECT_LEVELS[(EFFECT_LEVELS.indexOf(this.effects.level) + 1) % EFFECT_LEVELS.length];
+    saveEffectSettings(this.effects);
+    this.applyEffectSettings();
+  }
+
+  toggleCalmEffects(): void {
+    this.effects.calm = !this.effects.calm;
+    saveEffectSettings(this.effects);
+    this.applyEffectSettings();
   }
 
   toggleGraphicsQuality(): GraphicsQualityPreset {

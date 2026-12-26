@@ -50,7 +50,7 @@ export class EnemySkills {
           enemy.chargeHitPlayer = false;
           this.manager.vfx.spawnSlashArc(enemy.position, aimYaw, 0x38bdf8, 2.4);
         },
-        0x38bdf8
+        { signal: 'blue' }
       );
       return true;
     }
@@ -69,10 +69,8 @@ export class EnemySkills {
           origin: enemy.position.clone().add(new THREE.Vector3(0, 1.15, 0)),
           direction: new THREE.Vector3(Math.sin(a), 0, Math.cos(a)),
           speed: 13.0,
-          fromPlayer: false,
           damage: Math.round(enemy.attack * 0.8),
           element: 'Moc',
-          color: 0x10b981,
           radius: 0.24,
         });
       }
@@ -120,11 +118,11 @@ export class EnemySkills {
                   callbacks.onSkillHitPlayer(dmg, 'Loi', 'red', enemy);
                 }
               },
-              0xef4444
+              { signal: 'red', element: 'Loi' }
             );
           }
         },
-        0x38bdf8
+        { signal: 'blue' }
       );
       return true;
     }
@@ -143,10 +141,8 @@ export class EnemySkills {
           origin: enemy.position.clone().add(new THREE.Vector3(0, 1.4, 0)),
           direction: new THREE.Vector3(Math.sin(a), 0, Math.cos(a)),
           speed: 14.5,
-          fromPlayer: false,
           damage: Math.round(enemy.attack * 0.85),
           element: 'Thuy',
-          color: 0x38bdf8,
           radius: 0.25,
         });
       }
@@ -162,7 +158,7 @@ export class EnemySkills {
             callbacks.onSkillHitPlayer(dmg, 'Thuy', 'red', enemy);
           }
         },
-        0xef4444
+        { signal: 'red', element: 'Thuy' }
       );
       return true;
     }
@@ -210,7 +206,7 @@ export class EnemySkills {
         () => {
           if (enemy.state === 'dead') return;
           const poolCenter = origin.clone().add(new THREE.Vector3(Math.sin(aimYaw) * 3.4, 0, Math.cos(aimYaw) * 3.4));
-          this.manager.vfx.spawnHazardPool(poolCenter, 2.5, 4.0, Math.round(enemy.attack * 0.36), 0x22c55e, 'Moc');
+          this.manager.vfx.spawnHazardPool(poolCenter, 2.5, 4.0, Math.round(enemy.attack * 0.36), 'Moc');
           const toP = new THREE.Vector3(playerPos.x - origin.x, 0, playerPos.z - origin.z);
           if (toP.length() <= coneRad) {
             const fwd = new THREE.Vector3(Math.sin(aimYaw), 0, Math.cos(aimYaw));
@@ -220,7 +216,7 @@ export class EnemySkills {
             }
           }
         },
-        0xef4444
+        { signal: 'red', element: 'Moc' }
       );
       return true;
     }
@@ -247,7 +243,7 @@ export class EnemySkills {
         () => {
           // Resolved on landing in 'leaping' state!
         },
-        0xef4444
+        { signal: 'red', element: 'Tho' }
       );
       return true;
     }
@@ -282,7 +278,7 @@ export class EnemySkills {
               callbacks.onSkillHitPlayer(dmg, 'Ma', 'red', enemy);
             }
           },
-          0xf43f5e
+          { signal: 'red', element: 'Ma' }
         );
         return true;
       } else {
@@ -299,10 +295,8 @@ export class EnemySkills {
             origin: enemy.position.clone().add(new THREE.Vector3(0, 1.3, 0)),
             direction: new THREE.Vector3(Math.sin(a), 0, Math.cos(a)),
             speed: 12.2,
-            fromPlayer: false,
             damage: Math.round(enemy.attack * 0.82),
             element: 'Ma',
-            color: 0xf43f5e,
             radius: 0.26,
           });
         }
@@ -334,7 +328,7 @@ export class EnemySkills {
               callbacks.onSkillHitPlayer(dmg, 'Tho', 'red', enemy);
             }
           },
-          0xef4444
+          { signal: 'red', element: 'Tho' }
         );
         return true;
       } else {
@@ -363,7 +357,7 @@ export class EnemySkills {
             enemy.chargeTimer = 0.56;
             enemy.chargeHitPlayer = false;
           },
-          0xef4444
+          { signal: 'red' }
         );
         return true;
       }
@@ -412,9 +406,9 @@ export class EnemySkills {
             if (Math.hypot(playerPos.x - pos.x, playerPos.z - pos.z) <= rad + 0.3) {
               callbacks.onSkillHitPlayer(dmg, 'Ma', 'red', enemy);
             }
-            this.manager.vfx.spawnHazardPool(pos, rad, 4.2, Math.round(enemy.attack * 0.35), 0xa855f7, 'Ma');
+            this.manager.vfx.spawnHazardPool(pos, rad, 4.2, Math.round(enemy.attack * 0.35), 'Ma');
           },
-          0xc084fc
+          { signal: 'red', element: 'Ma' }
         );
         return true;
       } else {
@@ -432,10 +426,8 @@ export class EnemySkills {
             direction: new THREE.Vector3(Math.sin(a), 0, Math.cos(a)),
             speed: 8.2,
             homingStrength: 2.1,
-            fromPlayer: false,
             damage: Math.round(enemy.attack * 0.9),
             element: 'Ma',
-            color: 0xc084fc,
             radius: 0.32,
             life: 3.1,
           });
@@ -497,7 +489,7 @@ export class EnemySkills {
             enemy.chargeTimer = 0.6;
             enemy.chargeHitPlayer = false;
           },
-          0xef4444
+          { signal: 'red' }
         );
         return true;
       } else {
@@ -518,7 +510,7 @@ export class EnemySkills {
               callbacks.onSkillHitPlayer(dmg, 'Tho', 'red', enemy);
             }
           },
-          0xef4444
+          { signal: 'red', element: 'Tho' }
         );
         return true;
       }
@@ -596,7 +588,7 @@ export class EnemySkills {
               }
             }
           },
-          0xf43f5e
+          { signal: 'red', element: 'Ma' }
         );
         return true;
       } else if (moveIdx === 1) {
@@ -620,7 +612,7 @@ export class EnemySkills {
           () => {
             // Damage & shockwaves resolved cleanly on boss landing!
           },
-          0xf97316
+          { signal: 'red', element: 'Tho' }
         );
         return true;
       } else if (moveIdx === 2) {
@@ -649,7 +641,7 @@ export class EnemySkills {
                 callbacks.onSkillHitPlayer(dmg, 'Loi', 'red', enemy);
               }
             },
-            0xe879f9
+            { signal: 'red', element: 'Loi' }
           );
         }
         return true;
@@ -667,10 +659,8 @@ export class EnemySkills {
             origin: enemy.position.clone().add(new THREE.Vector3(0, 1.85, 0)),
             direction: new THREE.Vector3(Math.cos(a), 0, Math.sin(a)),
             speed: difficulty === 'dia_nguc' ? 11.4 : 9.8,
-            fromPlayer: false,
             damage: Math.round(enemy.attack * 0.92),
             element: 'Ma',
-            color: 0xf43f5e,
             radius: 0.36,
           });
         }
@@ -682,10 +672,8 @@ export class EnemySkills {
               direction: new THREE.Vector3(Math.sin(a), 0, Math.cos(a)),
               speed: 8.0,
               homingStrength: 2.2,
-              fromPlayer: false,
               damage: Math.round(enemy.attack * 1.05),
               element: 'Ma',
-              color: 0xc084fc,
               radius: 0.4,
               life: 3.4,
             });
@@ -711,9 +699,9 @@ export class EnemySkills {
               if (Math.hypot(playerPos.x - p.x, playerPos.z - p.z) <= rad + 0.3) {
                 callbacks.onSkillHitPlayer(dmg, 'Hoa', 'red', enemy);
               }
-              this.manager.vfx.spawnHazardPool(p, rad, 5.2, Math.round(enemy.attack * 0.42), 0xf97316, 'Hoa');
+              this.manager.vfx.spawnHazardPool(p, rad, 5.2, Math.round(enemy.attack * 0.42), 'Hoa');
             },
-            0xf97316
+            { signal: 'red', element: 'Hoa' }
           );
         }
         return true;
@@ -746,7 +734,7 @@ export class EnemySkills {
             callbacks.onSkillHitPlayer(dmg, 'Hoa', 'red', enemy);
           }
         },
-        0xef4444
+        { signal: 'red', element: 'Hoa' }
       );
     } else if (enemy.eliteAffix === 'thiet_giap') {
       callbacks.onSkillCallout(enemy.position, '🛡️ Thiết Bích Phản Chấn!', '#fbbf24');
@@ -760,7 +748,7 @@ export class EnemySkills {
             callbacks.onSkillHitPlayer(dmg, 'Tho', 'red', enemy);
           }
         },
-        0xfbbf24
+        { signal: 'red', element: 'Tho' }
       );
     } else if (enemy.eliteAffix === 'toc_hanh') {
       callbacks.onSkillCallout(enemy.position, '⚡ Hư Ảnh Lôi Địa!', '#22d3ee');
@@ -777,7 +765,7 @@ export class EnemySkills {
               callbacks.onSkillHitPlayer(dmg, 'Loi', 'red', enemy);
             }
           },
-          0x22d3ee
+          { signal: 'red', element: 'Loi' }
         );
       }
     } else if (enemy.eliteAffix === 'huyet_thuc') {
@@ -795,7 +783,7 @@ export class EnemySkills {
             }
           }
         },
-        0xc084fc
+        { signal: 'red', element: 'Ma' }
       );
     }
   }

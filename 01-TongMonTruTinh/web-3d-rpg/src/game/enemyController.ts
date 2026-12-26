@@ -768,10 +768,8 @@ export class EnemyManager {
                 origin: enemy.position.clone().add(new THREE.Vector3(0, enemy.archetype.isBoss ? 2.0 : 1.35, 0)),
                 direction: new THREE.Vector3(Math.sin(a), 0, Math.cos(a)),
                 speed: enemy.archetype.isBoss ? 13.5 : 11.0,
-                fromPlayer: false,
                 damage: enemy.attack,
                 element: enemy.archetype.element,
-                color: enemy.archetype.isBoss ? 0xf43f5e : 0xa855f7,
                 radius: enemy.archetype.isBoss ? 0.42 : 0.29,
               });
             }

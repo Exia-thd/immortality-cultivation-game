@@ -1,5 +1,6 @@
 import * as THREE from 'three';
-import { strokeRandom } from './palette';
+import { easeOut, grid, MeshPool, type PoolItem } from './MeshPool';
+import { INK, strokeRandom } from './palette';
 import { createArcMaterial, createLinkMaterial, createRingMaterial, createStripMaterial, LINK_BENDS, setStrokeColor } from './strokeMaterials';
 
 export interface ArcOptions {
@@ -83,54 +84,25 @@ export interface LinkOptions {
 
 type GroundFn = (x: number, z: number) => number;
 
-interface Item {
-  mesh: THREE.Mesh;
-  mat: THREE.ShaderMaterial;
-  busy: boolean;
-  held: boolean;
-  time: number;
-  duration: number;
-  step: (t: number, dt: number) => void;
-}
-
 const ARC_STEPS = 48;
 const RING_STEPS = 40;
 const RING_BANDS = 4;
 const STRIP_STEPS = 24;
 const LIFT = 0.09;
 
-/** Flat grid with uv; positions are filled in later. */
-function grid(cols: number, rows: number): THREE.BufferGeometry {
-  const uv: number[] = [];
-  const index: number[] = [];
-  for (let i = 0; i <= cols; i++) for (let j = 0; j <= rows; j++) uv.push(i / cols, j / rows);
-  for (let i = 0; i < cols; i++) {
-    for (let j = 0; j < rows; j++) {
-      const a = i * (rows + 1) + j;
-      const b = a + rows + 1;
-      index.push(a, b, a + 1, b, b + 1, a + 1);
-    }
-  }
-  const geo = new THREE.BufferGeometry();
-  geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array((uv.length / 2) * 3), 3));
-  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
-  geo.setIndex(index);
-  return geo;
-}
-
-const easeOut = (t: number): number => 1 - Math.pow(1 - THREE.MathUtils.clamp(t, 0, 1), 3);
-
-/** Reused meshes for blade arcs, ground rings and ground cuts. The oldest one is taken over when all are busy. */
-export class StrokePool {
-  readonly root = new THREE.Group();
-  private readonly arcs: Item[] = [];
-  private readonly rings: Item[] = [];
-  private readonly strips: Item[] = [];
-  private readonly links: Item[] = [];
-  private readonly all: Item[] = [];
+/** Blade arcs, ground rings, ground cuts and lines. */
+export class StrokePool extends MeshPool {
+  /** The dark strokes under the coloured ones; off at the lowest effect level. */
+  ink = true;
+  /** Lightning that changes its path while it lasts; off when the player asks for fewer flashes. */
+  flicker = true;
+  private readonly arcs: PoolItem[] = [];
+  private readonly rings: PoolItem[] = [];
+  private readonly strips: PoolItem[] = [];
+  private readonly links: PoolItem[] = [];
 
   constructor(private readonly groundY: GroundFn) {
-    this.root.name = 'StrokePool';
+    super('StrokePool');
     const arcGeo = grid(ARC_STEPS, 1);
     for (let i = 0; i < 18; i++) this.arcs.push(this.add(arcGeo, createArcMaterial()));
     for (let i = 0; i < 14; i++) this.rings.push(this.add(grid(RING_STEPS, RING_BANDS), createRingMaterial()));
@@ -139,39 +111,12 @@ export class StrokePool {
     for (let i = 0; i < 28; i++) this.links.push(this.add(linkGeo, createLinkMaterial()));
   }
 
-  get active(): number {
-    return this.all.filter((i) => i.busy).length;
-  }
-
-  private add(geo: THREE.BufferGeometry, mat: THREE.ShaderMaterial): Item {
-    const mesh = new THREE.Mesh(geo, mat);
-    mesh.visible = false;
-    mesh.frustumCulled = false;
-    mesh.rotation.order = 'YXZ';
-    this.root.add(mesh);
-    const item: Item = { mesh, mat, busy: false, held: false, time: 0, duration: 0, step: () => undefined };
-    this.all.push(item);
-    return item;
-  }
-
-  private take(items: Item[], delay: number, duration: number, step: Item['step']): Item {
-    let item = items.find((i) => !i.busy);
-    if (!item) {
-      const free = items.filter((i) => !i.held);
-      item = (free.length ? free : items).reduce((a, b) => (b.time / b.duration > a.time / a.duration ? b : a));
-      if (item.held) this.release(item.mesh);
-    }
-    item.busy = true;
-    item.held = false;
-    item.time = -delay;
-    item.duration = duration;
-    item.step = step;
-    item.mat.uniforms.uSeed.value = strokeRandom();
-    item.mesh.visible = delay <= 0;
-    return item;
+  private skipped(o: { color: number; glow?: number }): boolean {
+    return !this.ink && o.color === INK && o.glow === 0;
   }
 
   arc(o: ArcOptions): void {
+    if (this.skipped(o)) return;
     const sweep = o.sweep ?? 0.12;
     const fade = o.fade ?? 0.2;
     const forward = new THREE.Vector3(Math.sin(o.yaw), 0, Math.cos(o.yaw)).multiplyScalar(o.drift ?? 0);
@@ -201,16 +146,7 @@ export class StrokePool {
     return item.mesh;
   }
 
-  release(mesh: THREE.Object3D): void {
-    const item = this.all.find((i) => i.mesh === mesh);
-    if (!item) return;
-    item.busy = false;
-    item.held = false;
-    mesh.visible = false;
-    if (mesh.parent !== this.root) this.root.add(mesh);
-  }
-
-  private poseArc(item: Item, o: ArcOptions): void {
+  private poseArc(item: PoolItem, o: ArcOptions): void {
     const u = item.mat.uniforms;
     u.uFrom.value = o.from;
     u.uTo.value = o.to;
@@ -254,6 +190,7 @@ export class StrokePool {
   }
 
   strip(o: StripOptions): void {
+    if (this.skipped(o)) return;
     const sweep = o.sweep ?? 0.16;
     const hold = o.hold ?? 0.2;
     const fade = o.fade ?? 0.45;
@@ -286,6 +223,7 @@ export class StrokePool {
   }
 
   link(o: LinkOptions): void {
+    if (this.skipped(o)) return;
     const sweep = o.sweep ?? 0.08;
     const hold = o.hold ?? 0.1;
     const fade = o.fade ?? 0.18;
@@ -298,7 +236,7 @@ export class StrokePool {
       u.uTail.value = o.follow ? out * 1.1 - 0.13 : -0.13;
       u.uErode.value = o.follow ? out * 0.4 : Math.pow(out, 1.2) * 1.5;
       // Lightning jumps to a new path a few times while it lasts.
-      if (o.jag && t > sweep + flickers * 0.07) {
+      if (o.jag && this.flicker && t > sweep + flickers * 0.07) {
         flickers++;
         u.uSeed.value = (seed + flickers * 0.618) % 1;
       }
@@ -316,23 +254,5 @@ export class StrokePool {
     u.uBow.value = o.bow ?? 0;
     item.mesh.renderOrder = o.order ?? 5;
     item.step(0, 0);
-  }
-
-  update(dt: number): void {
-    for (const item of this.all) {
-      if (!item.busy) continue;
-      item.time += dt;
-      if (item.time < 0) continue;
-      if (item.time >= item.duration) {
-        this.release(item.mesh);
-        continue;
-      }
-      item.mesh.visible = true;
-      item.step(item.time, dt);
-    }
-  }
-
-  clear(): void {
-    for (const item of this.all) if (item.busy) this.release(item.mesh);
   }
 }

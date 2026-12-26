@@ -112,7 +112,7 @@ export class WorldSystem {
       }
 
       this.app.lockedEnemy = null;
-      this.app.activeThunderStorms.length = 0;
+      this.app.ultimates.cancel();
       this.app.charge.cancelChargeSkill(true);
       this.app.cameraRig.setLockTarget(null);
       this.app.cameraRig.clearOccluders();
@@ -376,7 +376,7 @@ export class WorldSystem {
 
       // Cleanly dispose previous map, camera occluders, projectiles, telegraphs, pools, loot & enemies
       this.app.lockedEnemy = null;
-      this.app.activeThunderStorms.length = 0;
+      this.app.ultimates.cancel();
       this.app.charge.cancelChargeSkill(true);
       this.app.cameraRig.setLockTarget(null);
       this.app.cameraRig.clearOccluders();

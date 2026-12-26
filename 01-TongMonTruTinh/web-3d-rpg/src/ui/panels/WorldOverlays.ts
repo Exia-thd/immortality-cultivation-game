@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { ELEMENT_BADGES } from '../../core/genshinMechanics';
 import { EnemyEntity } from '../../game/enemyController';
 import type { HudManager } from '../hudManager';
-import { FloatingText } from '../hudManager';
+import { FloatingTexts } from './FloatingTexts';
 
 const ENEMY_BAR_LIFT = '-100%';
 
@@ -14,7 +14,7 @@ function screenTransform(proj: THREE.Vector3, w: number, h: number, lift: string
 /** Enemy bars, floating numbers, lock reticle and toasts. */
 export class WorldOverlays {
   readonly activeToasts: Array<{ key: string; el: HTMLDivElement; timer: number }> = [];
-  readonly floatingTexts: FloatingText[] = [];
+  readonly floatingTexts = new FloatingTexts();
   readonly enemyBarMap = new Map<
     string,
     {
@@ -35,18 +35,8 @@ export class WorldOverlays {
   constructor(private readonly hud: HudManager) {}
 
   spawnFloatingNumber(worldPos: THREE.Vector3, text: string, color = '#ffffff', size = 18): void {
-    const el = document.createElement('div');
-    el.className = 'damage-float';
-    el.textContent = text;
-    el.style.color = color;
-    el.style.fontSize = `${size}px`;
-    this.hud.worldLayer.appendChild(el);
-    this.floatingTexts.push({
-      el,
-      worldPos: worldPos.clone(),
-      age: 0,
-      maxAge: 0.9,
-    });
+    if (!this.floatingTexts.canvas.isConnected) this.hud.worldLayer.append(this.floatingTexts.canvas);
+    this.floatingTexts.add(worldPos, text, color, size);
   }
 
   /**
@@ -60,19 +50,10 @@ export class WorldOverlays {
     box.inert = true;
     const icons = ['⚡💧🔥🌿❄️🌑🪨⚔️', '💥☠️💔🩸🛡️🔱🗡️✨', '🌺🌸🌊💚🌟👁️🦊🐉'];
     const texts = ['CRIT 0123456789!', 'ĐÓNG BĂNG · BỐC HƠI · QUÁ TẢI', 'HỒI TOÀN ĐỘI +HP ×2.0', ...icons];
-    const floats: HTMLElement[] = [];
     // The sizes used by damage, skills and reactions.
-    [13, 16, 17, 18, 19, 20, 22].forEach((size, i) => {
-      texts.forEach((text, j) => {
-        const el = document.createElement('div');
-        el.className = 'damage-float';
-        el.textContent = text;
-        el.style.cssText = `color:#fbbf24;font-size:${size}px`;
-        el.dataset.at = `translate3d(${20 + j * 190}px, ${20 + i * 40}px, 0)`;
-        floats.push(el);
-        box.append(el);
-      });
-    });
+    const sizes = [13, 16, 17, 18, 19, 20, 22];
+    const texts2d = new FloatingTexts();
+    box.append(texts2d.canvas);
     const bar = document.createElement('div');
     bar.className = 'enemy-hp-float posture-broken';
     bar.innerHTML = '<div class="enemy-hp-name">Yêu <span class="enemy-aura-badge">🔥💔</span></div><div class="enemy-hp-bar"><div class="enemy-hp-fill" style="width:60%"></div></div><div class="enemy-posture-bar"><div class="enemy-posture-fill broken" style="width:80%"></div></div>';
@@ -86,10 +67,7 @@ export class WorldOverlays {
     // Moving and fading, as in the game: each state of a layer has its own path in the browser.
     for (let frame = 0; frame < 6; frame++) {
       if (frame === 3) this.litStates(hud);
-      floats.forEach((el) => {
-        el.style.transform = `${el.dataset.at} translate(0, ${-frame * 2}px)`;
-        el.style.opacity = String(1 - frame * 0.12);
-      });
+      texts2d.prime(texts, sizes);
       await new Promise<void>((r) => requestAnimationFrame(() => r()));
     }
     box.remove();
@@ -143,24 +121,7 @@ export class WorldOverlays {
       this.hud.lockReticleEl.classList.add('hidden');
     }
 
-    for (let i = this.floatingTexts.length - 1; i >= 0; i--) {
-      const f = this.floatingTexts[i];
-      f.age += dt;
-      f.worldPos.y += dt * 1.45;
-      if (f.age >= f.maxAge) {
-        f.el.remove();
-        this.floatingTexts.splice(i, 1);
-        continue;
-      }
-      proj.copy(f.worldPos).project(camera);
-      if (proj.z > 1) {
-        f.el.style.display = 'none';
-      } else {
-        f.el.style.display = 'block';
-        f.el.style.transform = screenTransform(proj, w, h, '-50%');
-        f.el.style.opacity = String(1 - f.age / f.maxAge);
-      }
-    }
+    this.floatingTexts.update(dt, camera, w, h);
 
     const activeIds = this.activeEnemyIds;
     activeIds.clear();

@@ -199,7 +199,7 @@ export class ProgressionSystem {
           this.app.world.getGroundHeight(tribRes.spawnWarningAt.x, tribRes.spawnWarningAt.z),
           tribRes.spawnWarningAt.z
         );
-        this.app.vfx.spawnTelegraph(wPos, tribRes.spawnWarningAt.radius, 1.15, 0, () => { }, 0xa855f7);
+        this.app.vfx.spawnTelegraph(wPos, tribRes.spawnWarningAt.radius, 1.15, 0, () => { }, { signal: 'blue' });
         this.app.audio.playElectricCrack();
       }
       if (tribRes.strikeNowAt) {

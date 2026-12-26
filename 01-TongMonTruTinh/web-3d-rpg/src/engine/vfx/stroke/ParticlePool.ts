@@ -34,6 +34,8 @@ export interface EmitSpec {
   delay?: number;
   /** Start offset around `at`. */
   jitter?: number;
+  /** Leaves along the ground only. */
+  flat?: boolean;
   floor?: number;
   /** Lies still on the plane with this normal, e.g. a mark on the ground. */
   plane?: THREE.Vector3;
@@ -60,6 +62,8 @@ export class ParticlePool {
   readonly data: Float32Array;
   /** Scales every count; lowered on the fast graphics preset. */
   density = 1;
+  /** Scales the bright cores; lowered when the player asks for fewer flashes. */
+  glow = 1;
   private readonly buffer: THREE.InstancedInterleavedBuffer;
   private readonly material = createParticleMaterial();
   private readonly dir = new THREE.Vector3();
@@ -121,6 +125,22 @@ export class ParticlePool {
     this.touch(o);
   }
 
+  /** Places a held particle that points along its motion; for things whose course can change. */
+  steer(p: HeldParticle, at: THREE.Vector3, velocity: THREE.Vector3): void {
+    const o = p.slot * STRIDE;
+    const d = this.data;
+    if (d[o + 3] !== p.birth) return;
+    // The shader adds velocity times age, so the start moves back by as much.
+    const t = this.time - p.birth;
+    d[o] = at.x - velocity.x * t;
+    d[o + 1] = at.y - velocity.y * t;
+    d[o + 2] = at.z - velocity.z * t;
+    d[o + 4] = velocity.x;
+    d[o + 5] = velocity.y;
+    d[o + 6] = velocity.z;
+    this.touch(o);
+  }
+
   end(p: HeldParticle): void {
     const o = p.slot * STRIDE;
     if (this.data[o + 3] !== p.birth) return;
@@ -147,7 +167,7 @@ export class ParticlePool {
       d[o + 5] = s.plane.y;
       d[o + 6] = s.plane.z;
     } else {
-      const v = this.randomDirection(s.dir, s.spread ?? 2).multiplyScalar(s.speed ? pick(s.speed) : 0);
+      const v = this.randomDirection(s.dir, s.spread ?? 2, s.flat).multiplyScalar(s.speed ? pick(s.speed) : 0);
       d[o + 4] = v.x;
       d[o + 5] = v.y;
       d[o + 6] = v.z;
@@ -164,7 +184,7 @@ export class ParticlePool {
     d[o + 16] = this.color.r;
     d[o + 17] = this.color.g;
     d[o + 18] = this.color.b;
-    d[o + 19] = s.glow ?? 1;
+    d[o + 19] = (s.glow ?? 1) * this.glow;
     d[o + 20] = s.sway ?? 0;
     d[o + 21] = s.hold ?? 0.45;
     d[o + 22] = s.floor ?? NO_FLOOR;
@@ -174,8 +194,8 @@ export class ParticlePool {
     this.next = (this.next + 1) % this.capacity;
   }
 
-  private randomDirection(dir: THREE.Vector3 | undefined, spread: number): THREE.Vector3 {
-    const z = strokeRandom() * 2 - 1;
+  private randomDirection(dir: THREE.Vector3 | undefined, spread: number, flat = false): THREE.Vector3 {
+    const z = flat ? 0 : strokeRandom() * 2 - 1;
     const a = strokeRandom() * Math.PI * 2;
     const r = Math.sqrt(1 - z * z);
     this.side.set(r * Math.cos(a), z, r * Math.sin(a));

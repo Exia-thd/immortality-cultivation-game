@@ -10,7 +10,7 @@ export const LINK_BENDS = 12;
  * Output is premultiplied: only the core adds light, the rest covers what is behind it, which
  * keeps the colour on bright backgrounds.
  */
-const TONE_GLSL = /* glsl */ `
+export const TONE_GLSL = /* glsl */ `
   vec4 inkTone(float d, vec3 core, vec3 body, vec3 rim, float rimAt, float coreAt, float glow) {
     float aa = clamp(fwidth(d) * 0.9, 0.004, 0.25);
     float alpha = smoothstep(0.0, aa, d);
@@ -25,7 +25,18 @@ const TONE_GLSL = /* glsl */ `
   }
 `;
 
-function strokeMaterial(name: string, uniforms: Record<string, THREE.IUniform>, vertexShader: string, fragmentShader: string): THREE.ShaderMaterial {
+/** Distance from the camera to the hero; set once per frame. */
+export const viewDistance: THREE.IUniform<number> = { value: 0 };
+
+/** Scale of a shape by its depth: small between the camera and the hero, so that it does not hide the fight. */
+export const NEAR_GLSL = /* glsl */ `
+  uniform float uViewDistance;
+  float nearScale(float depth, float least) {
+    return mix(least, 1.0, smoothstep(0.35, 0.85, depth / max(uViewDistance, 0.01)));
+  }
+`;
+
+export function strokeMaterial(name: string, uniforms: Record<string, THREE.IUniform>, vertexShader: string, fragmentShader: string): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
     name,
     uniforms,
@@ -43,10 +54,11 @@ function strokeMaterial(name: string, uniforms: Record<string, THREE.IUniform>, 
   });
 }
 
-function paletteUniforms(): Record<string, THREE.IUniform> {
+export function paletteUniforms(): Record<string, THREE.IUniform> {
   const p = paletteFor(0xffffff);
   return {
     uNoise: { value: strokeTextures().noise },
+    uViewDistance: viewDistance,
     uCore: { value: p.core.clone() },
     uBody: { value: p.body.clone() },
     uRim: { value: p.rim.clone() },
@@ -63,7 +75,7 @@ export function setStrokeColor(mat: THREE.ShaderMaterial, color: number | THREE.
   mat.uniforms.uGlow.value = glow;
 }
 
-const SURFACE_FRAGMENT_HEAD = /* glsl */ `
+export const SURFACE_FRAGMENT_HEAD = /* glsl */ `
   uniform sampler2D uNoise;
   uniform vec3 uCore;
   uniform vec3 uBody;
@@ -83,7 +95,7 @@ const PLAIN_VERTEX = /* glsl */ `
 `;
 
 /** Strokes on the ground are pulled towards the camera, so small bumps of the floor do not hide them. */
-const GROUND_VERTEX = /* glsl */ `
+export const GROUND_VERTEX = /* glsl */ `
   varying vec2 vUv;
   void main() {
     vUv = uv;
@@ -260,6 +272,7 @@ export function createLinkMaterial(): THREE.ShaderMaterial {
       uniform float uBow;
       uniform float uSeed;
       varying vec2 vUv;
+      ${NEAR_GLSL}
       float rnd(float n) { return fract(sin(n * 91.7 + uSeed * 57.3) * 4375.85) * 2.0 - 1.0; }
       vec3 point(float u, vec3 s1, vec3 s2) {
         float free = min(1.0, min(u, 1.0 - u) * 7.0); // The ends stay where they are.
@@ -282,7 +295,7 @@ export function createLinkMaterial(): THREE.ShaderMaterial {
         vec3 next = (viewMatrix * vec4(point(uv.x + 0.03, s1, s2), 1.0)).xyz;
         vec3 last = (viewMatrix * vec4(point(uv.x - 0.03, s1, s2), 1.0)).xyz;
         vec3 side = normalize(cross(next - last, view.xyz) + vec3(1e-5, 0.0, 0.0));
-        view.xyz += side * (uv.y * 2.0 - 1.0) * uWidth * mix(uTaper.x, uTaper.y, uv.x);
+        view.xyz += side * (uv.y * 2.0 - 1.0) * uWidth * mix(uTaper.x, uTaper.y, uv.x) * nearScale(-view.z, 0.15);
         view.z += 0.12;
         gl_Position = projectionMatrix * view;
       }
@@ -308,7 +321,7 @@ export function createParticleMaterial(): THREE.ShaderMaterial {
   const { atlas, noise } = strokeTextures();
   return strokeMaterial(
     'StrokeParticles',
-    { uAtlas: { value: atlas }, uNoise: { value: noise }, uTime: { value: 0 } },
+    { uAtlas: { value: atlas }, uNoise: { value: noise }, uTime: { value: 0 }, uViewDistance: viewDistance },
     /* glsl */ `
       attribute vec4 iPosBirth;
       attribute vec4 iVelLife;
@@ -321,6 +334,7 @@ export function createParticleMaterial(): THREE.ShaderMaterial {
       varying vec2 vAtlasUv;
       varying vec3 vBody;
       varying vec3 vLook;     // glow, dissolve, softness
+      ${NEAR_GLSL}
 
       void main() {
         float t = uTime - iPosBirth.w;
@@ -362,6 +376,7 @@ export function createParticleMaterial(): THREE.ShaderMaterial {
             if (len > 0.01) axis = vv.xy / len;
             longer += iPose.z * len;
           }
+          size *= nearScale(-view.z, 0.3);
           vec2 q = corner * vec2(size * longer, size);
           view.xy += axis * q.x + vec2(-axis.y, axis.x) * q.y;
           view.z += size * 0.4; // Keeps the sprite from cutting into the body it hits.

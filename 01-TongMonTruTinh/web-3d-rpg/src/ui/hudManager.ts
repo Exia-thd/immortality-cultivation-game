@@ -1,6 +1,6 @@
 import { hasAnySavedProgress } from '../core/saveSystem';
+import type { EffectSettings } from '../engine/vfx/effectSettings';
 import { loadRosterMode, RosterMode } from '../data/heroes/styles';
-import * as THREE from 'three';
 import { type InputGroup } from '../core/quest/questTypes';
 import { GameLanguage, getLanguage, tr } from '../core/i18n';
 import { OutfitWardrobeState } from '../core/outfitCatalog';
@@ -66,6 +66,8 @@ export interface HudCallbacks {
   onCycleSensitivity: () => CameraSensitivityPreset;
   onToggleCameraControlMode: () => CameraControlMode;
   onToggleGraphicsQuality: () => GraphicsQualityPreset;
+  onCycleEffectLevel: () => void;
+  onToggleCalmEffects: () => void;
   onElderBreakthrough: () => void;
   onElderBuyPill: () => void;
   onElderSwitchClass: (id: HeroClassId) => void;
@@ -76,13 +78,6 @@ export interface HudCallbacks {
   onReturnTitle: () => void;
   onConfirmInPlaceHeroSwitch?: (classId: HeroClassId) => void;
   onCancelInPlaceHeroSwitch?: () => void;
-}
-
-export interface FloatingText {
-  el: HTMLDivElement;
-  worldPos: THREE.Vector3;
-  age: number;
-  maxAge: number;
 }
 
 export function escapeHtml(value: string): string {
@@ -393,6 +388,8 @@ export class HudManager {
               <button id="btn-cam-sens" class="drawer-btn" title="Đổi độ nhạy xoay chuột Camera">🎯 Chuột: Vừa</button>
               <button id="btn-time-cycle" class="drawer-btn" title="Đổi bầu trời Ngày / Hoàng Hôn / Đêm (Phím T)">☀️ Bầu Trời (T)</button>
               <button id="btn-gfx-quality" class="drawer-btn" title="Đổi mức đồ họa & khử răng cưa">✨ Cân Bằng</button>
+              <button id="btn-fx-level" class="drawer-btn" title="Lượng hiệu ứng chiêu: Đầy Đủ / Vừa / Ít">🎆 Hiệu Ứng: Đầy Đủ</button>
+              <button id="btn-fx-calm" class="drawer-btn" title="Giảm rung màn hình và chớp sáng">🌙 Giảm Rung & Chớp: Tắt</button>
               <button id="btn-bgm" class="drawer-btn" title="Bật/Tắt nhạc nền">🎵 Nhạc: Bật</button>
               <button id="btn-mute" class="drawer-btn" title="Tắt/Bật toàn bộ âm thanh">🔊 Âm Thanh</button>
               <button id="btn-toggle-hud" class="drawer-btn" title="Ẩn/Hiện toàn bộ giao diện (Phím H)">👁️ Ẩn HUD (H)</button>
@@ -559,6 +556,8 @@ export class HudManager {
     this.root.querySelector('#btn-gfx-quality')!.addEventListener('click', () => {
       this.cb.onToggleGraphicsQuality();
     });
+    this.root.querySelector('#btn-fx-level')!.addEventListener('click', () => this.cb.onCycleEffectLevel());
+    this.root.querySelector('#btn-fx-calm')!.addEventListener('click', () => this.cb.onToggleCalmEffects());
     this.root.querySelector('#btn-toggle-hud')!.addEventListener('click', () => {
       this.menuDrawerEl.classList.add('hidden');
       const hidden = this.toggleHudVisibility();
@@ -636,6 +635,7 @@ export class HudManager {
     this.setSensitivityLabel(sens);
     this.setCameraControlModeLabel(camMode);
     this.setGraphicsQualityLabel(gfx);
+    this.setEffectLabels(this.effectSettings);
     this.title.renderTitleDifficulties();
     this.title.renderClassCards();
     this.lastPartyKey = '';
@@ -666,6 +666,17 @@ export class HudManager {
     if (!btn) return;
     btn.textContent =
       quality === 'ultra' ? '💎 Siêu Nét' : quality === 'balanced' ? '✨ Cân Bằng' : '⚡ Mượt';
+  }
+
+  private effectSettings: EffectSettings = { level: 'full', calm: false };
+
+  setEffectLabels(settings: EffectSettings): void {
+    this.effectSettings = settings;
+    const level = this.root.querySelector('#btn-fx-level');
+    const calm = this.root.querySelector('#btn-fx-calm');
+    const names = { full: tr('Đầy Đủ', 'Full'), medium: tr('Vừa', 'Medium'), low: tr('Ít', 'Low') };
+    if (level) level.textContent = `🎆 ${tr('Hiệu Ứng', 'Effects')}: ${names[settings.level]}`;
+    if (calm) calm.textContent = `🌙 ${tr('Giảm Rung & Chớp', 'Less Shake & Flash')}: ${settings.calm ? tr('Bật', 'On') : tr('Tắt', 'Off')}`;
   }
 
   updatePerfBadge(fps: number, drawCalls: number): void {

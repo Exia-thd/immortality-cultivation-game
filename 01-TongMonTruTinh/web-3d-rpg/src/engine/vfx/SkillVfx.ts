@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import type { ElementType } from '../../core/types';
 import { ELEMENT_KITS, REACTION_ELEMENTS, skillRecipe, type ElementKit, type Shape, type SkillKind, type Step } from '../../data/vfx/skillVfx';
 import type { VfxSystem } from '../vfxSystem';
+import { SIGNAL_COLORS } from './TelegraphVfx';
 import { INK, strokeRandom } from './stroke/palette';
 import type { EmitSpec } from './stroke/ParticlePool';
 
@@ -215,7 +216,7 @@ export class SkillVfx {
   }
 
   /** Shapes of the element break out of the ground, the inner ones first. */
-  private eruption(center: THREE.Vector3, radius: number, count: number, kit: ElementKit, delay: number): void {
+  eruption(center: THREE.Vector3, radius: number, count: number, kit: ElementKit, delay: number, scale = 1): void {
     const inner = Math.round(count * 0.35);
     for (let i = 0; i < count; i++) {
       const near = i < inner;
@@ -223,7 +224,7 @@ export class SkillVfx {
       const r = radius * (near ? 0.48 : 0.88 + strokeRandom() * 0.16);
       const at = this.around(center, r, a + (strokeRandom() - 0.5) * 0.25);
       const when = delay + (near ? 0.02 : 0.09) + strokeRandom() * 0.04;
-      this.riseAt(at, kit, when, near ? 0.85 : 1.05);
+      this.riseAt(at, kit, when, (near ? 0.85 : 1.05) * scale);
     }
   }
 
@@ -248,14 +249,14 @@ export class SkillVfx {
   }
 
   /** Blades, leaves, ice, fire or rocks fall on an area; what is hard stays in the ground for a moment. */
-  rain(center: THREE.Vector3, radius: number, count: number, element: ElementType, color?: number): void {
+  rain(center: THREE.Vector3, radius: number, count: number, element: ElementType, color?: number, start = 0): void {
     const kit = ELEMENT_KITS[element];
     const fall = color === undefined ? kit.fall : { ...kit.fall, color };
     const sticks = fall.cell === 'sword' || fall.cell === 'crystal' || fall.cell === 'leaf';
     for (let i = 0; i < count; i++) {
       // Golden angle: spreads evenly for any number.
       const at = this.around(center, radius * Math.sqrt((i + 0.3) / count), i * 2.4 + strokeRandom() * 0.3);
-      const delay = (i / count) * 0.42;
+      const delay = start + (i / count) * 0.42;
       if (element === 'Loi') {
         this.vfx.lightning.strike(at, fall.color, 0.55, delay);
         continue;
@@ -405,6 +406,57 @@ export class SkillVfx {
       color: kit.color,
       trail: { element: o.element, scale, timer: 0 },
     });
+  }
+
+  /** Shot of an enemy: the shape of its element in a ring with the colour of a blow that can be blocked. */
+  hostileShot(o: { origin: THREE.Vector3; direction: THREE.Vector3; speed: number; damage: number; element: ElementType; radius: number; life: number; homingStrength: number }): void {
+    const { particles } = this.vfx;
+    const { missile } = ELEMENT_KITS[o.element];
+    const velocity = o.direction.clone().normalize().multiplyScalar(o.speed);
+    const size = Math.max(0.46, o.radius * 1.75);
+    // A shot that is sent back flies longer than planned.
+    const life: [number, number] = [o.life + 2.5, o.life + 2.5];
+    const parts = [
+      particles.hold({ cell: 'brushRing', color: SIGNAL_COLORS.blue, at: o.origin, life, size: [size * 1.05, size * 1.05], spin: 7, glow: 0.8, hold: 0.98 }),
+      particles.hold({ cell: missile.cell, color: missile.color, glow: Math.max(0.35, missile.glow), at: o.origin, dir: velocity, spread: 0, speed: [o.speed, o.speed], life, size: [size, size], stretch: 0.012, spin: missile.cell === 'rock' ? 8 : 0, hold: 0.98 }),
+    ];
+    const body = new THREE.Group();
+    body.userData.release = () => parts.forEach((p) => particles.end(p));
+    this.vfx.scene.add(body);
+    this.vfx.projectiles.push({ mesh: body, parts, position: o.origin.clone(), velocity, speed: o.speed, homingStrength: o.homingStrength, fromPlayer: false, damage: o.damage, element: o.element, radius: o.radius, splashRadius: 0, life: o.life, color: ELEMENT_KITS[o.element].color, trail: { element: o.element, scale: 0.6, timer: 0 } });
+  }
+
+  poolColor(element: ElementType): number {
+    return element === 'Ma' ? 0x9a35c9 : ELEMENT_KITS[element].color;
+  }
+
+  /** Pieces that rise from a hurting pool. */
+  poolPuff(center: THREE.Vector3, radius: number, element: ElementType): void {
+    const kit = ELEMENT_KITS[element];
+    const at = this.around(center, radius * 0.85 * Math.sqrt(strokeRandom()), strokeRandom() * TAU);
+    if (kit.rise.cell === 'flame') this.emit(kit.rise, { at: raise(at, 0.3), dir: UP, spread: 0.1, speed: [0.7, 1.4], life: [0.45, 0.7], size: [0.3, 0.55], angle: Math.PI / 2, growth: 0.7, hold: 0.35 });
+    else this.vfx.particles.emit({ cell: 'ember', count: 1, at: raise(at, 0.1), color: this.poolColor(element), dir: UP, spread: 0.1, speed: [0.5, 1.1], life: [0.5, 0.9], size: [0.1, 0.2], growth: 1.4, glow: 0.5, hold: 0.7 });
+  }
+
+  /** The blow that a warning announced. */
+  slam(center: THREE.Vector3, radius: number, element: ElementType): void {
+    const kit = ELEMENT_KITS[element];
+    this.vfx.strokes.ring({ center, radius: radius * 1.1, color: kit.color, duration: 0.45, glow: kit.rise.glow });
+    this.vfx.hits.debris(element, raise(this.ground(center, 0), 0.4), UP, 1, 1.2);
+    // Bolts, ice and blades are drawn by the skill itself.
+    if (element === 'Loi' || element === 'Thuy' || element === 'Kim') return;
+    this.eruption(center, radius * 0.8, Math.round(4 + radius * 1.6), kit, 0, 0.8);
+    if (element === 'Tho') this.mark(center, radius * 0.6, 1.3, kit);
+  }
+
+  /** Breath or sweep that fills a fan in front of an enemy. */
+  spray(origin: THREE.Vector3, yaw: number, radius: number, angle: number, element: ElementType): void {
+    const kit = ELEMENT_KITS[element];
+    for (let i = 0; i < 16; i++) {
+      const dir = ahead(yaw + (i / 15 - 0.5) * angle * 0.9);
+      const at = origin.clone().addScaledVector(dir, 0.8);
+      this.emit(i % 2 ? kit.missile : kit.dust, { at: raise(at, 0.9), dir, spread: 0.08, speed: [radius * 2, radius * 2.8], drag: 2.4, life: [0.4, 0.6], growth: 1.7, stretch: 0.02, hold: 0.35, delay: (i % 4) * 0.025 }, i % 2 ? 0.9 : 2.2);
+    }
   }
 
   /** Called while a projectile with a trail flies. */

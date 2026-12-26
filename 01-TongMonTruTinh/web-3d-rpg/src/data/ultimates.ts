@@ -31,8 +31,6 @@ export interface UltimateSpec {
   hasteSeconds?: number;
   stormStrikes?: number;
   thunderAura?: boolean;
-  thunderDomain?: boolean;
-  swordRainRadius?: number;
   toast?: string;
 }
 
@@ -44,173 +42,167 @@ export const ULTIMATE_SPECS: Record<UltimateKind, UltimateSpec> = {
     stormStrikes: 7,
   },
   frost_domain: {
-    sounds: [['playBreakthrough'], ['playElementalReaction', 'melt']],
+    sounds: [['playUltimateBurst', 'Kim'], ['playElementalReaction', 'melt']],
     hit: { pad: 1.0, stun: 2.8, element: 'Kim', critBonus: 0.35 },
   },
   phoenix_flame: {
-    sounds: [['playLightning', true], ['playElementalReaction', 'overload']],
+    sounds: [['playUltimateBurst', 'Hoa'], ['playElementalReaction', 'overload']],
     hit: { pad: 1.0, burn: 5.5, element: 'Hoa', critBonus: 0.3 },
   },
   lotus_bloom: {
-    sounds: [['playBreakthrough'], ['playHeal']],
+    sounds: [['playUltimateBurst', 'Moc'], ['playHeal']],
     healSquad: 0.45,
     toast: '🌿 Thanh Đế Vạn Hoa Kiếm Trận đã hồi 45% HP cho toàn bộ Đội Hình 4 Nữ Tu!',
     area: { element: 'Moc' },
   },
   water_dragon: {
-    sounds: [['playGateOpen'], ['playHeal']],
+    sounds: [['playUltimateBurst', 'Thuy'], ['playHeal']],
     healSquad: 0.3,
     hit: { pad: 1.0, stun: 1.4, element: 'Thuy', critBonus: 0.25 },
   },
   blood_moon: {
-    sounds: [['playSlash'], ['playChargeRelease', 3]],
+    sounds: [['playUltimateBurst', 'Hoa'], ['playSlash']],
     lifesteal: { perHit: 0.12, max: 0.48 },
     hit: { pad: 1.0, element: 'Hoa', critBonus: 1.0 },
   },
   golden_meteor: {
-    sounds: [['playBreakthrough'], ['playChargeRelease', 3]],
+    sounds: [['playUltimateBurst', 'Tho']],
     hit: { pad: 1.2, stun: 2.5, shred: 9.0, element: 'Tho', critBonus: 0.45 },
   },
   starlight_rain: {
-    sounds: [['playThunderAncestorUlt']],
-    swordRainRadius: 0.85,
+    sounds: [['playUltimateBurst', 'Kim']],
     area: { element: 'Kim' },
   },
   cat_flash_dance: {
-    sounds: [['playSlash'], ['playHeal']],
+    sounds: [['playUltimateBurst', 'Kim'], ['playHeal']],
     hit: { pad: 1.0, stun: 1.8, element: 'Kim', critBonus: 1.0 },
     healSelf: 0.28,
   },
   kimono_iaido: {
-    sounds: [['playSlash'], ['playLightning', true]],
+    sounds: [['playUltimateBurst', 'Loi'], ['playSlash']],
     thunderAura: true,
     hit: { pad: 1.1, stun: 2.4, element: 'Loi', critBonus: 0.65 },
   },
   dragon_emperor_seal: {
-    sounds: [['playBreakthrough'], ['playElementalReaction', 'overload']],
+    sounds: [['playUltimateBurst', 'Hoa'], ['playElementalReaction', 'overload']],
     shieldSeconds: 7.5,
     hit: { pad: 1.2, stun: 2.0, burn: 5.5, element: 'Hoa', critBonus: 0.4 },
   },
   abyss_armor_breaker: {
-    sounds: [['playChargeRelease', 3]],
+    sounds: [['playUltimateBurst', 'Ma']],
     lifesteal: { perHit: 0.12, max: 0.45 },
     hit: { pad: 1.1, shred: 9.0, element: 'Ma', critBonus: 1.0 },
   },
   tropical_wave: {
-    sounds: [['playGateOpen'], ['playHeal']],
+    sounds: [['playUltimateBurst', 'Thuy'], ['playHeal']],
     healSquad: 0.3,
     hit: { pad: 1.0, stun: 1.5, element: 'Thuy', critBonus: 0.35 },
   },
   ocean_breeze_vortex: {
-    sounds: [['playBreakthrough'], ['playHeal']],
+    sounds: [['playUltimateBurst', 'Moc'], ['playHeal']],
     healSquad: 0.35,
     hasteSeconds: 7.0,
     area: { element: 'Moc' },
   },
   nine_tail_fox_fire: {
-    sounds: [['playLightning', true], ['playElementalReaction', 'overload']],
+    sounds: [['playUltimateBurst', 'Hoa'], ['playElementalReaction', 'overload']],
     lifesteal: { perHit: 0.3, max: 0.3 },
     hit: { pad: 1.0, burn: 6.0, element: 'Hoa', critBonus: 1.0 },
   },
   dream_butterfly_storm: {
-    sounds: [['playThunderAncestorUlt']],
+    sounds: [['playUltimateBurst', 'Loi']],
     hit: { pad: 1.0, stun: 2.2, element: 'Loi', critBonus: 1.0 },
   },
   sunflower_radiance: {
-    sounds: [['playBreakthrough'], ['playHeal']],
+    sounds: [['playUltimateBurst', 'Tho'], ['playHeal']],
     healSquad: 0.25,
     hit: { pad: 1.1, stun: 2.4, shred: 9.0, element: 'Tho', critBonus: 0.45 },
   },
   shadow_velvet_storm: {
-    sounds: [['playThunderAncestorUlt']],
-    thunderDomain: true,
+    sounds: [['playUltimateBurst', 'Loi']],
     hit: { pad: 1.0, stun: 2.2, element: 'Loi', critBonus: 0.65 },
   },
   bikini_tidal_bloom: {
-    sounds: [['playGateOpen'], ['playHeal']],
+    sounds: [['playUltimateBurst', 'Thuy'], ['playHeal']],
     healSquad: 0.32,
     hit: { pad: 1.0, stun: 1.8, element: 'Thuy', critBonus: 0.4 },
   },
   midnight_cat_inferno: {
-    sounds: [['playLightning', true], ['playElementalReaction', 'overload']],
+    sounds: [['playUltimateBurst', 'Hoa'], ['playElementalReaction', 'overload']],
     lifesteal: { perHit: 0.28, max: 0.28 },
     hit: { pad: 1.0, burn: 6.0, element: 'Hoa', critBonus: 0.8 },
   },
   sakura_charm_tempest: {
-    sounds: [['playBreakthrough'], ['playHeal']],
+    sounds: [['playUltimateBurst', 'Moc'], ['playHeal']],
     healSquad: 0.35,
     area: { element: 'Moc' },
   },
   amethyst_blade_sanctum: {
-    sounds: [['playThunderAncestorUlt']],
+    sounds: [['playUltimateBurst', 'Kim']],
     shieldSeconds: 6.0,
-    swordRainRadius: 0.9,
     hit: { pad: 1.0, stun: 2.4, element: 'Kim', critBonus: 0.5 },
   },
   phoenix_empress_ascension: {
-    sounds: [['playBreakthrough'], ['playElementalReaction', 'overload']],
+    sounds: [['playUltimateBurst', 'Hoa'], ['playElementalReaction', 'overload']],
     healSquad: 0.35,
     shieldSeconds: 6.5,
     hit: { pad: 1.2, stun: 2.2, burn: 6.5, element: 'Hoa', critBonus: 0.65 },
   },
   abyssal_empress_domain: {
-    sounds: [['playThunderAncestorUlt'], ['playElementalReaction', 'melt']],
+    sounds: [['playUltimateBurst', 'Kim'], ['playElementalReaction', 'melt']],
     hit: { pad: 1.2, stun: 3.0, shred: 10.0, element: 'Kim', critBonus: 0.75 },
   },
   wind_blade_storm: {
-    sounds: [['playSlash'], ['playChargeRelease', 3]],
-    swordRainRadius: 0.8,
+    sounds: [['playUltimateBurst', 'Kim']],
     hit: { pad: 1.0, element: 'Kim', critBonus: 1.0 },
   },
   school_sakura_barrage: {
-    sounds: [['playThunderAncestorUlt']],
+    sounds: [['playUltimateBurst', 'Loi']],
     thunderAura: true,
     hit: { pad: 1.0, stun: 1.6, element: 'Loi', critBonus: 0.45 },
   },
   bushido_thunder_fang: {
-    sounds: [['playSlash'], ['playElementalReaction', 'overload']],
+    sounds: [['playUltimateBurst', 'Hoa'], ['playSlash'], ['playElementalReaction', 'overload']],
     hit: { pad: 1.0, burn: 5.5, element: 'Hoa', critBonus: 0.6 },
   },
   summer_spike_tsunami: {
-    sounds: [['playGateOpen'], ['playHeal']],
+    sounds: [['playUltimateBurst', 'Thuy'], ['playHeal']],
     healSquad: 0.3,
     hit: { pad: 1.0, stun: 1.6, element: 'Thuy', critBonus: 0.35 },
   },
   neon_punk_shockwave: {
-    sounds: [['playThunderAncestorUlt']],
-    thunderDomain: true,
+    sounds: [['playUltimateBurst', 'Loi']],
     hit: { pad: 1.0, stun: 2.4, element: 'Loi', critBonus: 0.5 },
   },
   crimson_velvet_burst: {
-    sounds: [['playSlash'], ['playElementalReaction', 'overload']],
+    sounds: [['playUltimateBurst', 'Hoa'], ['playSlash'], ['playElementalReaction', 'overload']],
     lifesteal: { perHit: 0.12, max: 0.45 },
     hit: { pad: 1.0, burn: 5.0, element: 'Hoa', critBonus: 1.0 },
   },
   violet_acrobat_nova: {
-    sounds: [['playChargeRelease', 3]],
+    sounds: [['playUltimateBurst', 'Ma']],
     hit: { pad: 1.0, shred: 9.0, element: 'Ma', critBonus: 0.6 },
   },
   candy_dream_vortex: {
-    sounds: [['playBreakthrough'], ['playHeal']],
+    sounds: [['playUltimateBurst', 'Moc'], ['playHeal']],
     healSquad: 0.35,
     area: { element: 'Moc' },
   },
   ninefold_wraith_eclipse: {
-    sounds: [['playLightning', true], ['playElementalReaction', 'overload']],
+    sounds: [['playUltimateBurst', 'Hoa'], ['playElementalReaction', 'overload']],
     hit: { pad: 1.0, burn: 6.0, element: 'Hoa', critBonus: 1.0 },
   },
   snowberry_frost_bloom: {
-    sounds: [['playBreakthrough'], ['playElementalReaction', 'melt']],
-    swordRainRadius: 0.85,
+    sounds: [['playUltimateBurst', 'Kim'], ['playElementalReaction', 'melt']],
     hit: { pad: 1.0, stun: 2.6, element: 'Kim', critBonus: 0.5 },
   },
   vampire_crimson_domain: {
-    sounds: [['playSlash'], ['playChargeRelease', 3]],
+    sounds: [['playUltimateBurst', 'Hoa'], ['playSlash']],
     lifesteal: { perHit: 0.12, max: 0.48 },
     hit: { pad: 1.0, element: 'Hoa', critBonus: 1.0 },
   },
   hoodie_azure_pulse: {
-    sounds: [['playGateOpen'], ['playHeal']],
+    sounds: [['playUltimateBurst', 'Thuy'], ['playHeal']],
     healSquad: 0.35,
     hit: { pad: 1.0, stun: 1.6, element: 'Thuy', critBonus: 0.3 },
   },

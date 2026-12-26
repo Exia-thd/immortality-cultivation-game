@@ -121,7 +121,6 @@ describe('basic attacks and impacts', () => {
     v.spawnShockwave(at(), 4, 0xffffff);
     v.spawnBurst(at(), 0xffffff, 20);
     expect(countObjects(scene)).toBe(before);
-    expect(v.effects.length).toBe(0);
     for (let i = 0; i < 150; i++) v.update(1 / 60);
     expect(v.particles.active).toBe(0);
     expect(v.strokes.active).toBe(0);

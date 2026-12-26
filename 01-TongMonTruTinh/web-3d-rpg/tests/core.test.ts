@@ -27,7 +27,6 @@ import { createAquaticFishSchools } from '../src/engine/aquaticLife';
 import { BGM_PATHS, SFX_PATHS, SynthAudio } from '../src/engine/audioSystem';
 import { buildInstancedFlora } from '../src/engine/instancedFlora';
 import { getZoneGrassPalette } from '../src/engine/instancedGrass';
-import { createAbyssArmorBreakerUltimate, createAbyssalEmpressDomainUltimate, createAmethystBladeSanctumUltimate, createBikiniTidalBloomUltimate, createBloodMoonUltimate, createCatFlashDanceUltimate, createDragonEmperorSealUltimate, createDreamButterflyStormUltimate, createFrostDomainUltimate, createGoldenMeteorUltimate, createKimonoIaidoUltimate, createLotusBloomUltimate, createMidnightCatInfernoUltimate, createNineTailFoxFireUltimate, createOceanBreezeVortexUltimate, createPhoenixEmpressAscensionUltimate, createPhoenixFlameUltimate, createSakuraCharmTempestUltimate, createShadowVelvetStormUltimate, createStarlightRainUltimate, createSunflowerRadianceUltimate, createTropicalWaveUltimate, createWaterDragonUltimate } from '../src/engine/shaderVfx';
 import { getLanguage, getRealmLabel, setLanguage, toggleLanguage, tr } from '../src/core/i18n';
 import {
   createInitialWardrobeState,
@@ -1367,40 +1366,6 @@ describe('Thanh Van Bi Canh 3D - Core RPG Engine & Transforming Hengdao', () => 
     expect(headW.y).toBeGreaterThan(hipsW.y + 0.45);
     expect(lFootW.y).toBeLessThan(hipsW.y - 0.65);
     expect(rFootW.y).toBeLessThan(hipsW.y - 0.65);
-  });
-
-  it('constructs and animates all GLSL Shader VFX & unique Heroine Ultimate effects cleanly', () => {
-    const pos = new THREE.Vector3(2, 0, -3);
-    const handles = [
-      createFrostDomainUltimate(pos, 0, 9.0),
-      createPhoenixFlameUltimate(pos, 0, 9.2),
-      createLotusBloomUltimate(pos, 0, 9.0),
-      createWaterDragonUltimate(pos, 0, 9.5),
-      createBloodMoonUltimate(pos, 0, 9.0),
-      createGoldenMeteorUltimate(pos, 0, 9.8),
-      createStarlightRainUltimate(pos, 0, 9.5),
-      createCatFlashDanceUltimate(pos, 0, 9.0),
-      createKimonoIaidoUltimate(pos, 0, 9.6),
-      createDragonEmperorSealUltimate(pos, 0, 9.8),
-      createAbyssArmorBreakerUltimate(pos, 0, 9.5),
-      createTropicalWaveUltimate(pos, 0, 9.4),
-      createOceanBreezeVortexUltimate(pos, 0, 9.2),
-      createNineTailFoxFireUltimate(pos, 0, 9.6),
-      createDreamButterflyStormUltimate(pos, 0, 9.4),
-      createSunflowerRadianceUltimate(pos, 0, 9.6),
-      createShadowVelvetStormUltimate(pos, 0, 9.4),
-      createBikiniTidalBloomUltimate(pos, 0, 9.6),
-      createMidnightCatInfernoUltimate(pos, 0, 9.4),
-      createSakuraCharmTempestUltimate(pos, 0, 9.5),
-      createAmethystBladeSanctumUltimate(pos, 0, 9.6),
-      createPhoenixEmpressAscensionUltimate(pos, 0, 10.0),
-      createAbyssalEmpressDomainUltimate(pos, 0, 9.8),
-    ];
-    for (const h of handles) {
-      expect(h.group.children.length).toBeGreaterThan(0);
-      expect(() => h.update(0.35, 0.016)).not.toThrow();
-      expect(() => h.update(0.9, 0.016)).not.toThrow();
-    }
   });
 
   it('upgrades hero skills Lv.1->Lv.5, unlocks 8 Immortal Scrolls, fuses skills into bespoke Combos & persists in SaveV2', () => {
