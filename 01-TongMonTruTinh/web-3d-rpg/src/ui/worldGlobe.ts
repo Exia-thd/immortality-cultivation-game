@@ -27,7 +27,7 @@ export const TERRITORIES: readonly Territory[] = [
 ];
 
 /** Lands beyond the six zones: scenery with names, nothing to enter yet. */
-const FAR_LANDS: ReadonlyArray<{ name: string; lon: number; lat: number; size: number }> = [
+export const FAR_LANDS: ReadonlyArray<{ name: string; lon: number; lat: number; size: number }> = [
   { name: 'BẮC MINH BĂNG NGUYÊN', lon: 60, lat: 74, size: 21 },
   { name: 'TÂY MẠC HOANG THỔ', lon: -98, lat: 14, size: 23 },
   { name: 'NAM CƯƠNG VẠN YÊU', lon: -78, lat: -46, size: 19 },
@@ -57,152 +57,182 @@ const LINKS: ReadonlyArray<readonly [OpenWorldRegionId, OpenWorldRegionId]> = [
 
 type Vec3 = readonly [number, number, number];
 const direction = (lon: number, lat: number): Vec3 => [Math.cos(lat * RAD) * Math.sin(lon * RAD), Math.sin(lat * RAD), Math.cos(lat * RAD) * Math.cos(lon * RAD)];
-const list = (values: readonly number[]): string => values.map((v) => v.toFixed(4)).join(',');
-const vec3 = (v: readonly number[]): string => `vec3(${list(v)})`;
 
-const FRAGMENT = `
+const FRAGMENT = `#version 300 es
 precision highp float;
-uniform vec2 uSize; uniform vec2 uView; uniform float uRadius; uniform float uTime; uniform float uPick; uniform float uHover;
-const int ZONES = ${TERRITORIES.length};
-const int LANDS = ${FAR_LANDS.length};
-vec3 zoneDir(int i){ ${TERRITORIES.map((t, i) => `if(i==${i}) return ${vec3(direction(t.lon, t.lat))};`).join(' ')} return vec3(0.); }
-vec3 zoneLow(int i){ ${TERRITORIES.map((t, i) => `if(i==${i}) return ${vec3(t.low)};`).join(' ')} return vec3(0.); }
-vec3 zoneHigh(int i){ ${TERRITORIES.map((t, i) => `if(i==${i}) return ${vec3(t.high)};`).join(' ')} return vec3(0.); }
-vec4 landSpot(int i){ ${FAR_LANDS.map((l, i) => `if(i==${i}) return vec4(${list(direction(l.lon, l.lat))},${(l.size * RAD).toFixed(4)});`).join(' ')} return vec4(0.); }
-float hash(vec3 p){ p = fract(p*vec3(.1031,.1030,.0973)); p += dot(p, p.yxz+33.33); return fract((p.x+p.y)*p.z); }
-float noise(vec3 p){ vec3 i=floor(p), f=fract(p); f=f*f*(3.-2.*f);
-  return mix(mix(mix(hash(i),hash(i+vec3(1,0,0)),f.x),mix(hash(i+vec3(0,1,0)),hash(i+vec3(1,1,0)),f.x),f.y),
-             mix(mix(hash(i+vec3(0,0,1)),hash(i+vec3(1,0,1)),f.x),mix(hash(i+vec3(0,1,1)),hash(i+vec3(1,1,1)),f.x),f.y),f.z); }
-float fbm(vec3 p){ float s=0., a=.5; for(int i=0;i<6;i++){ s+=a*noise(p); p=p*2.03+vec3(17.1,9.2,4.7); a*=.5; } return s; }
-float ridge(vec3 p){ float s=0., a=.55; for(int i=0;i<4;i++){ float n=1.-abs(noise(p)*2.-1.); s+=a*n*n; p=p*2.1+vec3(5.3,1.9,8.1); a*=.5; } return s; }
-float home(vec3 p){ float m=0.; for(int i=0;i<ZONES;i++){ float d=acos(clamp(dot(p,zoneDir(i)),-1.,1.)); m=max(m,1.-d/.56); } return min(m,.74); }
-/* Above 0 is land. */
-float elevation(vec3 p){
-  float m=home(p);
-  for(int i=0;i<LANDS;i++){ vec4 l=landSpot(i); float d=acos(clamp(dot(p,l.xyz),-1.,1.)); m=max(m,1.-d/(l.w*1.5)); }
-  float e=(m-.42)*1.15+(fbm(p*3.4+3.)-.5)*1.05;
-  e=max(e,(fbm(p*9.+40.)-.69)*1.6);
-  if(e>0.) e+=ridge(p*8.)*smoothstep(0.,.3,e)*.34;
-  return e; }
+uniform vec2 uSize, uView; uniform float uRadius, uTime; uniform vec3 uPickA, uPickB, uHoverA, uHoverB;
+uniform sampler2D uColor, uBumpE, uBumpN, uLand, uCloud, uNoise, uZonesA, uZonesB;
+out vec4 outColor;
+float hash(vec2 p){ vec3 q=fract(p.xyx*.1031); q+=dot(q,q.yzx+33.33); return fract((q.x+q.y)*q.z); }
 void main(){
   vec2 q=(gl_FragCoord.xy-.5*uSize)/uRadius;
-  float r2=dot(q,q);
+  float r=length(q);
   vec3 sun=normalize(vec3(-.55,.6,.62));
-  if(r2>1.){
-    float d=sqrt(r2)-1.;
-    vec2 cell=floor(gl_FragCoord.xy/3.);
-    float star=step(.9965,hash(vec3(cell,7.)))*(.35+.65*hash(vec3(cell,2.)))*(.7+.3*sin(uTime*1.5+cell.x));
-    float neb=fbm(vec3(gl_FragCoord.xy/uSize.y*2.6,2.));
-    vec3 sky=mix(vec3(.012,.022,.05),vec3(.07,.06,.15),smoothstep(.35,.75,neb))+star*vec3(.95,.92,.8);
-    float side=.45+.55*max(0.,dot(normalize(q),normalize(sun.xy)));
-    sky+=vec3(.3,.66,.86)*exp(-d*13.)*.75*side+vec3(.95,.78,.42)*exp(-d*70.)*.5*side;
-    gl_FragColor=vec4(sky,1.); return; }
-  vec3 n=vec3(q,sqrt(1.-r2));
+
+  /* Space around the globe. */
+  float d=max(0.,r-1.);
+  vec2 cell=floor(gl_FragCoord.xy/3.);
+  float star=step(.9965,hash(cell))*(.35+.65*hash(cell+71.))*(.7+.3*sin(uTime*1.5+cell.x));
+  float neb=textureLod(uNoise,gl_FragCoord.xy/uSize.y*.14+.1,0.).r*.5+.25;
+  vec3 sky=mix(vec3(.012,.022,.05),vec3(.07,.06,.15),smoothstep(.35,.75,neb))+star*vec3(.95,.92,.8);
+  float side=.45+.55*max(0.,dot(q/max(r,1e-3),normalize(sun.xy)));
+  sky+=vec3(.3,.66,.86)*exp(-d*13.)*.75*side+vec3(.95,.78,.42)*exp(-d*70.)*.5*side;
+
+  /* The globe, turned to face uView. */
+  vec3 n=vec3(q,sqrt(max(0.,1.-r*r)));
+  if(r>1.) n=vec3(q/r,0.);
   float cy=cos(uView.y), sy=sin(uView.y), cx=cos(uView.x), sx=sin(uView.x);
   vec3 t=vec3(n.x, n.y*cy+n.z*sy, -n.y*sy+n.z*cy);
   vec3 p=vec3(t.x*cx+t.z*sx, t.y, -t.x*sx+t.z*cx);
-  float e=elevation(p);
-  vec3 east=normalize(cross(vec3(0,1,0),p)+1e-5), north=cross(p,east);
-  float s=.006;
-  float ge=(elevation(normalize(p+east*s))-e)/s, gn=(elevation(normalize(p+north*s))-e)/s;
-  float land=smoothstep(-.004,.006,e);
   vec3 lt=vec3(sun.x, sun.y*cy+sun.z*sy, -sun.y*sy+sun.z*cy);
   vec3 lp=vec3(lt.x*cx+lt.z*sx, lt.y, -lt.x*sx+lt.z*cx);
-  vec3 bump=normalize(p-(east*ge+north*gn)*mix(.012,.12,land));
-  float light=max(0.,dot(bump,lp));
-  float lat=abs(p.y);
-  /* Which zone owns this spot; the wobble keeps borders from being straight. */
-  vec3 w=normalize(p+(vec3(fbm(p*5.),fbm(p*5.+9.),fbm(p*5.+21.))-.5)*.22);
-  float d1=9., d2=9.; int own=0;
-  for(int i=0;i<ZONES;i++){ float d=acos(clamp(dot(w,zoneDir(i)),-1.,1.)); if(d<d1){ d2=d1; d1=d; own=i; } else if(d<d2) d2=d; }
-  float mine=smoothstep(.02,.09,home(p));
-  float wet=fbm(p*4.+60.);
-  float high=smoothstep(.12,.62,e+wet*.12-.05);
-  vec3 wildLand=mix(vec3(.55,.45,.27),vec3(.2,.38,.2),smoothstep(.42,.56,wet+.12*lat));
-  wildLand=mix(wildLand,vec3(.45,.41,.36),high);
-  wildLand=mix(wildLand,vec3(.88,.93,.97),smoothstep(.72,.86,lat+wet*.1));
-  vec3 ground=mix(wildLand*.82,mix(zoneLow(own),zoneHigh(own),high),mine);
-  ground*=.86+.28*fbm(p*26.);
-  ground=mix(ground,vec3(.95,.97,1.),smoothstep(.55,.8,e)*.7*(1.-mine));
-  ground=mix(vec3(.8,.72,.5),ground,smoothstep(0.,.035,e));
-  vec3 sea=mix(vec3(.13,.5,.56),vec3(.02,.13,.27),smoothstep(0.,.34,-e));
-  sea+=vec3(.05,.1,.11)*smoothstep(.56,.72,fbm(p*18.+vec3(uTime*.03,0,0)));
-  vec3 col=mix(sea,ground,land);
-  float edge=(1.-smoothstep(.004,.012,d2-d1))*mine*land;
-  col=mix(col,vec3(.98,.82,.45),edge*.6);
-  float pick=float(own==int(uPick+.5))*mine*land, hov=float(own==int(uHover+.5))*mine*land*step(-.5,uHover);
-  col+=col*(pick*.28+hov*.2)+vec3(.25,.18,.05)*pick*(1.-smoothstep(.0,.045,d2-d1));
-  col*=.26+.98*light;
   float lon=atan(p.x,p.z), la=asin(clamp(p.y,-1.,1.));
-  vec2 g=abs(fract(vec2(lon,la)/.2618+.5)-.5)*.2618; g.x*=cos(la);
+  vec2 uv=vec2(lon/6.2831853,la/3.1415927)+.5;
+  /* Where longitude wraps round, its slope is taken from a copy that wraps on the other side. */
+  float other=fract(uv.x+.5);
+  vec2 gx=dFdx(uv), gy=dFdy(uv);
+  if(fwidth(uv.x)>fwidth(other)){ gx.x=dFdx(other); gy.x=dFdy(other); }
+  float land=textureGrad(uLand,uv,gx,gy).r;
+  vec2 g=(vec2(textureGrad(uBumpE,uv,gx,gy).r,textureGrad(uBumpN,uv,gx,gy).r)-.502)/.6;
+  vec3 zonesA=textureGrad(uZonesA,uv,gx,gy).rgb, zonesB=textureGrad(uZonesB,uv,gx,gy).rgb;
+  vec3 east=normalize(cross(vec3(0,1,0),p)+1e-5), north=cross(p,east);
+  vec3 tilt=east*g.x+north*g.y;
+  float light=max(0.,dot(normalize(p-tilt),lp));
+  vec3 col=textureGrad(uColor,uv,gx,gy).rgb;
+  /* Fine grain that the picture is too coarse for once the player zooms in. */
+  float close=smoothstep(1.,3.,uRadius/uSize.y);
+  float grain=textureGrad(uNoise,uv*vec2(12.,6.),gx*12.,gy*6.).r-.5;
+  col*=1.+grain*.45*close*land;
+  col+=vec3(.05,.1,.11)*smoothstep(.62,.94,textureGrad(uNoise,uv+vec2(uTime*.0006,0.),gx,gy).r)*(1.-land);
+  float pick=dot(zonesA,uPickA)+dot(zonesB,uPickB), hov=dot(zonesA,uHoverA)+dot(zonesB,uHoverB);
+  col+=col*(min(1.,pick/.6)*.28+min(1.,hov/.6)*.2)+vec3(.25,.18,.05)*max(0.,pick-.6)*2.5;
+  col*=.26+.98*light;
+  vec2 grid=abs(fract(vec2(lon,la)/.2618+.5)-.5)*.2618; grid.x*=cos(la);
   float px=1.2/uRadius;
-  col+=vec3(.5,.42,.22)*.12*(1.-smoothstep(px*.5,px*1.4,min(g.x,g.y)));
-  float shine=pow(max(0.,dot(reflect(-lp,normalize(p-(east*ge+north*gn)*.02)),normalize(vec3(-sx*cy,sy,cx*cy)))),38.);
+  col+=vec3(.5,.42,.22)*.12*(1.-smoothstep(px*.5,px*1.4,min(grid.x,grid.y)));
+  float shine=pow(max(0.,dot(reflect(-lp,normalize(p-tilt*1.6)),normalize(vec3(-sx*cy,sy,cx*cy)))),38.);
   col+=vec3(1.,.93,.75)*shine*.35*(1.-land);
-  /* A drifting sea of clouds, thinner over the six zones so they stay readable. */
-  vec3 cp=p*3.2+vec3(uTime*.012,0,uTime*.008); cp+=(fbm(p*2.3+uTime*.006)-.5)*2.2;
-  float cloud=smoothstep(.53,.74,fbm(cp))*mix(.85,.22,smoothstep(.05,.3,home(p)));
+  /* Two layers of cloud drift past each other, thinner over the six zones so they stay readable. */
+  float over=min(1.,dot(zonesA+zonesB,vec3(1.))/.6);
+  float puff=textureGrad(uCloud,uv+vec2(uTime*.0011,0.),gx,gy).r+(textureGrad(uCloud,uv+vec2(.37-uTime*.0007,0.),gx,gy).r-.5)*.4;
+  float cloud=smoothstep(.56,.98,puff)*mix(.85,.22,over);
   cloud*=1.-smoothstep(2.,5.,uRadius/uSize.y*2.2)*.75;
   col=mix(col,vec3(.96,.97,1.)*(.3+.85*max(0.,dot(p,lp))),cloud);
   float rim=pow(1.-n.z,3.2);
   col=mix(col,vec3(.36,.7,.9)*(.35+.8*max(0.,dot(n,sun))),rim*.75);
-  gl_FragColor=vec4(pow(col,vec3(.92)),1.);
+  col=pow(max(col,0.),vec3(.92));
+  outColor=vec4(mix(col,sky,smoothstep(-.75,.75,(r-1.)*uRadius)),1.);
 }`;
+
+/** Pictures in public/textures/globe with their uniforms, painted beforehand by scripts/bake-globe.mjs. */
+const GLOBE_TEXTURES: ReadonlyArray<{ file: string; uniform: string; gray: boolean }> = [
+  { file: 'color', uniform: 'uColor', gray: false },
+  { file: 'bump-east', uniform: 'uBumpE', gray: true },
+  { file: 'bump-north', uniform: 'uBumpN', gray: true },
+  { file: 'land', uniform: 'uLand', gray: true },
+  { file: 'cloud', uniform: 'uCloud', gray: true },
+  { file: 'noise', uniform: 'uNoise', gray: true },
+  { file: 'zones-a', uniform: 'uZonesA', gray: false },
+  { file: 'zones-b', uniform: 'uZonesB', gray: false },
+];
 
 interface GlobeGl {
   canvas: HTMLCanvasElement;
   draw: (w: number, h: number, view: GlobeView, radius: number, time: number, pick: number, hover: number) => void;
 }
 
-let shared: GlobeGl | null | undefined;
+let shared: GlobeGl | null = null;
+let loading: Promise<void> | null = null;
+let steps = 0;
 
-/** One small WebGL surface for the whole session; the map window copies its picture. */
-function getGl(): GlobeGl | null {
-  if (shared !== undefined) return shared;
+/** 0..1 while the globe is being prepared; 1 once it can be drawn, or once it is clear that it never will be. */
+export function globeProgress(): number {
+  return Math.min(1, steps / (GLOBE_TEXTURES.length + 1));
+}
+
+/** Prepares the globe without holding up the game. Safe to call many times. */
+export function loadGlobe(): Promise<void> {
+  loading ??= build()
+    .catch((error: unknown) => console.error('World globe:', error))
+    .finally(() => (steps = Infinity));
+  return loading;
+}
+
+const pause = (): Promise<void> => new Promise((r) => setTimeout(r, 12));
+
+/** One WebGL surface for the whole session; the map window copies its picture. */
+async function build(): Promise<void> {
   const canvas = document.createElement('canvas');
-  const gl = canvas.getContext('webgl', { antialias: false, alpha: false, preserveDrawingBuffer: true });
-  if (!gl) return (shared = null);
+  const gl = canvas.getContext('webgl2', { antialias: false, alpha: false, preserveDrawingBuffer: true });
+  if (!gl) return;
   const program = gl.createProgram()!;
   for (const [type, source] of [
-    [gl.VERTEX_SHADER, 'attribute vec2 a; void main(){ gl_Position=vec4(a,0.,1.); }'],
+    [gl.VERTEX_SHADER, '#version 300 es\nin vec2 a; void main(){ gl_Position=vec4(a,0.,1.); }'],
     [gl.FRAGMENT_SHADER, FRAGMENT],
   ] as const) {
     const shader = gl.createShader(type)!;
     gl.shaderSource(shader, source);
     gl.compileShader(shader);
-    if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) console.error('World globe shader:', gl.getShaderInfoLog(shader));
     gl.attachShader(program, shader);
   }
+  gl.bindAttribLocation(program, 0, 'a');
   gl.linkProgram(program);
-  if (!gl.getProgramParameter(program, gl.LINK_STATUS)) return (shared = null);
+
+  // The driver compiles while the pictures arrive.
+  let uploads: Promise<void> = Promise.resolve();
+  await Promise.all(
+    GLOBE_TEXTURES.map(async ({ file, gray }, unit) => {
+      const response = await fetch(`/textures/globe/${file}.webp`);
+      if (!response.ok) throw new Error(`${file}: ${response.status}`);
+      const picture = await createImageBitmap(await response.blob(), { imageOrientation: 'flipY', premultiplyAlpha: 'none', colorSpaceConversion: 'none' });
+      uploads = uploads.then(pause).then(() => {
+        gl.activeTexture(gl.TEXTURE0 + unit);
+        gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
+        if (gray) gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, gl.RED, gl.UNSIGNED_BYTE, picture);
+        else gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, picture);
+        gl.generateMipmap(gl.TEXTURE_2D);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+        picture.close();
+        steps++;
+      });
+      await uploads;
+    })
+  );
+  const parallel = gl.getExtension('KHR_parallel_shader_compile');
+  while (parallel && !gl.isContextLost() && !gl.getProgramParameter(program, parallel.COMPLETION_STATUS_KHR)) await pause();
+  if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(program) ?? 'link');
+
   gl.useProgram(program);
   gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
   gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
   gl.enableVertexAttribArray(0);
-  gl.bindAttribLocation(program, 0, 'a');
-  gl.vertexAttribPointer(gl.getAttribLocation(program, 'a'), 2, gl.FLOAT, false, 0, 0);
+  gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
   const at = (name: string): WebGLUniformLocation | null => gl.getUniformLocation(program, name);
-  const [size, view, radius, time, pick, hover] = ['uSize', 'uView', 'uRadius', 'uTime', 'uPick', 'uHover'].map(at);
+  GLOBE_TEXTURES.forEach((t, unit) => gl.uniform1i(at(t.uniform), unit));
+  const [size, view, radius, time, pickA, pickB, hoverA, hoverB] = ['uSize', 'uView', 'uRadius', 'uTime', 'uPickA', 'uPickB', 'uHoverA', 'uHoverB'].map(at);
+  const choose = (a: WebGLUniformLocation | null, b: WebGLUniformLocation | null, zone: number): void => {
+    gl.uniform3f(a, +(zone === 0), +(zone === 1), +(zone === 2));
+    gl.uniform3f(b, +(zone === 3), +(zone === 4), +(zone === 5));
+  };
   // After a lost context the plain disc takes over until the game restarts.
   canvas.addEventListener('webglcontextlost', () => (shared = null));
-  shared = {
-    canvas,
-    draw: (w, h, v, r, tm, p, hv) => {
-      if (canvas.width !== w || canvas.height !== h) {
-        canvas.width = w;
-        canvas.height = h;
-        gl.viewport(0, 0, w, h);
-      }
-      gl.uniform2f(size, w, h);
-      gl.uniform2f(view, v.lon * RAD, v.lat * RAD);
-      gl.uniform1f(radius, r);
-      gl.uniform1f(time, tm);
-      gl.uniform1f(pick, p);
-      gl.uniform1f(hover, hv);
-      gl.drawArrays(gl.TRIANGLES, 0, 3);
-    },
+  const draw: GlobeGl['draw'] = (w, h, v, r, tm, pick, hover) => {
+    if (canvas.width !== w || canvas.height !== h) {
+      canvas.width = w;
+      canvas.height = h;
+      gl.viewport(0, 0, w, h);
+    }
+    gl.uniform2f(size, w, h);
+    gl.uniform2f(view, v.lon * RAD, v.lat * RAD);
+    gl.uniform1f(radius, r);
+    gl.uniform1f(time, tm);
+    choose(pickA, pickB, pick);
+    choose(hoverA, hoverB, hover);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
   };
-  return shared;
+  // The first draw does the driver's last work; better here than when the window opens.
+  draw(64, 64, { lon: 0, lat: 0 }, 30, 0, -1, -1);
+  shared = { canvas, draw };
 }
 
 /** The point of the globe facing the viewer, in degrees. */
@@ -257,7 +287,7 @@ export function renderWorldGlobe(canvas: HTMLCanvasElement, o: GlobeOptions): Ma
   const H = canvas.height;
   const radius = globeRadius(H, o.zoom);
   const targets: MapHitTarget[] = [];
-  const gl = getGl();
+  const gl = shared;
   if (gl) {
     gl.draw(W, H, o.view, radius, o.time, TERRITORIES.findIndex((t) => t.id === o.selectedZoneId), TERRITORIES.findIndex((t) => t.id === o.hoveredId));
     ctx.drawImage(gl.canvas, 0, 0);

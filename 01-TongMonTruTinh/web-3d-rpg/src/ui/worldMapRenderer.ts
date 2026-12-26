@@ -7,16 +7,14 @@ import {
   getZoneBridges,
   getZoneFloatingIslands,
   getZonePlateaus,
-  getZoneRiverDistance,
-  getZoneTerrainHeight,
   OPEN_ZONE_PLAYABLE_RADIUS,
   OpenWorldRegionId,
-  WATER_LEVEL,
   ZONE_PORTALS,
 } from '../core/openWorldGenerator';
 import { DungeonBlueprint } from '../core/worldTypes';
 import { WaypointInstance } from '../engine/worldTypes';
 import { getWildPaths, getZoneVillages } from '../core/wilds';
+import { regionTerrainBitmap } from './regionTerrain';
 
 export type WorldMapViewLevel = 'world' | 'region' | 'realm';
 
@@ -48,86 +46,6 @@ export interface MapHitTarget {
   y: number;
   radius: number;
   unlocked?: boolean;
-}
-
-/** Cache static topographic terrain bitmaps per zone so panning & zooming Region Maps stays locked 60 FPS! */
-const regionTerrainCache = new Map<OpenWorldRegionId, HTMLCanvasElement>();
-
-function getOrBuildRegionTerrainCanvas(zoneId: OpenWorldRegionId): HTMLCanvasElement {
-  const existing = regionTerrainCache.get(zoneId);
-  if (existing) return existing;
-
-  const size = 760;
-  const off = document.createElement('canvas');
-  off.width = size;
-  off.height = size;
-  const ctx = off.getContext('2d')!;
-  const img = ctx.createImageData(size, size);
-  const data = img.data;
-  const zone = getOpenWorldRegion(zoneId);
-  const half = size * 0.5;
-  const radPx = size * 0.47;
-  const worldPerPx = OPEN_ZONE_PLAYABLE_RADIUS / radPx;
-
-  const baseColor = new THREE.Color(zone.palette.terrain.ground);
-  const accentColor = new THREE.Color(zone.palette.terrain.accent);
-  const peakColor = new THREE.Color(zone.liquidStyle === 'lava' ? 0x7c2d12 : 0xe2e8f0);
-  const waterColor = new THREE.Color(
-    zone.liquidStyle === 'lava' ? 0xf97316 : zone.liquidStyle === 'ice' ? 0xbae6fd : 0x0ea5e9
-  );
-  const c = new THREE.Color(0, 0, 0);
-  const water = new THREE.Color();
-  const heights = new Float32Array(size * size);
-  for (let py = 0; py < size; py++) {
-    for (let px = 0; px < size; px++) heights[py * size + px] = getZoneTerrainHeight(zoneId, (px - half) * worldPerPx, (py - half) * worldPerPx);
-  }
-
-  for (let py = 0; py < size; py++) {
-    const wz = (py - half) * worldPerPx;
-    for (let px = 0; px < size; px++) {
-      const wx = (px - half) * worldPerPx;
-      const dist = Math.hypot(wx, wz);
-      const idx = (py * size + px) * 4;
-      if (dist > OPEN_ZONE_PLAYABLE_RADIUS) {
-        data[idx + 3] = 0;
-        continue;
-      }
-
-      const h = heights[py * size + px];
-      // 0 land .. 1 water, blended over about a pixel so shores stay smooth when zoomed in.
-      let wet = 0;
-      if (zone.liquidStyle !== 'none') {
-        wet = (WATER_LEVEL - h) / 1.4 + 0.5;
-        if (dist < 420) wet = Math.max(wet, (18 - getZoneRiverDistance(zoneId, wx, wz)) / worldPerPx + 0.5);
-        wet = Math.max(0, Math.min(1, wet));
-      }
-
-      if (wet < 1) {
-        // Elevation shading + contour bands for authentic Wuxia topographic map feel!
-        const elevT = Math.max(0, Math.min(1, (h + 2) / 58));
-        c.copy(baseColor).lerp(accentColor, elevT * 0.65);
-        if (elevT > 0.62) c.lerp(peakColor, (elevT - 0.62) * 1.45);
-        // Subtle hillshade from NW sunlight
-        const hx = heights[py * size + Math.min(size - 1, px + 1)];
-        const hz = heights[Math.min(size - 1, py + 1) * size + px];
-        const shade = Math.max(0.6, Math.min(1.35, 1.0 + (h - hx + (h - hz)) * 0.05));
-        c.multiplyScalar(shade * 0.72);
-      }
-      if (wet > 0) {
-        const depthT = Math.max(0, Math.min(1, (WATER_LEVEL - h) / 2.4));
-        water.copy(waterColor).multiplyScalar(1.05 - depthT * 0.34);
-        c.lerp(water, wet);
-      }
-
-      data[idx] = Math.min(255, Math.round(c.r * 255));
-      data[idx + 1] = Math.min(255, Math.round(c.g * 255));
-      data[idx + 2] = Math.min(255, Math.round(c.b * 255));
-      data[idx + 3] = 255;
-    }
-  }
-  ctx.putImageData(img, 0, 0);
-  regionTerrainCache.set(zoneId, off);
-  return off;
 }
 
 function drawCompassRose(ctx: CanvasRenderingContext2D, x: number, y: number, r: number): void {
@@ -224,7 +142,7 @@ export function renderRegionDetailedMap(
   // The heart of the zone is crowded; its small labels appear once the player zooms in on it.
   const showHeart = opts.zoom >= 2.4;
   const zone = getOpenWorldRegion(opts.zoneId);
-  const terrainBmp = getOrBuildRegionTerrainCanvas(opts.zoneId);
+  const terrainBmp = regionTerrainBitmap(opts.zoneId);
   const drawSize = mapRadiusPx / 0.47;
 
   // 1. Draw pre-rendered topographic terrain bitmap cleanly clipped inside the zone boundary!
@@ -232,7 +150,7 @@ export function renderRegionDetailedMap(
   ctx.beginPath();
   ctx.arc(cx, cy, mapRadiusPx, 0, Math.PI * 2);
   ctx.clip();
-  ctx.drawImage(terrainBmp, cx - drawSize * 0.5, cy - drawSize * 0.5, drawSize, drawSize);
+  if (terrainBmp) ctx.drawImage(terrainBmp, cx - drawSize * 0.5, cy - drawSize * 0.5, drawSize, drawSize);
 
   // Subtle range rings (1 km / 2 km)
   ctx.strokeStyle = 'rgba(255, 255, 255, 0.1)';

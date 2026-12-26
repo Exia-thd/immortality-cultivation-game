@@ -24,6 +24,8 @@ import { TimeOfDayMode, WaypointInstance, ZonePortalInstance } from '../../engin
 import { getZoneNpcModelKeys } from '../../game/questWorld';
 import { enemyModelKeys } from '../render/WarmupSystem';
 import type { GameApp } from '../../game/gameApp';
+import { requestRegionTerrain } from '../../ui/regionTerrain';
+import { loadGlobe } from '../../ui/worldGlobe';
 
 /** Loads open zones and dungeon floors, travel between them, time of day. */
 export class WorldSystem {
@@ -62,6 +64,10 @@ export class WorldSystem {
       this.app.hud.setZoneTransitionProgress(8, 'Đang mở truyền tống trận...');
       await this.waitForOverlayPaint();
     }
+
+    // The map window opens at once if its pictures arrive while the zone is loading.
+    void loadGlobe();
+    requestRegionTerrain(zoneId);
 
     try {
       const blueprint = generateOpenZoneBlueprint(zoneId, difficulty);

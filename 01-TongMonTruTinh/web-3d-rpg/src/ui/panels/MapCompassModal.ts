@@ -17,7 +17,8 @@ import {
   WorldMapRadarData,
   WorldMapViewLevel,
 } from '../worldMapRenderer';
-import { globeRadius, renderWorldGlobe, territoryOf } from '../worldGlobe';
+import { globeProgress, globeRadius, loadGlobe, renderWorldGlobe, territoryOf } from '../worldGlobe';
+import { regionTerrainProgress, requestRegionTerrain } from '../regionTerrain';
 import { DifficultyId, PlayerState } from '../../core/types';
 import { DIFFICULTIES } from '../../data/difficulties';
 import { WaypointInstance } from '../../engine/worldTypes';
@@ -50,6 +51,7 @@ export class MapCompassModal {
     const globe = { lon: start.lon * 0.45, lat: start.lat * 0.45 };
     let turnTo: { lon: number; lat: number } | null = null;
     let globeTimer = 0;
+    let regionTimer = 0;
     const maxZoom = (): number => (viewLevel === 'region' ? 12 : 7);
     let hoveredTarget: MapHitTarget | null = null;
     let hitTargets: MapHitTarget[] = [];
@@ -69,6 +71,16 @@ export class MapCompassModal {
       .map((d) => `<div><span>Cao nhất · ${DIFFICULTIES[d].label}</span><strong>${dungeon?.highest[d] ? `#${dungeon.highest[d]}` : '—'}</strong></div>`)
       .join('')}</div>`;
 
+    /** Shows how far the picture has come, and hides itself once it is there. */
+    const showLoading = (progress: number): void => {
+      const box = this.hud.modalEl.querySelector('#bns-map-loading') as HTMLElement | null;
+      if (!box) return;
+      box.classList.toggle('hidden', progress >= 1);
+      const shown = Math.min(100, Math.round(progress * 100));
+      (box.querySelector('i') as HTMLElement).style.width = `${shown}%`;
+      box.querySelector('small')!.textContent = `${shown}%`;
+    };
+
     const redrawCanvas = () => {
       const canvas = this.hud.modalEl.querySelector('#bns-world-canvas') as HTMLCanvasElement | null;
       if (!canvas) return;
@@ -79,6 +91,7 @@ export class MapCompassModal {
         canvas.height = clientHeight;
       }
       if (viewLevel === 'world') {
+        showLoading(globeProgress());
         hitTargets = renderWorldGlobe(canvas, {
           currentZoneId,
           isOpenWorld,
@@ -91,6 +104,14 @@ export class MapCompassModal {
           time: performance.now() / 1000,
         });
       } else if (viewLevel === 'region') {
+        const progress = regionTerrainProgress(inspectedZoneId);
+        showLoading(progress);
+        if (progress < 1) {
+          cancelAnimationFrame(regionTimer);
+          regionTimer = requestAnimationFrame(() => {
+            if (canvas.isConnected && !this.hud.modalEl.classList.contains('hidden')) redrawCanvas();
+          });
+        }
         hitTargets = renderRegionDetailedMap(canvas, {
           zoneId: inspectedZoneId,
           isCurrentZone: isOpenWorld && inspectedZoneId === currentZoneId,
@@ -132,6 +153,9 @@ export class MapCompassModal {
     };
 
     const render = () => {
+      void loadGlobe();
+      // Asked for already on the world tab, so it is usually there when the player looks closer.
+      requestRegionTerrain(inspectedZoneId);
       const regionInfo = getOpenWorldRegion(inspectedZoneId);
       const coordTag = radarData
         ? `(${Math.round(radarData.playerPos.x)}, ${Math.round(radarData.playerPos.z)})`
@@ -181,6 +205,12 @@ export class MapCompassModal {
              </div>`
           : `<div class="bns-map-stage" id="bns-map-stage">
                <canvas id="bns-world-canvas" class="bns-world-canvas" width="940" height="580"></canvas>
+               <div id="bns-map-loading" class="bns-map-loading hidden">
+                 <span class="bns-map-spinner"></span>
+                 <strong>Đang vẽ bản đồ…</strong>
+                 <div class="bns-map-loadbar"><i></i></div>
+                 <small></small>
+               </div>
                <div id="bns-map-tooltip" class="bns-map-tooltip hidden"></div>
                <div class="bns-zoom-controls">
                  ${viewLevel === 'region' ? `<button id="bns-zoom-out-world" class="bns-ctrl-btn bns-ctrl-gold">⬅️ Bản Đồ Thế Giới (Chuột Phải)</button>` : ''}
@@ -376,6 +406,11 @@ export class MapCompassModal {
         redrawCanvas();
         if (viewLevel === 'world') spin(canvas);
 
+        // The turning globe is redrawn every frame anyway.
+        const redrawAfterZoom = (): void => {
+          if (viewLevel !== 'world') redrawCanvas();
+        };
+
         const getCanvasPoint = (e: MouseEvent): [number, number] => {
           const rect = canvas.getBoundingClientRect();
           return [
@@ -520,7 +555,7 @@ export class MapCompassModal {
               globe.lon += ((mx - canvas.width / 2) * degrees) / Math.max(0.3, Math.cos((globe.lat * Math.PI) / 180));
               globe.lat = THREE.MathUtils.clamp(globe.lat - (my - canvas.height / 2) * degrees, -80, 80);
             }
-            redrawCanvas();
+            redrawAfterZoom();
           },
           { passive: false }
         );
@@ -536,18 +571,18 @@ export class MapCompassModal {
         this.hud.modalEl.querySelector('#bns-zoom-plus')?.addEventListener('click', () => {
           zoom = Math.min(maxZoom(), zoom * 1.35);
           if (viewLevel === 'world') turnTo = territoryOf(inspectedZoneId);
-          redrawCanvas();
+          redrawAfterZoom();
         });
         this.hud.modalEl.querySelector('#bns-zoom-minus')?.addEventListener('click', () => {
           zoom = Math.max(0.85, zoom / 1.35);
-          redrawCanvas();
+          redrawAfterZoom();
         });
         this.hud.modalEl.querySelector('#bns-zoom-reset')?.addEventListener('click', () => {
           zoom = 1.0;
           panX = 0;
           panY = 0;
           if (viewLevel === 'world') turnTo = territoryOf(inspectedZoneId);
-          redrawCanvas();
+          redrawAfterZoom();
         });
       }
     };
