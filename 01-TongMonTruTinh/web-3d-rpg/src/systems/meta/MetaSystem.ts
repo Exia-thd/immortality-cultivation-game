@@ -176,6 +176,7 @@ export class MetaSystem {
     if (!this.app.activeSquad.includes(this.app.player.classId)) {
       await this.app.party.quickSwapParty(this.app.activeSquad[0]);
     }
+    await this.app.warmup.prepareSquad();
     this.app.audio.playPartySwap();
     this.app.session.persistProgress();
     this.app.hud.openSquadModal(this.app.activeSquad, this.app.partyRoster, this.app.player.classId);

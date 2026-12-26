@@ -3,7 +3,8 @@ import { GLTFLoader, GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { FBXLoader } from 'three/examples/jsm/loaders/FBXLoader.js';
 import { RGBELoader } from 'three/examples/jsm/loaders/RGBELoader.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
-import * as SkeletonUtils from 'three/examples/jsm/utils/SkeletonUtils.js';
+import { cloneRig } from './rigClone';
+import { assignShadowMaterial } from './shaderStability';
 import { clusterDecimate } from './meshDecimate';
 import { applyFoliageWindShader } from './stylizedShaders';
 import { addCharacterOutline, disposeOutlineBatches, toonifyCharacterMesh } from './toonCharacter';
@@ -959,7 +960,7 @@ export class AssetLibrary {
       return { root: wrapper, model: fb, rightHandBone: null, backBone: null, isVrm0: false, vrmSpec: 'none', animations: [] };
     }
 
-    const cloned = SkeletonUtils.clone(cached.scene);
+    const cloned = cloneRig(cached.scene);
 
     const vrmSpec: VrmSpecVersion = cached.vrmSpec;
     const isVrm0 = vrmSpec === 'vrm0';
@@ -1114,6 +1115,9 @@ export class AssetLibrary {
     }
 
     addCharacterOutline(cloned, cached.scene);
+    cloned.traverse((o) => {
+      if ((o as THREE.SkinnedMesh).isSkinnedMesh) assignShadowMaterial(o as THREE.SkinnedMesh);
+    });
     return { root: wrapper, model: cloned, rightHandBone: effectiveWeaponHandBone, backBone, isVrm0, vrmSpec, animations };
   }
 

@@ -3,6 +3,7 @@ import { buildLandmark } from './world/landmarks';
 import { BAMBOO_CLUMP_KEYS, getBambooClump, isBambooClumpKey } from './world/bamboo';
 import { createRidgeRing } from './world/ridgeRing';
 import { disposeWorldGroup } from './disposal';
+import { separateMaterialKinds } from './shaderStability';
 import { StaticBatcher } from './world/staticBatcher';
 import { createTrailNetwork } from './world/trailMask';
 import { getSolidColliderSurfaceHeight } from '../core/collision';
@@ -1972,6 +1973,8 @@ export function buildOpenZone(
 
   const staticBatch = statics.build(worldGroup);
   disposables.push(staticBatch);
+  const kindTwins = separateMaterialKinds(worldGroup);
+  disposables.push({ dispose: () => kindTwins.forEach((m) => m.dispose()) });
   const culler = new DistanceCuller(worldGroup);
   let lastVisualElapsed = 0;
   const updateVisuals = (elapsed: number, playerPos?: THREE.Vector3): void => {

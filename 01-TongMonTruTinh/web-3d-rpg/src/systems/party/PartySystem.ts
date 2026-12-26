@@ -75,7 +75,7 @@ export class PartySystem {
       if (assist.triggered && attackingEnemy && attackingEnemy.state !== 'dead') {
         this.app.combatFocusTimer = Math.max(this.app.combatFocusTimer, 8.0);
         this.app.cds.invuln = Math.max(this.app.cds.invuln, 0.85);
-        this.app.hitStopTimer = Math.max(this.app.hitStopTimer, 0.11);
+        this.app.hitStop(0.11);
         this.app.combatSlowMoTimer = Math.max(this.app.combatSlowMoTimer, assist.slowMoDuration);
         this.app.cameraRig.triggerCinematicZoom(0.45, -8, -1.2);
         this.app.cameraRig.addShake(0.36);

@@ -14,6 +14,7 @@ Thư mục này chứa review toàn cảnh game `01-TongMonTruTinh/web-3d-rpg` v
 | [02-PHASE-2-REFACTOR.md](02-PHASE-2-REFACTOR.md) | Tách `gameApp.ts` 5661 dòng thành 6 system | 2–3 tuần |
 | [03-PHASE-3-MAP-REWORK.md](03-PHASE-3-MAP-REWORK.md) | Mỗi zone 1 signature mechanic · 9,999 dungeon → 500 handcraft + roguelite | 2–4 tuần |
 | [04-PHASE-4-VISUAL-UNIFY.md](04-PHASE-4-VISUAL-UNIFY.md) | Toon shader · volumetric god rays · outfit filter preset | 1 tháng |
+| [05-PHASE-5-COMBAT-VFX.md](05-PHASE-5-COMBAT-VFX.md) | Sửa giật khung hình (đã xong) · làm lại hiệu ứng chiến đấu theo ngũ hành (kế hoạch) | — |
 | [BENCHMARK-REFERENCE-GAMES.md](BENCHMARK-REFERENCE-GAMES.md) | Phân tích chi tiết 7 game tham khảo và bài học áp dụng | — |
 | [TECH-DEBT-INVENTORY.md](TECH-DEBT-INVENTORY.md) | Danh sách nợ kỹ thuật cụ thể theo file · dòng · severity | — |
 
@@ -42,3 +43,4 @@ Prompt copy-paste để chạy từng bước bằng Claude Code: [PROMPTS.md](P
 | 2026-12-20 | Bản đầu |
 | 2026-12-20 | Rà soát lại bằng code: sửa số test (43), sửa nhận định sai về Độ Kiếp (đã có), shader terrain (đã có chống lặp + vách đá + aerial perspective), con số fog (~22% ở 500 m), vị trí plateau (~495 m), tốc độ bay (22 m/s). Thêm phát hiện: 6 zone dùng chung bộ tọa độ cứng; lỗi B4–B6; mục "giới hạn của review" (chưa chơi thử trong trình duyệt) |
 | 2026-12-26 | Triển khai xong 4 phase trên nhánh `feat/roadmap-phases`; kết quả và phần khác thiết kế ghi ở cuối mỗi file phase |
+| 2026-12-26 | Thêm Phase 5: kết quả sửa giật khung hình và kế hoạch làm lại hiệu ứng chiến đấu |

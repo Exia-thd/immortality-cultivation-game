@@ -94,7 +94,7 @@ export class Projectiles {
             this.app.cds.parryWindow = 0;
             this.app.cds.parry = 0;
             this.app.cds.invuln = Math.max(this.app.cds.invuln, 0.35);
-            this.app.hitStopTimer = Math.max(this.app.hitStopTimer, 0.06);
+            this.app.hitStop(0.06, true);
             gainBladeSpirit(this.app.player, 18);
             this.app.player.mp = Math.min(this.app.player.maxMp, this.app.player.mp + 15);
             this.app.audio.playParryClash();

@@ -4,6 +4,13 @@ import { EnemyEntity } from '../../game/enemyController';
 import type { HudManager } from '../hudManager';
 import { FloatingText } from '../hudManager';
 
+const ENEMY_BAR_LIFT = '-100%';
+
+/** Moves by transform: changing left/top makes the browser lay out and repaint the HUD every frame. */
+function screenTransform(proj: THREE.Vector3, w: number, h: number, lift: string): string {
+  return `translate3d(${((proj.x * 0.5 + 0.5) * w).toFixed(1)}px, ${((-proj.y * 0.5 + 0.5) * h).toFixed(1)}px, 0) translate(-50%, ${lift})`;
+}
+
 /** Enemy bars, floating numbers, lock reticle and toasts. */
 export class WorldOverlays {
   readonly activeToasts: Array<{ key: string; el: HTMLDivElement; timer: number }> = [];
@@ -86,8 +93,7 @@ export class WorldOverlays {
         f.el.style.display = 'none';
       } else {
         f.el.style.display = 'block';
-        f.el.style.left = `${(proj.x * 0.5 + 0.5) * w}px`;
-        f.el.style.top = `${(-proj.y * 0.5 + 0.5) * h}px`;
+        f.el.style.transform = screenTransform(proj, w, h, '-50%');
         f.el.style.opacity = String(1 - f.age / f.maxAge);
       }
     }
@@ -148,8 +154,7 @@ export class WorldOverlays {
           rec.el.style.display = 'block';
           rec.visible = true;
         }
-        rec.el.style.left = `${(proj.x * 0.5 + 0.5) * w}px`;
-        rec.el.style.top = `${(-proj.y * 0.5 + 0.5) * h}px`;
+        rec.el.style.transform = screenTransform(proj, w, h, ENEMY_BAR_LIFT);
         const widthStr = `${Math.max(0, (e.hp / e.maxHp) * 100).toFixed(1)}%`;
         if (rec.lastWidth !== widthStr) {
           rec.fillEl.style.width = widthStr;

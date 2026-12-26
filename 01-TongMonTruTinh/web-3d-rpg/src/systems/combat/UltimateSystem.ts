@@ -54,7 +54,7 @@ export class UltimateSystem {
       this.app.playerYaw = Math.atan2(nearest.position.x - this.app.playerPos.x, nearest.position.z - this.app.playerPos.z);
     }
 
-    this.app.hitStopTimer = 0.055;
+    this.app.hitStop(0.055);
     sharedStyleUniforms.uImpactPulse.value = 0.95;
     this.app.cameraRig.addShake(0.46);
     this.app.vfx.spawnUniqueUltimateVfx(ult.kind, center, ult.radius, ult.colorHex);

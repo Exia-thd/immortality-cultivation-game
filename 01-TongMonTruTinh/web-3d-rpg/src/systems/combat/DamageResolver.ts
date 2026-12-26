@@ -151,7 +151,7 @@ export class DamageResolver {
       const pDmg = basePosture * arch.postureDamageMult * dao.postureMult;
       const { justBroken } = this.app.enemies.applyPostureHit(enemy, pDmg);
       if (justBroken) {
-        this.app.hitStopTimer = Math.max(this.app.hitStopTimer, 0.09);
+        this.app.hitStop(0.09);
         sharedStyleUniforms.uImpactPulse.value = Math.max(sharedStyleUniforms.uImpactPulse.value, 0.82);
         this.app.cameraRig.addShake(0.32);
         this.app.audio.playParryClash();
@@ -193,7 +193,7 @@ export class DamageResolver {
         this.app.audio.playElementalReaction(rx.reactionId);
         this.app.vfx.spawnElementalReactionVfx(enemy.position, rx.reactionId, rx.colorHex);
         this.app.cameraRig.addShake(rx.reactionId === 'overload' ? 0.36 : 0.22);
-        this.app.hitStopTimer = Math.max(this.app.hitStopTimer, 0.042);
+        this.app.hitStop(0.042, true);
         sharedStyleUniforms.uImpactPulse.value = Math.max(sharedStyleUniforms.uImpactPulse.value, 0.72);
         this.app.hud.spawnFloatingNumber(
           enemy.position.clone().add(new THREE.Vector3(0, yTop + 0.58, 0)),
@@ -345,7 +345,7 @@ export class DamageResolver {
       if (this.app.cds.perfectDodge <= 0) {
         this.app.cds.perfectDodge = 0.45;
         this.app.cds.dash = Math.max(0, this.app.cds.dash - 0.5);
-        this.app.hitStopTimer = Math.max(this.app.hitStopTimer, 0.055);
+        this.app.hitStop(0.055);
         gainBladeSpirit(this.app.player, outcome.bladeSpiritGain);
         this.app.player.mp = Math.min(this.app.player.maxMp, this.app.player.mp + outcome.mpGain);
         grantPartyElementalEnergy(this.app.partyRoster, this.app.player.classId, outcome.burstEnergyGain, 0);
@@ -365,7 +365,7 @@ export class DamageResolver {
       this.app.cds.parryWindow = 0;
       if (outcome.resetParryCd) this.app.cds.parry = 0;
       this.app.cds.invuln = Math.max(this.app.cds.invuln, 0.55);
-      this.app.hitStopTimer = Math.max(this.app.hitStopTimer, 0.09);
+      this.app.hitStop(0.09);
       this.app.cameraRig.addShake(0.32);
       sharedStyleUniforms.uImpactPulse.value = Math.max(sharedStyleUniforms.uImpactPulse.value, 0.78);
       gainBladeSpirit(this.app.player, outcome.bladeSpiritGain);
@@ -474,7 +474,7 @@ export class DamageResolver {
 
     this.app.avatar.drawWeaponToHand(3.6);
     this.app.cds.invuln = Math.max(this.app.cds.invuln, 0.9);
-    this.app.hitStopTimer = 0.14;
+    this.app.hitStop(0.14);
     this.app.combatSlowMoTimer = 0.36;
     this.app.combatFocusTimer = Math.max(this.app.combatFocusTimer, 8.0);
     sharedStyleUniforms.uImpactPulse.value = 1.0;

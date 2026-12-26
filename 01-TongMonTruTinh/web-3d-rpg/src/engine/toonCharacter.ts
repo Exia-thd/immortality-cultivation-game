@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { atmosphereUniforms } from './atmosphere';
+import { useRestBounds } from './rigClone';
 
 export type ToonRole = 'body' | 'hair' | 'face' | 'flat';
 
@@ -278,6 +279,7 @@ export function addCharacterOutline(clone: THREE.Object3D, model: THREE.Object3D
       const skinned = new THREE.SkinnedMesh(batch.geometry, outlineMaterial());
       skinned.bindMode = src.bindMode;
       skinned.bind(src.skeleton, src.bindMatrix);
+      useRestBounds(skinned);
       hull = skinned;
     } else {
       hull = new THREE.Mesh(batch.geometry, outlineMaterial());

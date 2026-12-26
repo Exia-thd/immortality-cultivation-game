@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { instancedTwin } from './shaderStability';
 import { buildImpostorField, type FloraImpostors } from './world/floraImpostors';
 
 export interface FloraPlacement {
@@ -43,7 +44,7 @@ export function extractMeshTemplates(prototypeRoot: THREE.Object3D): SubMeshTemp
     const localMatrix = new THREE.Matrix4().multiplyMatrices(rootInv, mesh.matrixWorld);
     templates.push({
       geometry: mesh.geometry,
-      material: mesh.material,
+      material: Array.isArray(mesh.material) ? mesh.material.map(instancedTwin) : instancedTwin(mesh.material),
       localMatrix,
     });
   });

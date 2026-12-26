@@ -10,6 +10,7 @@ import { CharacterAnimator } from './animator';
 import { createInstancedGrassField, InstancedGrassField } from './instancedGrass';
 import { applyIndoorAtmosphere, createAtmosphereState } from './atmosphere';
 import { disposeWorldGroup } from './disposal';
+import { separateMaterialKinds } from './shaderStability';
 import { StaticBatcher } from './world/staticBatcher';
 import { setColorGrade } from './postEffects';
 import { createSkyAtmosphere, SkyAtmosphereSystem } from './skyAtmosphere';
@@ -1074,6 +1075,8 @@ export function buildDungeonWorld(
   statics.remove(gateRoot);
   const staticBatch = statics.build(worldGroup);
   disposables.push(staticBatch);
+  const kindTwins = separateMaterialKinds(worldGroup);
+  disposables.push({ dispose: () => kindTwins.forEach((m) => m.dispose()) });
 
   return {
     blueprint,

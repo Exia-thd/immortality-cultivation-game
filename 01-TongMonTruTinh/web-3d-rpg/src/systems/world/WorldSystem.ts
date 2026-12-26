@@ -22,6 +22,7 @@ import { buildOpenZone } from '../../engine/openWorldBuilder';
 import { buildDungeonWorld } from '../../engine/worldBuilder';
 import { TimeOfDayMode, WaypointInstance, ZonePortalInstance } from '../../engine/worldTypes';
 import { getZoneNpcModelKeys } from '../../game/questWorld';
+import { enemyModelKeys } from '../render/WarmupSystem';
 import type { GameApp } from '../../game/gameApp';
 
 /** Loads open zones and dungeon floors, travel between them, time of day. */
@@ -72,6 +73,8 @@ export class WorldSystem {
         ...blueprint.elders.map((el) => el.modelKey),
         ...getZoneNpcModelKeys(zoneId),
       ];
+      // Enemies stream in while the player explores; parsing their models then would freeze the game.
+      const enemyChars = enemyModelKeys(blueprint.enemySpawns);
       const pbrKey = getZoneTerrainPbrKey(zoneId);
       const sceneryKeys = getZoneSceneryKeys(zoneId);
 
@@ -80,7 +83,7 @@ export class WorldSystem {
         await this.waitForOverlayPaint();
       }
       await Promise.all([
-        this.app.assets.ensureCharactersLoaded(elderChars),
+        this.app.assets.ensureCharactersLoaded([...elderChars, ...enemyChars]),
         this.app.assets.loadTerrainPbrSet(pbrKey, 28),
         this.app.assets.loadTerrainPbrSet('stone_tiles_02', 12),
         this.app.assets.loadTerrainPbrSet('mossy_rock', 6),
@@ -98,8 +101,8 @@ export class WorldSystem {
         this.app.hud.setZoneTransitionProgress(pct, `Đang nạp kiến trúc & rừng cây (${done}/${total})...`);
       });
 
-      this.app.activeZoneCharKeys = new Set<CharacterModelKey>(elderChars);
-      const keepChars = new Set<CharacterModelKey>(elderChars);
+      this.app.activeZoneCharKeys = new Set<CharacterModelKey>([...elderChars, ...enemyChars]);
+      const keepChars = new Set<CharacterModelKey>([...this.app.activeZoneCharKeys, ...this.app.warmup.squadModelKeys()]);
       keepChars.add(HERO_CLASSES[this.app.player.classId].modelKey);
       this.app.assets.trimCharacterCache(keepChars, 8);
 
@@ -179,10 +182,11 @@ export class WorldSystem {
       }
       this.app.cameraRig.recenterBehind(inwardYaw);
       this.app.cameraRig.snapTo(this.app.playerPos);
+      await this.app.warmup.prime(enemyChars);
 
       if (showOverlay) {
         this.app.hud.setZoneTransitionProgress(100, 'Hoàn tất truyền tống!');
-        this.app.renderer.render(this.app.scene, this.app.camera);
+        this.app.render.renderScene();
         await this.waitForOverlayPaint();
       }
     } finally {
@@ -250,7 +254,7 @@ export class WorldSystem {
       this.app.vfx.spawnShockwave(this.app.playerPos, 4.4, 0x22d3ee, 0.6);
       this.app.audio.playGateOpen();
       this.app.hud.setZoneTransitionProgress(100, 'Hoàn tất dịch chuyển!');
-      this.app.renderer.render(this.app.scene, this.app.camera);
+      this.app.render.renderScene();
       await this.waitForOverlayPaint();
       this.app.hud.showToast(`✨ Đã dịch chuyển nhanh tới ${wp.name}!`);
     } finally {
@@ -431,10 +435,11 @@ export class WorldSystem {
       }
       this.app.cameraRig.yaw = 0;
       this.app.cameraRig.snapTo(this.app.playerPos);
+      await this.app.warmup.prime([]);
 
       if (showOverlay) {
         this.app.hud.setZoneTransitionProgress(100, `Hoàn tất truyền tống tới Tầng #${safeMap}!`);
-        this.app.renderer.render(this.app.scene, this.app.camera);
+        this.app.render.renderScene();
         await this.waitForOverlayPaint();
       }
     } finally {

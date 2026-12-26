@@ -207,6 +207,7 @@ export class SessionSystem {
       this.app.cameraRig.snapTo(this.app.playerPos);
     }
     await this.app.avatar.spawnPlayerAvatar(this.app.player.classId);
+    await this.app.warmup.prepareSquad();
     this.app.sanctuaryPristine = false;
     this.app.hudAccumTime = 1;
     this.app.minimapAccumTime = 1;
@@ -242,11 +243,12 @@ export class SessionSystem {
     this.app.hudAccumTime = 1;
     this.app.minimapAccumTime = 1;
     const startModelKey = HERO_CLASSES[classId].modelKey;
-    if (!this.app.assets.isCharacterLoaded(startModelKey)) {
+    if ([startModelKey, ...this.app.warmup.squadModelKeys()].some((k) => !this.app.assets.isCharacterLoaded(k))) {
       this.app.hud.showPreviewLoading(classId);
       await new Promise<void>((r) => requestAnimationFrame(() => r()));
     }
     await this.app.avatar.spawnPlayerAvatar(classId);
+    await this.app.warmup.prepareSquad();
     this.app.hud.hidePreviewLoading();
 
     this.app.mode = 'playing';

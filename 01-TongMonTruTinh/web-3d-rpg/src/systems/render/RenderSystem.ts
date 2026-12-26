@@ -124,6 +124,19 @@ export class RenderSystem {
     }
   }
 
+  /**
+   * Compiles the shaders of everything in the scene side by side, for the target `renderScene` draws
+   * to. Drawing straight away would compile them one after the other.
+   */
+  async compileScene(): Promise<void> {
+    const { renderer, scene, camera } = this.app;
+    if (this.app.graphicsQuality !== 'fast') this.ensureUltraComposer();
+    renderer.setRenderTarget(this.app.graphicsQuality === 'fast' ? null : this.composer!.readBuffer);
+    const ready = renderer.compileAsync(scene, camera);
+    renderer.setRenderTarget(null);
+    await ready;
+  }
+
   applyGraphicsQuality(showToast: boolean): void {
     const rawDpr = window.devicePixelRatio || 1;
     const targetDpr =

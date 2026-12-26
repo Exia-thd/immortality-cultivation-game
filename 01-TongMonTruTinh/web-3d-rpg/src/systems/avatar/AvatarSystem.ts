@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { disposeSkeletons } from '../../engine/disposal';
+import { releaseMaterial } from '../../engine/shaderStability';
 import { getOutfitById } from '../../core/outfitCatalog';
 import { HeroClassId } from '../../core/types';
 import { HERO_CLASSES } from '../../data/heroes/index';
@@ -88,6 +89,7 @@ export class AvatarSystem {
     // Keep RAM/VRAM strictly bounded when previewing across all 24 VRM heroes!
     const keepKeys = new Set<CharacterModelKey>(this.app.activeZoneCharKeys);
     keepKeys.add(activeModelKey);
+    if (this.app.mode !== 'title') for (const key of this.app.warmup.squadModelKeys()) keepKeys.add(key);
     this.app.assets.trimCharacterCache(keepKeys, this.app.mode === 'title' ? 7 : 8);
 
     if (this.app.hengdao) {
@@ -96,17 +98,17 @@ export class AvatarSystem {
     }
     if (this.app.playerAuraRing) {
       this.app.playerAuraRing.geometry.dispose();
-      (this.app.playerAuraRing.material as THREE.Material).dispose();
+      releaseMaterial(this.app.playerAuraRing.material as THREE.Material);
       this.app.playerAuraRing = null;
     }
     if (this.app.playerShieldMesh) {
       this.app.playerShieldMesh.geometry.dispose();
-      (this.app.playerShieldMesh.material as THREE.Material).dispose();
+      releaseMaterial(this.app.playerShieldMesh.material as THREE.Material);
       this.app.playerShieldMesh = null;
     }
     if (this.app.chargeAuraRing) {
       this.app.chargeAuraRing.geometry.dispose();
-      (this.app.chargeAuraRing.material as THREE.Material).dispose();
+      releaseMaterial(this.app.chargeAuraRing.material as THREE.Material);
       this.app.chargeAuraRing = null;
     }
     this.app.playerOutfitAccessory = null;

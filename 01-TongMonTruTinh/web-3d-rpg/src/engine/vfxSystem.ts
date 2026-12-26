@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { ElementType } from '../core/types';
 import { AssetLibrary } from './assetLoader';
+import { drawInOnePass, releaseMaterial } from './shaderStability';
 import { createShaderShockwave } from './vfx/shaderPrimitives';
 import { BladeVfx } from './vfx/BladeVfx';
 import { MovementVfx } from './vfx/MovementVfx';
@@ -80,9 +81,9 @@ export function disposeVfxObject(root: THREE.Object3D): void {
     }
     if (anyObj.material) {
       if (Array.isArray(anyObj.material)) {
-        for (const m of anyObj.material) m?.dispose();
+        for (const m of anyObj.material) if (m) releaseMaterial(m);
       } else {
-        anyObj.material.dispose();
+        releaseMaterial(anyObj.material);
       }
     }
   });
@@ -95,6 +96,7 @@ export class VfxSystem {
   readonly lootDrops: LootDrop[] = [];
   readonly energyOrbs: ElementalEnergyOrb[] = [];
   readonly effects: TransientEffect[] = [];
+  private readonly prepared = new WeakSet<THREE.Object3D>();
   groundHeightFn: (x: number, z: number) => number = () => 0;
   readonly blade = new BladeVfx(this);
   readonly motion = new MovementVfx(this);
@@ -343,6 +345,12 @@ export class VfxSystem {
     });
   }
 
+  private prepare(root: THREE.Object3D): void {
+    if (this.prepared.has(root)) return;
+    this.prepared.add(root);
+    drawInOnePass(root);
+  }
+
   removeProjectile(index: number): void {
     const p = this.projectiles[index];
     if (!p) return;
@@ -366,6 +374,10 @@ export class VfxSystem {
     playerTargetPos?: THREE.Vector3,
     onOrbCollected?: (energyGain: number, mpGain: number) => void
   ): void {
+    for (const fx of this.effects) this.prepare(fx.obj);
+    for (const p of this.projectiles) this.prepare(p.mesh);
+    for (const z of this.telegraphs) this.prepare(z.group);
+    for (const p of this.hazardPools) this.prepare(p.group);
     // Update Genshin Homing Elemental Energy Orbs
     for (let i = this.energyOrbs.length - 1; i >= 0; i--) {
       const orb = this.energyOrbs[i];

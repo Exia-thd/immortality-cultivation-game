@@ -158,7 +158,7 @@ export class ChargeSkill {
     this.app.cameraRig.addShake(res.tier === 3 ? 0.52 : res.tier === 2 ? 0.34 : 0.2);
 
     if (res.tier >= 2) {
-      this.app.hitStopTimer = res.tier === 3 ? 0.068 : 0.04;
+      this.app.hitStop(res.tier === 3 ? 0.068 : 0.04);
       sharedStyleUniforms.uImpactPulse.value = res.tier === 3 ? 1.0 : 0.6;
     }
 

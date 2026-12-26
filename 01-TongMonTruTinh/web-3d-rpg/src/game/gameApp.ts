@@ -52,6 +52,8 @@ import { DamageResolver } from '../systems/combat/DamageResolver';
 import { Projectiles } from '../systems/combat/Projectiles';
 import { PartySystem } from '../systems/party/PartySystem';
 import { InteractionSystem } from '../systems/interaction/InteractionSystem';
+import { WarmupSystem } from '../systems/render/WarmupSystem';
+import { ProgramKeeper } from '../engine/shaderStability';
 import { HudSync } from '../systems/hud/HudSync';
 
 export class GameApp {
@@ -117,6 +119,8 @@ export class GameApp {
   lmbChargeAttempted = false;
   lmbDownTime = 0;
   hitStopTimer = 0;
+  /** Seconds until another light hit-stop is allowed. */
+  private hitStopRest = 0;
   partyRoster: Record<HeroClassId, PartyMemberState> = createPartyRoster(this.player);
   activeSquad: HeroClassId[] = buildDefaultSquadFor('KiemTu');
   playTimeSeconds = 0;
@@ -179,10 +183,13 @@ export class GameApp {
   readonly party = new PartySystem(this);
   readonly interaction = new InteractionSystem(this);
   readonly hudSync = new HudSync(this);
+  readonly warmup = new WarmupSystem(this);
+  private readonly programKeeper: ProgramKeeper;
 
   constructor(readonly canvas: HTMLCanvasElement, uiLayer: HTMLElement) {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
     this.renderer.debug.checkShaderErrors = false;
+    this.programKeeper = new ProgramKeeper(this.renderer);
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.35));
     this.renderer.setSize(window.innerWidth, window.innerHeight);
     this.renderer.info.autoReset = false; // Post-processing runs many passes; loop() resets once per frame.
@@ -396,6 +403,7 @@ export class GameApp {
     const hasSave = hasAnySavedProgress();
     const starter = this.hud.rosterMode === 'pure' && !hasSave ? PURE_STARTER : 'KiemTu';
     await this.avatar.spawnPlayerAvatar(starter);
+    this.warmup.primeEffects();
 
     this.mode = 'title';
     this.cameraRig.setAllowPointerLock(false);
@@ -405,12 +413,23 @@ export class GameApp {
     requestAnimationFrame((t) => this.loop(t));
   }
 
+  /**
+   * Freezes the action briefly to sell an impact. `light` ones (elemental reactions, projectile hits)
+   * are limited: several enemies hit in a row would otherwise hold the game frozen, which looks like lag.
+   */
+  hitStop(seconds: number, light = false): void {
+    if (light && this.hitStopRest > 0) return;
+    this.hitStopTimer = Math.max(this.hitStopTimer, seconds);
+    this.hitStopRest = 0.6;
+  }
+
   loop(now: number): void {
     requestAnimationFrame((t) => this.loop(t));
     const dt = Math.min(0.05, Math.max(0.001, (now - this.lastTime) / 1000));
     this.lastTime = now;
     this.elapsed += dt;
     this.renderer.info.reset();
+    this.programKeeper.update();
 
     if (this.mode === 'title') {
       this.cameraControl.updateTitleScene(dt);
@@ -426,6 +445,7 @@ export class GameApp {
       }
       // Hit-Stop & Cinematic Slow-Mo (Parry Assist / Execution Finisher)
       let simDt = dt;
+      this.hitStopRest = Math.max(0, this.hitStopRest - dt);
       if (this.hitStopTimer > 0) {
         this.hitStopTimer = Math.max(0, this.hitStopTimer - dt);
         simDt = dt * 0.08;
