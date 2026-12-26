@@ -214,6 +214,22 @@ function roads(zoneId: OpenWorldRegionId): WildRoads {
     lay({ x: (g.x / r) * 845, z: (g.z / r) * 845, y: 0.8 }, nearest);
   }
 
+  // The far country: eight more settlements on a third and fourth ring, joined to the frontier. They come after
+  // everything else so that the land laid out above stays where it was.
+  const inland = villages.slice();
+  for (let i = 0; i < 8; i++) {
+    const at = phase + ((i + 0.5) / 8) * Math.PI * 2 + (rng() - 0.5) * 0.3;
+    const r = i % 2 === 0 ? 3350 + rng() * 350 : 4150 + rng() * 400;
+    const x = Math.round(Math.cos(at) * r);
+    const z = Math.round(Math.sin(at) * r);
+    villages.push({ id: `v-${zoneId}-${8 + i}`, index: 8 + i, name: VILLAGE_NAMES[zoneId][8 + i], x, z, y: Math.max(2.2, Math.min(34, wildRelief(zoneId, x, z))) });
+  }
+  const outer = villages.slice(8);
+  outer.forEach((v, i) => {
+    lay(v, outer[(i + 1) % 8]);
+    if (i % 2 === 0) lay(v, inland.reduce((best, w) => (Math.hypot(w.x - v.x, w.z - v.z) < Math.hypot(best.x - v.x, best.z - v.z) ? w : best)));
+  });
+
   const buckets = new Map<number, RoadSegment[]>();
   for (const s of segments) {
     const x0 = Math.floor((Math.min(s.ax, s.bx) - ROAD_REACH) / BUCKET);
@@ -234,6 +250,7 @@ function roads(zoneId: OpenWorldRegionId): WildRoads {
   return made;
 }
 
+/** Sixteen settlements: 0-7 around the heart, 8-15 in the far country. */
 export function getZoneVillages(zoneId: OpenWorldRegionId): readonly VillageSpec[] {
   return roads(zoneId).villages;
 }

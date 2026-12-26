@@ -67,9 +67,12 @@ export function createColorGradePass(): ShaderPass {
           col = texture2D(tDiffuse, vUv).rgb;
         }
 
-        col = clamp((col - 0.5) * uContrast + 0.5, 0.0, 1.0);
-        float lum = dot(col, vec3(0.299, 0.587, 0.114));
-        col = mix(vec3(lum), col, uSaturation);
+        // Contrast works on brightness alone. Per channel it cut the weakest colours of dark things to nothing and left
+        // only the blue of the sky light: tree trunks in the shade turned navy.
+        float raw = dot(col, vec3(0.299, 0.587, 0.114));
+        float lum = clamp((raw - 0.5) * uContrast + 0.5, raw * 0.7, 1.0);
+        col *= lum / max(raw, 0.001);
+        col = max(vec3(0.0), mix(vec3(lum), col, uSaturation * mix(0.55, 1.0, smoothstep(0.03, 0.26, lum))));
         col *= mix(uShadowTone, uHighlightTone, smoothstep(0.15, 0.8, lum));
 
         if (uTribulationDarkness > 0.01) {

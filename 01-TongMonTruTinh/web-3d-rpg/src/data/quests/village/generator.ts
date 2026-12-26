@@ -3,11 +3,11 @@ import type { L10n, QuestDef, QuestObjective, QuestReward } from '../../../core/
 import { hash2, WILD_START } from '../../../core/wilds';
 import { isBuildable } from '../../../core/wildSites';
 import { CHAPTERS_PER_STORY, STORY_THEMES, VILLAIN_NAMES, type StoryBeat } from './stories';
-import { findVillager, getZoneVillagers, NAME_COUNT, personName, VILLAGER_COUNT, villagerId, type VillagerSpec } from './villagers';
+import { CAMP_INDEX, findVillager, getZoneVillagers, NAME_COUNT, personName, VILLAGER_COUNT, villagerId, type VillagerSpec } from './villagers';
 
 /**
- * Blue side quests. Every villager tells each of the 14 stories once, five chapters long, and no two villagers tell
- * the same story with the same chain of chapters. Definitions are worked out on demand: only a counter is saved.
+ * Blue side quests. Every villager tells each of the 14 stories once, five chapters long, and no two villagers of a
+ * zone tell the same story with the same chain of chapters. Definitions are worked out on demand: only a counter is saved.
  */
 export const QUESTS_PER_VILLAGER = STORY_THEMES.length * CHAPTERS_PER_STORY;
 export const VILLAGE_QUEST_COUNT = VILLAGER_COUNT * QUESTS_PER_VILLAGER;
@@ -26,7 +26,7 @@ export function themeIndexOf(npc: VillagerSpec, story: number): number {
   return (story * 3 + npc.index * 5) % STORY_THEMES.length;
 }
 
-/** 162 chapter chains per story and 144 tellers: the odd stride gives every teller their own chain. */
+/** 162 chapter chains per story: the odd stride gives each of the first 162 tellers their own. */
 export function beatChoice(npc: VillagerSpec, theme: number): number[] {
   let c = (npc.index * 35 + theme * 11) % 162;
   const last = c % 2;
@@ -86,18 +86,22 @@ function fill(text: L10n, cast: Cast): L10n {
 /** A lonely, dry place in the fields around a village; the same quest always leads to the same one. */
 function fieldSpot(npc: VillagerSpec, number: number): { x: number; z: number } {
   const height = (x: number, z: number): number => getZoneTerrainHeight(npc.zoneId, x, z);
+  // People of the middle camp send you around the heart of the zone, everybody else into the wilds.
+  const [from, to] = npc.villageIndex === CAMP_INDEX ? [90, WILD_START] : [WILD_START + 60, OPEN_ZONE_PLAYABLE_RADIUS - 80];
   for (let i = 0; i < 40; i++) {
     const a = hash2(npc.index, number, 900 + i) * Math.PI * 2;
     const d = 120 + hash2(npc.index, number, 950 + i) * (200 + i * 6);
     const x = Math.round(npc.x + Math.cos(a) * d);
     const z = Math.round(npc.z + Math.sin(a) * d);
     const r = Math.hypot(x, z);
-    if (r > WILD_START + 60 && r < OPEN_ZONE_PLAYABLE_RADIUS - 80 && isBuildable(height, x, z, 5, 3.2)) return { x, z };
+    if (r > from && r < to && isBuildable(height, x, z, 5, 3.2)) return { x, z };
   }
   return findDrySpot(npc.zoneId, npc.x + 90, npc.z);
 }
 
 function campNear(npc: VillagerSpec, number: number): { x: number; z: number } {
+  // The hunt marker moves to the nearest living demons by itself.
+  if (npc.villageIndex === CAMP_INDEX) return fieldSpot(npc, number);
   const camps = getWildSites(npc.zoneId)
     .filter((s) => s.kind === 'camp' || s.kind === 'gold_camp')
     .sort((a, b) => Math.hypot(a.x - npc.x, a.z - npc.z) - Math.hypot(b.x - npc.x, b.z - npc.z));
@@ -214,7 +218,7 @@ function buildQuest(npc: VillagerSpec, number: number): QuestDef {
   };
 }
 
-const ID = /^vq:(\d)\.(\d)\.(\d):(\d{1,2})$/;
+const ID = /^vq:(\d)\.(\d{1,2})\.(\d):(\d{1,2})$/;
 const questCache = new Map<string, QuestDef>();
 
 export function isVillageQuestId(id: string): boolean {

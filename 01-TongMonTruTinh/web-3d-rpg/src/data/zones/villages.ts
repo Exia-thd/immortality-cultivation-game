@@ -3,7 +3,7 @@ import type { OpenWorldRegionId } from '../../core/openWorldGenerator';
 
 const v = (vi: string, en: string): L10n => ({ vi, en });
 
-/** Eight settlements in the wilds of each zone: four on the inner ring, four on the frontier. */
+/** Sixteen settlements in the wilds of each zone: four on the inner ring, four on the frontier, eight in the far country. */
 export const VILLAGE_NAMES: Readonly<Record<OpenWorldRegionId, readonly L10n[]>> = {
   sanctuary: [
     v('Thôn Vọng Vân', 'Cloudwatch Village'),
@@ -14,6 +14,14 @@ export const VILLAGE_NAMES: Readonly<Record<OpenWorldRegionId, readonly L10n[]>>
     v('Ải Thanh Phong', 'Clearwind Pass'),
     v('Làng Mạch Hương', 'Wheatscent Village'),
     v('Trại Lạc Hà', 'Sunset Camp'),
+    v('Trấn Bích Hải', 'Azure Sea Town'),
+    v('Thôn Hạc Lĩnh', 'Craneridge Village'),
+    v('Bến Thương Lãng', 'Greywave Landing'),
+    v('Xóm Ngân Hạnh', 'Ginkgo Hamlet'),
+    v('Thôn Tàng Kiếm', 'Hidden Sword Village'),
+    v('Trại Biên Hoang', 'Borderwild Camp'),
+    v('Làng Vân Mộng', 'Cloud Dream Village'),
+    v('Ải Tận Thiên', 'Skyend Pass'),
   ],
   bamboo_forest: [
     v('Thôn Trúc Ảnh', 'Bamboo Shadow Village'),
@@ -24,6 +32,14 @@ export const VILLAGE_NAMES: Readonly<Record<OpenWorldRegionId, readonly L10n[]>>
     v('Làng Mặc Trúc', 'Inkbamboo Village'),
     v('Trại Thiên Trụ', 'Pillar Camp'),
     v('Xóm Đom Đóm', 'Firefly Hamlet'),
+    v('Trấn Lục Yên', 'Greensmoke Town'),
+    v('Thôn Măng Non', 'Young Shoot Village'),
+    v('Xóm Tiêu Dao', 'Freewander Hamlet'),
+    v('Bến Ẩn Long', 'Hidden Dragon Landing'),
+    v('Làng Trúc Diệp', 'Bambooleaf Village'),
+    v('Thôn Sương Giáng', 'Falling Dew Village'),
+    v('Trại Mê Lâm', 'Lostwood Camp'),
+    v('Xóm Cầm Âm', 'Zither Hamlet'),
   ],
   peach_valley: [
     v('Thôn Đào Khê', 'Peach Brook Village'),
@@ -34,6 +50,14 @@ export const VILLAGE_NAMES: Readonly<Record<OpenWorldRegionId, readonly L10n[]>>
     v('Bến Phù Hoa', 'Driftblossom Landing'),
     v('Làng Thê Điền', 'Terrace Village'),
     v('Trại Xuân Tàn', 'Late Spring Camp'),
+    v('Trấn Thập Lý', 'Ten Mile Town'),
+    v('Thôn Ong Mật', 'Honeybee Village'),
+    v('Xóm Cầu Vồng', 'Rainbow Hamlet'),
+    v('Làng Phấn Điệp', 'Butterfly Village'),
+    v('Bến Lưu Hương', 'Lingering Scent Landing'),
+    v('Thôn Nguyệt Lão', 'Matchmaker Village'),
+    v('Trại Lạc Anh', 'Petalfall Camp'),
+    v('Xóm Mai Cốc', 'Plum Dell Hamlet'),
   ],
   snow_peaks: [
     v('Thôn Bạch Lô', 'Whitehearth Village'),
@@ -44,6 +68,14 @@ export const VILLAGE_NAMES: Readonly<Record<OpenWorldRegionId, readonly L10n[]>>
     v('Thôn Cực Quang', 'Aurora Village'),
     v('Trại Đoạn Nhai', 'Brokencliff Camp'),
     v('Xóm Lửa Tàn', 'Ember Hamlet'),
+    v('Trấn Hàn Băng', 'Hardfrost Town'),
+    v('Thôn Tuyết Liên', 'Snow Lotus Village'),
+    v('Trạm Sói Trắng', 'White Wolf Station'),
+    v('Làng Băng Hồ', 'Ice Lake Village'),
+    v('Xóm Gió Bấc', 'Northwind Hamlet'),
+    v('Thôn Ngân Sương', 'Silverfrost Village'),
+    v('Trại Vạn Niên', 'Tenthousand Year Camp'),
+    v('Ải Cực Bắc', 'Farthest North Pass'),
   ],
   volcanic_basin: [
     v('Thôn Tro Ấm', 'Warm Ash Village'),
@@ -54,6 +86,14 @@ export const VILLAGE_NAMES: Readonly<Record<OpenWorldRegionId, readonly L10n[]>>
     v('Trại Miệng Núi', 'Craterlip Camp'),
     v('Thôn Lưu Hoàng', 'Brimstone Village'),
     v('Xóm Than Hồng', 'Livecoal Hamlet'),
+    v('Trấn Hỏa Vân', 'Firecloud Town'),
+    v('Thôn Địa Nhiệt', 'Hot Spring Village'),
+    v('Xóm Đá Bọt', 'Pumice Hamlet'),
+    v('Làng Rèn Đỏ', 'Red Forge Village'),
+    v('Bến Khói Đen', 'Blacksmoke Landing'),
+    v('Thôn Xích Long', 'Red Dragon Village'),
+    v('Trại Dung Nham', 'Magma Camp'),
+    v('Ải Phần Thiên', 'Burning Sky Pass'),
   ],
   thunder_ruins: [
     v('Thôn Dẫn Lôi', 'Stormrod Village'),
@@ -64,5 +104,13 @@ export const VILLAGE_NAMES: Readonly<Record<OpenWorldRegionId, readonly L10n[]>>
     v('Thôn Vô Thanh', 'Soundless Village'),
     v('Ải Thiên Khuyết', 'Skybreach Pass'),
     v('Xóm Mộ Kiếm', 'Swordgrave Hamlet'),
+    v('Trấn Vạn Lôi', 'Tenthousand Bolt Town'),
+    v('Thôn Phế Đô', 'Fallen Capital Village'),
+    v('Xóm Chuông Vỡ', 'Cracked Bell Hamlet'),
+    v('Làng Tĩnh Điện', 'Static Village'),
+    v('Trạm Lôi Âm', 'Thunderclap Station'),
+    v('Thôn Cổ Trận', 'Old Array Village'),
+    v('Trại Hắc Vân', 'Black Cloud Camp'),
+    v('Ải Diệt Thế', 'World’s Ruin Pass'),
   ],
 };

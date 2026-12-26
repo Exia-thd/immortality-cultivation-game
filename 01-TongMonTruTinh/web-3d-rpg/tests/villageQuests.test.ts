@@ -3,7 +3,9 @@ import { GameEventBus } from '../src/core/quest/eventBus';
 import { DialogueRunner, validateDialogueGraph } from '../src/core/quest/dialogue';
 import { createQuestJournal, createInventory, handleQuestEvent, startQuest } from '../src/core/quest/questEngine';
 import type { GameEvent, QuestContext, QuestDef, QuestObjective } from '../src/core/quest/questTypes';
-import { getZoneTerrainHeight, OPEN_WORLD_REGIONS, OPEN_ZONE_PLAYABLE_RADIUS } from '../src/core/openWorldGenerator';
+import { getWildPaths } from '../src/core/wilds';
+import { getZoneResidents } from '../src/data/quests/village/residents';
+import { getZoneTerrainHeight, OPEN_WORLD_REGIONS, OPEN_ZONE_PLAYABLE_RADIUS, WATER_LEVEL } from '../src/core/openWorldGenerator';
 import { createNewGameProgress, sanitizeQuestProgress } from '../src/core/saveSystem';
 import { createInitialPlayerState } from '../src/core/combatMath';
 import { createVillagerDialogue } from '../src/data/dialogues/villager';
@@ -12,7 +14,7 @@ import { NPCS } from '../src/data/quests/npcs';
 import { QUEST_DEFS } from '../src/data/quests/quests';
 import { STORY_THEMES } from '../src/data/quests/village/stories';
 import { beatChoice, getVillageQuest, progressKey, QUESTS_PER_VILLAGER, themeIndexOf, VILLAGE_QUEST_COUNT, villageQuestId } from '../src/data/quests/village/generator';
-import { findVillager, getZoneVillagers } from '../src/data/quests/village/villagers';
+import { CAMP_INDEX, findVillager, getZoneVillagers } from '../src/data/quests/village/villagers';
 import { firstPortalTo, objectivePlace, QuestOrchestrator } from '../src/game/questOrchestrator';
 
 const villagers = OPEN_WORLD_REGIONS.flatMap((r) => getZoneVillagers(r.id));
@@ -65,18 +67,22 @@ describe('village quests', () => {
     expect(ids.size).toBe(VILLAGE_QUEST_COUNT);
   }, 60_000);
 
-  it('never tells the same chain of chapters twice', () => {
+  it('never tells the same chain of chapters twice in a zone, nor more than twice in the world', () => {
     const chains = new Set<string>();
+    const tellers = new Map<string, number>();
     for (const npc of villagers) {
       const themes = new Set<number>();
       for (let s = 0; s < STORY_THEMES.length; s++) {
         const theme = themeIndexOf(npc, s);
         themes.add(theme);
-        chains.add(`${theme}:${beatChoice(npc, theme).join('')}`);
+        const chain = `${theme}:${beatChoice(npc, theme).join('')}`;
+        chains.add(`${npc.zoneId}:${chain}`);
+        tellers.set(chain, (tellers.get(chain) ?? 0) + 1);
       }
       expect(themes.size).toBe(STORY_THEMES.length);
     }
     expect(chains.size).toBe(villagers.length * STORY_THEMES.length);
+    expect(Math.max(...tellers.values())).toBeLessThanOrEqual(2);
     expect(new Set(villagers.map((v) => v.name.vi)).size).toBe(villagers.length);
   });
 
@@ -116,10 +122,42 @@ describe('village quests', () => {
       startQuest(p.journal, villageQuestId(npc, 12), ctx(), QUEST_DEFS);
     }
     const raw = JSON.stringify(p);
-    expect(raw.length).toBeLessThan(40_000);
+    expect(raw.length).toBeLessThan(60_000);
     expect(sanitizeQuestProgress(JSON.parse(raw))).toEqual(p);
     p.journal.numbers[progressKey(villagers[0])] = 20;
     expect(sanitizeQuestProgress(JSON.parse(JSON.stringify(p))).journal.quests[villageQuestId(villagers[0], 12)]).toBeUndefined();
+  });
+});
+
+describe('settlements', () => {
+  it('put people with work in front of every arriving player, and residents around them', () => {
+    for (const r of OPEN_WORLD_REGIONS) {
+      const camp = getZoneVillagers(r.id).filter((v) => v.villageIndex === CAMP_INDEX);
+      expect(camp).toHaveLength(3);
+      for (const v of camp) expect(Math.hypot(v.x, v.z)).toBeLessThan(30);
+      const residents = getZoneResidents(r.id);
+      expect(residents.length).toBeGreaterThan(60);
+      expect(new Set(residents.map((p) => p.id)).size).toBe(residents.length);
+      expect(new Set(residents.map((p) => p.modelKey)).size).toBeLessThanOrEqual(3);
+    }
+  });
+
+  it('are joined by roads that never dip under water', () => {
+    for (const r of OPEN_WORLD_REGIONS) {
+      const wet: string[] = [];
+      for (const path of getWildPaths(r.id)) {
+        for (let i = 1; i < path.length; i++) {
+          const [ax, az] = path[i - 1];
+          const [bx, bz] = path[i];
+          for (let t = 0; t <= 1; t += 0.05) {
+            const x = ax + (bx - ax) * t;
+            const z = az + (bz - az) * t;
+            if (getZoneTerrainHeight(r.id, x, z) < WATER_LEVEL + 0.8) wet.push(`${r.id} ${x.toFixed()},${z.toFixed()}`);
+          }
+        }
+      }
+      expect(wet.slice(0, 3)).toEqual([]);
+    }
   });
 });
 

@@ -1,6 +1,6 @@
 # Phase 6 · Địa hình riêng cho map cũ và 4 map mới
 
-> Trạng thái: **đợt 1 đã xong** (map rộng 6 km, 36 nhiệm vụ chính, 10.080 nhiệm vụ phụ); phần còn lại là đề xuất · Viết ngày 2026-12-26
+> Trạng thái: **đợt 1 và 2 đã xong** (map rộng 10 km, cư dân, địa cầu, 36 nhiệm vụ chính, 21.420 nhiệm vụ phụ); phần còn lại là đề xuất · Viết ngày 2026-12-26
 > Phụ thuộc: Phase 3 (layout từng vùng), Phase 4 (palette, impostor), Phase 5 (hiệu ứng)
 > Cỡ việc: S = một bước nhỏ, M = vài file, L = nhiều hệ thống cùng lúc
 
@@ -34,6 +34,37 @@ Quyết định: mở rộng 6 vùng hiện có thật rộng và thêm thật n
 ### Chưa làm
 
 Địa hình riêng cho phần lõi, giảm draw call quảng trường (6.1), 4 map mới, bản đồ thủy mặc, động thiên, dungeon có đường vòng.
+
+## 0b. Đợt 2: rộng hơn, có dân, sửa lỗi vật thể (2026-12-26)
+
+Phản hồi sau khi chơi: chân lún xuống đường, có mảng xanh trên đường, map muốn rộng như trái đất, chưa thấy quest hay cư dân.
+
+### Lỗi vật thể: nguyên nhân và cách sửa
+
+| Thấy trong game | Nguyên nhân | Sửa |
+|---|---|---|
+| Chân, cây, nhà lún hoặc lơ lửng | Vật đứng theo hàm độ cao, còn mặt đất vẽ bằng tam giác rộng 11 m | `getZoneTerrainHeight` trả đúng độ cao của tam giác được vẽ; mọi hệ thống dùng chung |
+| Tấm xanh lơ trên đường | Đường chính thấp hơn mực nước ở 4 vùng | Nền đường, lối mòn và đoạn nối ra hoang dã luôn cao hơn nước; lối mòn vẫn lội qua sông |
+| Đèn lồng khổng lồ lún giữa đường | Đèn treo bị phóng to 3,4 m, đặt thẳng xuống đất, sai trục nên nằm trên đường | Treo lên cột, đứng hai bên đường |
+| Thân cây và lư hương màu xanh dương | Chỉnh tương phản theo từng kênh màu cắt mất đỏ và lục ở vùng tối | Chỉnh theo độ sáng, giảm bão hòa ở vùng tối |
+| Vòng sáng quanh rương, trạm bị dốc cắt | Vòng phẳng đặt trên mặt nghiêng | `layRingsOnGround` uốn vòng theo mặt đất |
+
+Vật mới phải lấy độ cao từ `getGroundHeight`, không tự tính.
+
+### Map
+
+- Bán kính đi được 5 km mỗi vùng (trước 3 km), thêm 8 thôn vùng xa: 16 thôn mỗi vùng, 96 tất cả. Thôn và điểm đến cũ giữ nguyên vị trí.
+- Bản đồ thế giới là quả địa cầu (`src/ui/worldGlobe.ts`): kéo để xoay, lăn chuột để phóng tới từng thôn. Các đại lục ghi "chưa khai mở" chỉ là cảnh, chưa vào được.
+
+### Cư dân
+
+- Mỗi vùng 51 người giao việc (3 ở trại trung tâm) và 70 cư dân đi lại, trò chuyện, tối thì về nhà. Tổng 306 người giao việc và 420 cư dân.
+- Có bảng tên trên đầu, dấu chấm than to dần theo khoảng cách. Khi chưa làm quest phụ nào, khung theo dõi chỉ người giao việc gần nhất và có cột sáng xanh nếu người đó trong 450 m.
+- Quest phụ: 306 × 14 cốt truyện × 5 hồi = 21.420. Mỗi cốt truyện có 162 cách ghép hồi, nên một chuỗi có thể được kể hai lần, luôn ở hai vùng khác nhau.
+
+### Đo
+
+Quảng trường Sơn Môn: trung vị 10 ms, p95 20,1 ms, 699 draw call. Vùng xa khi chạy 24 m/s: trung vị 10 ms, chậm nhất 10,3 ms, 212 draw call. Chỉ đo trên một máy, cửa sổ 1264×625.
 
 ## 1. Kết luận
 

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { buildLandmark } from './world/landmarks';
 import { BAMBOO_CLUMP_KEYS, getBambooClump, isBambooClumpKey } from './world/bamboo';
 import { createRidgeRing } from './world/ridgeRing';
@@ -25,6 +26,7 @@ import {
   WATER_LEVEL,
 } from '../core/openWorldGenerator';
 import { getZoneNpcs } from '../data/quests/npcs';
+import { getZoneVillagers } from '../data/quests/village/villagers';
 import { AssetLibrary } from './assetLoader';
 import { getZoneTerrainPbrKey, NatureModelKey, SceneryModelKey } from '../data/assetManifest';
 import { CharacterAnimator } from './animator';
@@ -147,6 +149,27 @@ const WATER_SEGMENTS = 64;
  * - 8x8 Spatial-Chunk-Culled 1,300+ Trees, Bamboos, Sakura & Boulders for locked 60 FPS!
  * - Following 2048x2048 Directional Sun Shadow Frustum tracking the player across the 1.6 km world!
  */
+/** Bends the flat light rings around chests, altars and waypoints to the slope they lie on; hills used to cut them in half. */
+function layRingsOnGround(root: THREE.Object3D, height: (x: number, z: number) => number): void {
+  root.updateMatrixWorld(true);
+  const middle = new THREE.Vector3();
+  const v = new THREE.Vector3();
+  root.traverse((o) => {
+    const mesh = o as THREE.Mesh;
+    if (!mesh.isMesh || mesh.geometry.type !== 'RingGeometry' || Math.abs(mesh.rotation.x + Math.PI / 2) > 0.01) return;
+    middle.setFromMatrixPosition(mesh.matrixWorld);
+    const ground = height(middle.x, middle.z);
+    if (Math.abs(middle.y - ground) > 0.6) return; // On an island or a pedestal.
+    const at = mesh.geometry.attributes.position;
+    for (let i = 0; i < at.count; i++) {
+      v.fromBufferAttribute(at, i).applyMatrix4(mesh.matrixWorld);
+      at.setZ(i, at.getZ(i) + height(v.x, v.z) - ground);
+    }
+    at.needsUpdate = true;
+    mesh.geometry.computeBoundingSphere();
+  });
+}
+
 export function buildOpenZone(
   scene: THREE.Scene,
   assets: AssetLibrary,
@@ -168,6 +191,7 @@ export function buildOpenZone(
     { x: blueprint.playerSpawn.x, z: blueprint.playerSpawn.z, r: 3.4 },
     ...blueprint.elders.map((e) => ({ x: e.x, z: e.z, r: 2.8 })),
     ...getZoneNpcs(blueprint.zoneId).map((n) => ({ x: n.x, z: n.z, r: 2.4 })),
+    ...getZoneVillagers(blueprint.zoneId).map((n) => ({ x: n.x, z: n.z, r: 1.6 })),
     ...(blueprint.dungeonPortalPos ? [{ x: blueprint.dungeonPortalPos.x, z: blueprint.dungeonPortalPos.z, r: 3.2 }] : []),
     ...blueprint.portals.map((p) => ({ x: p.x, z: p.z, r: 3.8 })),
   ];
@@ -331,15 +355,35 @@ export function buildOpenZone(
   // Warm Asian Lantern helper
   const lanternBulbGeo = new THREE.SphereGeometry(0.24, 10, 8);
   const lanternBulbMat = new THREE.MeshBasicMaterial({ color: 0xffd180 });
-  disposables.push(lanternBulbGeo, lanternBulbMat);
+  const lampPostGeo = mergeGeometries([
+    new THREE.CylinderGeometry(0.07, 0.11, 3.4, 8).translate(0, 1.4, 0),
+    new THREE.BoxGeometry(1, 0.09, 0.09).translate(0.32, 2.95, 0),
+    new THREE.BoxGeometry(0.03, 0.26, 0.03).translate(0.62, 2.8, 0),
+  ])!;
+  const lampPostMat = new THREE.MeshStandardMaterial({ color: 0x5b2a1c, roughness: 0.8 });
+  disposables.push(lanternBulbGeo, lanternBulbMat, lampPostGeo, lampPostMat);
 
   let lanternIdx = 0;
   const placeLantern = (x: number, z: number, withLight: boolean, variant: 'OutterLamp' | 'Lamp01' = 'OutterLamp') => {
     const ly = getGroundHeight(x, z);
     // Never place lanterns underwater inside rivers or ponds!
     if (zone.liquidStyle !== 'none' && ly < WATER_LEVEL + 0.45) return;
-    const model = assets.cloneScenery(variant, variant === 'OutterLamp' ? 4.0 : 3.4, true);
-    if (model) {
+    // Lamp01 is a paper lantern without a stand: it hangs from a post, it does not sit on the road.
+    const hangs = variant === 'Lamp01';
+    const model = assets.cloneScenery(variant, hangs ? 0.95 : 4.0, true);
+    if (model && hangs) {
+      const post = new THREE.Mesh(lampPostGeo, lampPostMat);
+      post.castShadow = true;
+      model.position.set(0.62, 1.78, 0);
+      const stand = new THREE.Group();
+      stand.add(post, model);
+      stand.position.set(x, ly, z);
+      // The arm reaches over the road.
+      stand.rotation.y = Math.abs(x) > Math.abs(z) ? (z > 0 ? Math.PI / 2 : -Math.PI / 2) : x > 0 ? Math.PI : 0;
+      worldGroup.add(stand);
+      addBoxCollider(`lantern-${lanternIdx++}`, x, z, 0.16, 0.16, ly - 0.5, ly + 3, { ignoreCamera: true });
+      statics.add(stand);
+    } else if (model) {
       model.position.set(x, ly, z);
       worldGroup.add(model);
       addMeshCollider(model, `lantern-${lanternIdx++}`, 0.78, {
@@ -350,7 +394,9 @@ export function buildOpenZone(
       statics.add(model);
     }
     const flame = new THREE.Mesh(lanternBulbGeo, lanternBulbMat);
-    flame.position.set(x, ly + (variant === 'OutterLamp' ? 3.2 : 2.65), z);
+    const over = hangs ? 0.62 : 0;
+    const alongX = Math.abs(x) > Math.abs(z);
+    flame.position.set(x - (alongX ? 0 : Math.sign(x) * over), ly + (hangs ? 2.2 : 3.2), z - (alongX ? Math.sign(z) * over : 0));
     worldGroup.add(flame);
 
     if (withLight) {
@@ -453,7 +499,6 @@ export function buildOpenZone(
     color: terrainColor,
     queue: streaming,
   });
-  const terrainMeshHeight = terrain.meshHeight;
   worldGroup.add(terrain.group);
   disposables.push(terrain, terrainMat);
 
@@ -541,7 +586,7 @@ export function buildOpenZone(
 
   for (const br of blueprint.bridges) {
     const bg = new THREE.Group();
-    bg.position.set(br.x, 0.75, br.z);
+    bg.position.set(br.x, 0.73, br.z);
     bg.rotation.y = br.rotY;
 
     const deckGeo = new THREE.BoxGeometry(br.length, 0.4, br.width);
@@ -886,7 +931,7 @@ export function buildOpenZone(
     for (let i = 0; i < campPos.count; i++) {
       const wx = campPos.getX(i);
       const wz = campPos.getZ(i) + 10;
-      campPos.setY(i, Math.max(getGroundHeight(wx, wz), terrainMeshHeight(wx, wz)) + 0.05);
+      campPos.setY(i, getGroundHeight(wx, wz) + 0.05);
     }
     campGeo.computeVertexNormals();
     const campMat = new THREE.MeshStandardMaterial({
@@ -1171,8 +1216,10 @@ export function buildOpenZone(
     disposables.push(zpRingGeo, zpRingMat, zpCoreGeo, zpCoreMat, beaconGeo, beaconMat);
 
     // Highway guide lanterns leading out from center toward every Zone Gate!
-    const perpX = -Math.sin(zp.rotY);
-    const perpZ = Math.cos(zp.rotY);
+    // Sideways from the road, which runs straight from the camp to the gate.
+    const roadLength = Math.hypot(zp.x, zp.z);
+    const perpX = -zp.z / roadLength;
+    const perpZ = zp.x / roadLength;
     placeLantern(zp.x + perpX * 6.5, zp.z + perpZ * 6.5, true, 'OutterLamp');
     placeLantern(zp.x - perpX * 6.5, zp.z - perpZ * 6.5, true, 'OutterLamp');
     for (const frac of [0.22, 0.48, 0.74]) {
@@ -2102,6 +2149,7 @@ export function buildOpenZone(
     return zone.name;
   };
 
+  layRingsOnGround(worldGroup, getGroundHeight);
   const staticBatch = statics.build(worldGroup);
   disposables.push(staticBatch);
   const kindTwins = separateMaterialKinds(worldGroup);

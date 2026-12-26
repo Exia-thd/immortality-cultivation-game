@@ -1,9 +1,10 @@
 import * as THREE from 'three';
+import { TERRAIN_SEGMENTS, TERRAIN_STEP, TERRAIN_TILE } from '../../core/openWorldGenerator';
 import type { WorkQueue } from './workQueue';
 
-export const TERRAIN_CHUNK = 500;
-const SEGS = 46;
-const STEP = TERRAIN_CHUNK / SEGS;
+export const TERRAIN_CHUNK = TERRAIN_TILE;
+const SEGS = TERRAIN_SEGMENTS;
+const STEP = TERRAIN_STEP;
 const BUILD_RANGE = 1120;
 const DROP_RANGE = 1450;
 /** The ground textures repeat this many times per UV unit, and one UV unit covers 2 km. */
@@ -11,8 +12,6 @@ const UV_METRES = 2000;
 
 export interface TerrainChunks {
   group: THREE.Group;
-  /** Height of the drawn triangles, which are ~11 m wide and differ from the height function. */
-  meshHeight: (x: number, z: number) => number;
   update: (x: number, z: number) => void;
   dispose: () => void;
 }
@@ -125,23 +124,6 @@ export function createTerrainChunks(o: {
 
   return {
     group,
-    meshHeight: (x, z) => {
-      const gx = (x + o.halfSize) / STEP;
-      const gz = (z + o.halfSize) / STEP;
-      const ix = Math.floor(gx);
-      const iz = Math.floor(gz);
-      const fx = gx - ix;
-      const fz = gz - iz;
-      const h = (i: number, j: number): number => o.height(i * STEP - o.halfSize, j * STEP - o.halfSize);
-      const near = h(ix + 1, iz);
-      const far = h(ix, iz + 1);
-      if (fx + fz <= 1) {
-        const c = h(ix, iz);
-        return c + (near - c) * fx + (far - c) * fz;
-      }
-      const c = h(ix + 1, iz + 1);
-      return c + (far - c) * (1 - fx) + (near - c) * (1 - fz);
-    },
     update: (x, z) => {
       for (const [key, chunk] of chunks) {
         if (reach(Math.floor(key / 100), key % 100, x, z) <= DROP_RANGE) continue;

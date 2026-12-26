@@ -35,6 +35,8 @@ export interface TrackerInput {
   dungeonQuest: QuestState;
   regionLabel: string;
   markers: readonly ObjectiveMarker[];
+  /** Somebody nearby with a side quest to give. */
+  giver: { name: string; x: number; z: number } | null;
   playerX: number;
   playerZ: number;
   escortHp: number | null;
@@ -150,6 +152,10 @@ export class QuestUi {
       if (left !== null) parts.push(`⏳ ${Math.ceil(left)}s`);
       if (def.type === 'companion' && input.escortHp !== null) parts.push(`❤ ${Math.ceil(input.escortHp)}%`);
       rows.push({ title: `${TYPE_ICON[def.type]} ${L(def.title)}`, desc: L(obj.text), progress: parts.join('  ·  '), urgent: left !== null, kind: def.type === 'main' ? 'main' : 'side' });
+    }
+    if (input.isOpenWorld && input.giver) {
+      const away = Math.round(Math.hypot(input.giver.x - input.playerX, input.giver.z - input.playerZ));
+      rows.push({ title: tr('🔵 Có người cần giúp', '🔵 Someone needs help'), desc: tr(`Gặp ${input.giver.name} để nhận nhiệm vụ phụ [E]`, `Meet ${input.giver.name} for a side quest [E]`), progress: `◆ ${away}m`, kind: 'side' });
     }
     if (rows.length === 0) {
       rows.push({ title: input.regionLabel, desc: tr('[J] Sổ nhiệm vụ · [N] Bản đồ', '[J] Quest log · [N] Map'), progress: '' });

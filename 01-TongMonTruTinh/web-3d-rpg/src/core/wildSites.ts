@@ -16,7 +16,11 @@ export interface WildSite {
 
 const CELL = 215;
 const VILLAGE_CLEARANCE = 135;
-const LANDMARKS_PER_ZONE = 12;
+const NEAR_LANDMARKS = 12;
+const FAR_LANDMARKS = 18;
+/** Where the frontier used to end. Sites inside keep the names saved games know them by. */
+const FRONTIER = 3000;
+const FRONTIER_CELLS = Math.ceil(FRONTIER / CELL);
 
 const SITE_TABLE: ReadonlyArray<readonly [until: number, kind: WildSiteKind]> = [
   [0.5, 'camp'],
@@ -52,12 +56,12 @@ export function generateWildSites(zoneId: OpenWorldRegionId, radius: number, hei
         const x = Math.round((ix + 0.15 + hash2(ix, iz, seed + attempt * 7) * 0.7) * CELL);
         const z = Math.round((iz + 0.15 + hash2(ix, iz, seed + attempt * 7 + 1) * 0.7) * CELL);
         const dist = Math.hypot(x, z);
-        if (dist < WILD_FULL || dist > radius - 70) continue;
+        if (dist < WILD_FULL || dist > radius - 70 || Math.abs(dist - FRONTIER) < 70) continue;
         if (villages.some((v) => Math.hypot(v.x - x, v.z - z) < VILLAGE_CLEARANCE)) continue;
         if (wildRoadDistance(zoneId, x, z) < 24 || !isBuildable(height, x, z)) continue;
         const roll = hash2(ix, iz, seed + 40);
         const kind = SITE_TABLE.find(([until]) => roll < until)?.[1];
-        const site: WildSite = { id: `w${ix + reach}x${iz + reach}`, kind: kind ?? 'landmark', x, z, roll: hash2(ix, iz, seed + 41) };
+        const site: WildSite = { id: `w${ix + FRONTIER_CELLS}x${iz + FRONTIER_CELLS}`, kind: kind ?? 'landmark', x, z, roll: hash2(ix, iz, seed + 41) };
         (kind ? sites : open).push(site);
         break;
       }
@@ -65,16 +69,19 @@ export function generateWildSites(zoneId: OpenWorldRegionId, radius: number, hei
   }
   // Spread the great landmarks out: take the unused spots that lie farthest from each other.
   const picked: WildSite[] = [];
-  while (picked.length < LANDMARKS_PER_ZONE && open.length > 0) {
-    let best = 0;
+  while (picked.length < NEAR_LANDMARKS + FAR_LANDMARKS && open.length > 0) {
+    let best = -1;
     let bestScore = -1;
+    const far = picked.length >= NEAR_LANDMARKS;
     open.forEach((s, i) => {
+      if (Math.hypot(s.x, s.z) > FRONTIER !== far) return;
       const near = Math.min(1600, ...picked.map((p) => Math.hypot(p.x - s.x, p.z - s.z)));
       if (near + s.roll > bestScore) {
         bestScore = near + s.roll;
         best = i;
       }
     });
+    if (best < 0) break;
     picked.push(...open.splice(best, 1));
   }
   // What is left still gets a small camp often enough that no stretch of land is empty.
@@ -129,7 +136,8 @@ const EPITHETS: readonly L10n[] = [
 
 export function wildLandmark(zoneId: OpenWorldRegionId, site: WildSite, index: number): LandmarkSpec {
   const prefab = ZONE_PREFABS[zoneId][index % 3];
-  const epithet = EPITHETS[index % EPITHETS.length];
+  // Shifted by one each round, so thirty landmarks of a zone get thirty different names.
+  const epithet = EPITHETS[(index + Math.floor(index / EPITHETS.length)) % EPITHETS.length];
   return {
     id: `lm-${zoneId}-${site.id}`,
     name: { vi: `${PREFAB_NOUN[prefab].vi} ${epithet.vi}`, en: `${PREFAB_NOUN[prefab].en} ${epithet.en}` },

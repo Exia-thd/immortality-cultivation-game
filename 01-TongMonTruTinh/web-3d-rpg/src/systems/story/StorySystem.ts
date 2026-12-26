@@ -107,7 +107,7 @@ export class StorySystem {
       this.app.pois.update(dt);
       this.app.questWorld.setTimeOfDay(this.app.timeOfDay);
     }
-    if (inOpenWorld && !this.app.isZoneLoading) this.app.questWorld.update(dt, this.app.elapsed, this.app.playerPos, this.app.enemies.enemies);
+    if (inOpenWorld && !this.app.isZoneLoading) this.app.questWorld.update(dt, this.app.elapsed, this.app.playerPos, this.app.enemies.enemies, this.app.camera);
     this.questTickTimer += dt;
     if (this.questTickTimer < 0.25) return;
     this.questTickTimer = 0;
@@ -120,6 +120,7 @@ export class StorySystem {
       dungeonQuest: this.app.quest,
       regionLabel: this.app.currentRegionName,
       markers: this.app.questWorld.getMarkers(),
+      giver: this.app.questWorld.getNearestGiver(),
       playerX: this.app.playerPos.x,
       playerZ: this.app.playerPos.z,
       escortHp: this.app.quests.isActive(ESCORT_QUEST_ID) ? this.app.questWorld.escortHp : null,

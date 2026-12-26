@@ -12,12 +12,12 @@ import {
 } from '../../core/openWorldGenerator';
 import {
   MapHitTarget,
-  renderContinentWorldMap,
   renderRegionDetailedMap,
   WorldMapFilterState,
   WorldMapRadarData,
   WorldMapViewLevel,
 } from '../worldMapRenderer';
+import { globeRadius, renderWorldGlobe, territoryOf } from '../worldGlobe';
 import { DifficultyId, PlayerState } from '../../core/types';
 import { DIFFICULTIES } from '../../data/difficulties';
 import { WaypointInstance } from '../../engine/worldTypes';
@@ -45,6 +45,12 @@ export class MapCompassModal {
     let zoom = 1.0;
     let panX = 0;
     let panY = 0;
+    // The globe turns to face the chosen zone, then belongs to the player's mouse.
+    const start = territoryOf(currentZoneId);
+    const globe = { lon: start.lon * 0.45, lat: start.lat * 0.45 };
+    let turnTo: { lon: number; lat: number } | null = null;
+    let globeTimer = 0;
+    const maxZoom = (): number => (viewLevel === 'region' ? 12 : 7);
     let hoveredTarget: MapHitTarget | null = null;
     let hitTargets: MapHitTarget[] = [];
     const filters: WorldMapFilterState = {
@@ -66,16 +72,23 @@ export class MapCompassModal {
     const redrawCanvas = () => {
       const canvas = this.hud.modalEl.querySelector('#bns-world-canvas') as HTMLCanvasElement | null;
       if (!canvas) return;
+      // One canvas pixel per screen pixel: nothing is stretched, and the mouse points at what it shows.
+      const { clientWidth, clientHeight } = canvas.parentElement!;
+      if (clientWidth > 0 && (canvas.width !== clientWidth || canvas.height !== clientHeight)) {
+        canvas.width = clientWidth;
+        canvas.height = clientHeight;
+      }
       if (viewLevel === 'world') {
-        hitTargets = renderContinentWorldMap(canvas, {
+        hitTargets = renderWorldGlobe(canvas, {
           currentZoneId,
           isOpenWorld,
           selectedZoneId: inspectedZoneId,
           hoveredId: hoveredTarget?.id ?? null,
           unlockedWaypoints,
+          playerPos: radarData?.playerPos,
           zoom,
-          panX,
-          panY,
+          view: globe,
+          time: performance.now() / 1000,
         });
       } else if (viewLevel === 'region') {
         hitTargets = renderRegionDetailedMap(canvas, {
@@ -95,6 +108,27 @@ export class MapCompassModal {
       }
       const zoomLbl = this.hud.modalEl.querySelector('#bns-zoom-label');
       if (zoomLbl) zoomLbl.textContent = `${Math.round(zoom * 100)}%`;
+    };
+
+    /** Keeps clouds drifting while the globe is on screen; ends by itself when the window closes. */
+    const spin = (stage: HTMLCanvasElement): void => {
+      let last = performance.now();
+      cancelAnimationFrame(globeTimer);
+      const frame = (now: number): void => {
+        if (!stage.isConnected || viewLevel !== 'world' || this.hud.modalEl.classList.contains('hidden')) return;
+        globeTimer = requestAnimationFrame(frame);
+        if (now - last < 30) return;
+        const k = 1 - Math.exp(-(now - last) / 160);
+        last = now;
+        if (turnTo) {
+          const dLon = ((turnTo.lon - globe.lon + 540) % 360) - 180;
+          globe.lon += dLon * k;
+          globe.lat += (turnTo.lat - globe.lat) * k;
+          if (Math.abs(dLon) + Math.abs(turnTo.lat - globe.lat) < 0.1) turnTo = null;
+        }
+        redrawCanvas();
+      };
+      globeTimer = requestAnimationFrame(frame);
     };
 
     const render = () => {
@@ -158,7 +192,7 @@ export class MapCompassModal {
                <div class="bns-stage-hint">
                  ${
                    viewLevel === 'world'
-                     ? '🖱️ <strong>Nhấp Trái</strong> vào vùng để mở Bản Đồ Chi Tiết · <strong>Nhấp Đúp</strong> để Truyền Tống ngay · <strong>Kéo / Lăn chuột</strong> để di chuyển & phóng to'
+                     ? '🖱️ <strong>Kéo</strong> để xoay địa cầu · <strong>Lăn chuột</strong> phóng to thấy từng thôn · <strong>Nhấp</strong> vào vùng để mở chi tiết'
                      : '🖱️ <strong>Nhấp Trái</strong> vào Điểm Truyền Tống (◆) để Độn Địa · <strong>Nhấp Phải</strong> bất kỳ đâu để thu nhỏ về Bản Đồ Thế Giới'
                  }
                </div>
@@ -241,7 +275,7 @@ export class MapCompassModal {
                        </div>
                      </div>`
                   : `<div class="bns-side-section">
-                       <div class="bns-side-label">6 TIÊN VỰC ĐẠI LỤC</div>
+                       <div class="bns-side-label">6 TIÊN VỰC THANH VÂN</div>
                        <div class="bns-quick-zones">
                          ${OPEN_WORLD_REGIONS.map(
                            (r) =>
@@ -288,6 +322,7 @@ export class MapCompassModal {
       this.hud.modalEl.querySelectorAll('.bns-qzone-btn').forEach((btn) => {
         btn.addEventListener('click', () => {
           inspectedZoneId = btn.getAttribute('data-qzone') as OpenWorldRegionId;
+          turnTo = territoryOf(inspectedZoneId);
           render();
         });
       });
@@ -339,6 +374,7 @@ export class MapCompassModal {
       const tooltip = this.hud.modalEl.querySelector('#bns-map-tooltip') as HTMLElement | null;
       if (canvas) {
         redrawCanvas();
+        if (viewLevel === 'world') spin(canvas);
 
         const getCanvasPoint = (e: MouseEvent): [number, number] => {
           const rect = canvas.getBoundingClientRect();
@@ -376,6 +412,13 @@ export class MapCompassModal {
             movedDist += Math.hypot(dx, dy);
             lastX = e.clientX;
             lastY = e.clientY;
+            if (viewLevel === 'world') {
+              const degrees = ((180 / Math.PI) * canvas.width) / Math.max(1, canvas.getBoundingClientRect().width) / globeRadius(canvas.height, zoom);
+              turnTo = null;
+              globe.lon = ((globe.lon - dx * degrees + 540) % 360) - 180;
+              globe.lat = THREE.MathUtils.clamp(globe.lat + dy * degrees, -80, 80);
+              return;
+            }
             panX = THREE.MathUtils.clamp(panX + dx, -360 * Math.max(1, zoom), 360 * Math.max(1, zoom));
             panY = THREE.MathUtils.clamp(panY + dy, -300 * Math.max(1, zoom), 300 * Math.max(1, zoom));
             redrawCanvas();
@@ -467,7 +510,16 @@ export class MapCompassModal {
           (e) => {
             e.preventDefault();
             const factor = e.deltaY < 0 ? 1.14 : 0.88;
-            zoom = THREE.MathUtils.clamp(zoom * factor, 0.85, viewLevel === 'region' ? 8 : 2.4);
+            const before = zoom;
+            zoom = THREE.MathUtils.clamp(zoom * factor, 0.85, maxZoom());
+            if (viewLevel === 'world') {
+              // What lies under the pointer stays there.
+              const [mx, my] = getCanvasPoint(e);
+              const degrees = (180 / Math.PI) * (1 / globeRadius(canvas.height, before) - 1 / globeRadius(canvas.height, zoom));
+              turnTo = null;
+              globe.lon += ((mx - canvas.width / 2) * degrees) / Math.max(0.3, Math.cos((globe.lat * Math.PI) / 180));
+              globe.lat = THREE.MathUtils.clamp(globe.lat - (my - canvas.height / 2) * degrees, -80, 80);
+            }
             redrawCanvas();
           },
           { passive: false }
@@ -482,7 +534,8 @@ export class MapCompassModal {
           render();
         });
         this.hud.modalEl.querySelector('#bns-zoom-plus')?.addEventListener('click', () => {
-          zoom = Math.min(viewLevel === 'region' ? 8 : 2.4, zoom * 1.35);
+          zoom = Math.min(maxZoom(), zoom * 1.35);
+          if (viewLevel === 'world') turnTo = territoryOf(inspectedZoneId);
           redrawCanvas();
         });
         this.hud.modalEl.querySelector('#bns-zoom-minus')?.addEventListener('click', () => {
@@ -493,12 +546,13 @@ export class MapCompassModal {
           zoom = 1.0;
           panX = 0;
           panY = 0;
+          if (viewLevel === 'world') turnTo = territoryOf(inspectedZoneId);
           redrawCanvas();
         });
       }
     };
 
-    render();
     this.hud.modalEl.classList.remove('hidden');
+    render();
   }
 }

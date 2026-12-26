@@ -1,7 +1,7 @@
 import { ZONE_PALETTES, type ZonePalette } from '../data/zones/palettes';
 import { getMapScaling, mulberry32 } from './dungeonGenerator';
 import { ZONE_LAYOUTS } from '../data/zones';
-import { getWildHeight, getWildPaths, getZoneVillages, setWildGates, WILD_START, type VillageSpec } from './wilds';
+import { getWildHeight, getWildPaths, getZoneVillages, setWildGates, WILD_START, wildRoadDistance, type VillageSpec } from './wilds';
 import { generateWildSites, isBuildable, wildLandmark, type WildSite } from './wildSites';
 import type { CampSpec, LandmarkSpec, PathSpec, PoiKind } from '../data/zones/types';
 import {
@@ -25,9 +25,13 @@ import {
   MonsterModelKey,
 } from './types';
 
-export const OPEN_ZONE_HALF_SIZE = 3250;
+export const OPEN_ZONE_HALF_SIZE = 5250;
 /** The hand-made heart fills the first 850 m; the streamed wilds (see wilds.ts) reach out to here. */
-export const OPEN_ZONE_PLAYABLE_RADIUS = 3000;
+export const OPEN_ZONE_PLAYABLE_RADIUS = 5000;
+/** The ground is drawn in tiles of this size, each cut into TERRAIN_SEGMENTS squares of two triangles. */
+export const TERRAIN_TILE = 500;
+export const TERRAIN_SEGMENTS = 46;
+export const TERRAIN_STEP = TERRAIN_TILE / TERRAIN_SEGMENTS;
 export const WATER_LEVEL = -1.2;
 
 export type OpenWorldRegionId =
@@ -555,22 +559,30 @@ function getBridgeFactor(bridges: readonly BridgeSpec[], x: number, z: number): 
   return maxF;
 }
 
-/** 1 on a footpath, falling to 0 nine metres away. */
+/** Banks must be wider than a terrain square (11 m), or the drawn ground sags into the water between two corners. */
+const PATH_REACH = 22;
+const ROAD_FLOOR = 0.5;
+const bankFactor = (distance: number): number => {
+  const f = Math.max(0, Math.min(1, (PATH_REACH + 6 - distance) / 12));
+  return f * f * (3 - 2 * f);
+};
+
+/** 1 on a footpath, falling to 0 beside it. */
 function getPathFactor(zoneId: OpenWorldRegionId, x: number, z: number): number {
-  let best = 81;
+  let best = PATH_REACH * PATH_REACH;
   for (const path of ZONE_LAYOUTS[zoneId].paths) {
     for (let i = 1; i < path.length; i++) {
       const [ax, az] = path[i - 1];
       const [bx, bz] = path[i];
-      if (x < Math.min(ax, bx) - 9 || x > Math.max(ax, bx) + 9 || z < Math.min(az, bz) - 9 || z > Math.max(az, bz) + 9) continue;
+      if (x < Math.min(ax, bx) - PATH_REACH || x > Math.max(ax, bx) + PATH_REACH || z < Math.min(az, bz) - PATH_REACH || z > Math.max(az, bz) + PATH_REACH) continue;
       const ex = bx - ax;
       const ez = bz - az;
       const t = Math.max(0, Math.min(1, ((x - ax) * ex + (z - az) * ez) / (ex * ex + ez * ez)));
       best = Math.min(best, (x - ax - ex * t) ** 2 + (z - az - ez * t) ** 2);
     }
   }
-  if (best >= 81) return 0;
-  const f = Math.min(1, (9 - Math.sqrt(best)) / 5);
+  if (best >= PATH_REACH * PATH_REACH) return 0;
+  const f = Math.min(1, (PATH_REACH - Math.sqrt(best)) / 9);
   return f * f * (3 - 2 * f);
 }
 
@@ -581,10 +593,49 @@ function ridgedMountain(x: number, z: number, freq: number): number {
   return n1 * n1 * 0.6 + n2 * n2 * 0.4;
 }
 
-/** Ground height anywhere in the zone: the hand-made heart, the wilds around it and the outer rim. */
+const GRID_SIDE = Math.round((OPEN_ZONE_HALF_SIZE * 2) / TERRAIN_STEP) + 1;
+const heightGrids = new Map<OpenWorldRegionId, Float32Array>();
+
+/**
+ * Ground height anywhere in the zone, exactly as drawn: it follows the two triangles of each terrain square, so feet,
+ * trees and houses rest on the ground the player sees. Corners are worked out once and remembered.
+ */
 export function getZoneTerrainHeight(zoneId: OpenWorldRegionId, x: number, z: number): number {
+  const gx = (x + OPEN_ZONE_HALF_SIZE) / TERRAIN_STEP;
+  const gz = (z + OPEN_ZONE_HALF_SIZE) / TERRAIN_STEP;
+  const ix = Math.floor(gx);
+  const iz = Math.floor(gz);
+  if (!(ix >= 0 && iz >= 0 && ix < GRID_SIDE - 1 && iz < GRID_SIDE - 1)) return shapeHeight(zoneId, x, z);
+  let grid = heightGrids.get(zoneId);
+  if (!grid) heightGrids.set(zoneId, (grid = new Float32Array(GRID_SIDE * GRID_SIDE).fill(NaN)));
+  const fx = gx - ix;
+  const fz = gz - iz;
+  const near = corner(grid, zoneId, ix + 1, iz);
+  const far = corner(grid, zoneId, ix, iz + 1);
+  if (fx + fz <= 1) {
+    const c = corner(grid, zoneId, ix, iz);
+    return c + (near - c) * fx + (far - c) * fz;
+  }
+  const c = corner(grid, zoneId, ix + 1, iz + 1);
+  return c + (far - c) * (1 - fx) + (near - c) * (1 - fz);
+}
+
+function corner(grid: Float32Array, zoneId: OpenWorldRegionId, ix: number, iz: number): number {
+  const at = iz * GRID_SIDE + ix;
+  const known = grid[at];
+  if (known === known) return known;
+  return (grid[at] = shapeHeight(zoneId, ix * TERRAIN_STEP - OPEN_ZONE_HALF_SIZE, iz * TERRAIN_STEP - OPEN_ZONE_HALF_SIZE));
+}
+
+/** The smooth landform behind the ground: the hand-made heart, the wilds around it and the outer rim. */
+function shapeHeight(zoneId: OpenWorldRegionId, x: number, z: number): number {
   const dist = Math.hypot(x, z);
-  if (dist <= WILD_START) return getHeartHeight(zoneId, x, z);
+  if (dist <= WILD_START) {
+    const heart = getHeartHeight(zoneId, x, z);
+    // The roads of the wilds begin at the gates, a little inside the heart.
+    if (dist < WILD_START - 70 || heart >= ROAD_FLOOR) return heart;
+    return heart + (ROAD_FLOOR - heart) * bankFactor(wildRoadDistance(zoneId, x, z));
+  }
   let h = getWildHeight(zoneId, x, z, dist, (cx, cz) => getHeartHeight(zoneId, cx, cz));
   if (dist > OPEN_ZONE_PLAYABLE_RADIUS - 22) {
     // Capped: an uncapped quadratic grew into a 5 km wall that hid the sky from everywhere in the zone.
@@ -633,11 +684,13 @@ function getHeartHeight(zoneId: OpenWorldRegionId, x: number, z: number): number
   // Keep broad compass highway corridors smoothly traversable
   const portals = ZONE_PORTALS[zoneId];
   let roadCorridor = 0;
+  let roadDistance = Infinity;
   for (const p of portals) {
     const lenSq = p.x * p.x + p.z * p.z;
     if (lenSq < 1) continue;
     const t = Math.max(0, Math.min(1, (x * p.x + z * p.z) / lenSq));
     const dRoad = Math.hypot(x - p.x * t, z - p.z * t);
+    roadDistance = Math.min(roadDistance, dRoad);
     if (dRoad < 28) {
       const f = 1 - dRoad / 28;
       roadCorridor = Math.max(roadCorridor, f * f * (3 - 2 * f));
@@ -691,6 +744,12 @@ function getHeartHeight(zoneId: OpenWorldRegionId, x: number, z: number): number
   }
   if (bridgeF > 0.05) {
     h = h * (1 - bridgeF) + 0.9 * bridgeF;
+  }
+
+  // The highways never dip under water; rivers pass below their bridges.
+  if (h < ROAD_FLOOR && roadDistance < 28) {
+    const beside = Math.max(0, Math.min(1, (riverDist - 20) / 10));
+    h += (ROAD_FLOOR - h) * bankFactor(roadDistance) * beside;
   }
 
   // Footpaths stay walkable: causeways through ponds, shallow fords across rivers. Landmarks get dry footing.

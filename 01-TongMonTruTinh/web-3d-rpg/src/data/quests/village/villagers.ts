@@ -5,9 +5,12 @@ import type { HeroModelKey } from '../../../core/types';
 import type { NpcPlacementSpec } from '../npcs';
 import { FAMILY_NAMES, GIVEN_NAMES } from './stories';
 
-export const VILLAGES_PER_ZONE = 8;
+/** Settlements 0-7 lie around the heart, 8 is the camp in the middle of the zone, 9-16 are in the far country. */
+export const CAMP_INDEX = 8;
+const NEAR_VILLAGES = 8;
+export const SETTLEMENTS_PER_ZONE = 17;
 export const VILLAGERS_PER_VILLAGE = 3;
-export const VILLAGER_COUNT = OPEN_WORLD_REGIONS.length * VILLAGES_PER_ZONE * VILLAGERS_PER_VILLAGE;
+export const VILLAGER_COUNT = OPEN_WORLD_REGIONS.length * SETTLEMENTS_PER_ZONE * VILLAGERS_PER_VILLAGE;
 
 export interface VillagerSpec extends NpcPlacementSpec {
   /** 0..VILLAGER_COUNT-1, stable: quest ids and saved progress depend on it. */
@@ -22,8 +25,60 @@ export interface VillagerSpec extends NpcPlacementSpec {
 
 const t = (vi: string, en: string): L10n => ({ vi, en });
 
+export interface Settlement {
+  index: number;
+  camp: boolean;
+  name: L10n;
+  x: number;
+  z: number;
+  spots: ReadonlyArray<{ x: number; z: number; rotY: number }>;
+}
+
+const CAMP_NAMES: Record<OpenWorldRegionId, L10n> = {
+  sanctuary: t('Quảng Trường Thanh Vân', 'Azure Cloud Square'),
+  bamboo_forest: t('Trại Trúc Lâm', 'Bamboo Camp'),
+  peach_valley: t('Trại Đào Hoa', 'Peach Blossom Camp'),
+  snow_peaks: t('Trại Tuyết Lĩnh', 'Snow Ridge Camp'),
+  volcanic_basin: t('Trại Hỏa Cốc', 'Fire Valley Camp'),
+  thunder_ruins: t('Trại Lôi Đỉnh', 'Thunder Peak Camp'),
+};
+
+/** In front of anyone arriving in a zone, clear of its elders, fire and gates. */
+const campSpots = (zoneId: OpenWorldRegionId): Settlement['spots'] =>
+  (zoneId === 'sanctuary' ? ([[5.5, 18.5], [-5.5, 19], [18, 15]] as const) : ([[-6, 17], [11, 21], [-13, 21]] as const)).map(([x, z]) => {
+    const spawnZ = zoneId === 'sanctuary' ? 12 : 22;
+    return { x, z, rotY: Math.atan2(-x, spawnZ - z) };
+  });
+
+/** Every place people live in a zone, in the order quest ids count them. */
+export function getZoneSettlements(zoneId: OpenWorldRegionId): readonly Settlement[] {
+  const villages = getZoneVillages(zoneId).map((v, i): Settlement => ({
+    index: i < NEAR_VILLAGES ? i : i + 1,
+    camp: false,
+    name: v.name,
+    x: v.x,
+    z: v.z,
+    spots: villagerSpots(v),
+  }));
+  const camp: Settlement = { index: CAMP_INDEX, camp: true, name: CAMP_NAMES[zoneId], x: 0, z: zoneId === 'sanctuary' ? 0 : 10, spots: campSpots(zoneId) };
+  return [...villages.slice(0, NEAR_VILLAGES), camp, ...villages.slice(NEAR_VILLAGES)];
+}
+
+/**
+ * Stable number of a villager; it picks their names and how their stories go. There are 162 ways through a story, so
+ * the far country repeats them, but always for somebody three zones away.
+ */
+function villagerIndex(zone: number, settlement: number, slot: number): number {
+  if (settlement < CAMP_INDEX) return (zone * NEAR_VILLAGES + settlement) * VILLAGERS_PER_VILLAGE + slot;
+  const camps = OPEN_WORLD_REGIONS.length * NEAR_VILLAGES * VILLAGERS_PER_VILLAGE;
+  if (settlement === CAMP_INDEX) return camps + zone * VILLAGERS_PER_VILLAGE + slot;
+  const far = camps + OPEN_WORLD_REGIONS.length * VILLAGERS_PER_VILLAGE;
+  return far + (((zone + 3) % OPEN_WORLD_REGIONS.length) * NEAR_VILLAGES + settlement - CAMP_INDEX - 1) * VILLAGERS_PER_VILLAGE + slot;
+}
+
 /** Slot 0 leads the village; the other two are drawn from the trades. */
 const HEAD = { title: t('Trưởng Thôn', 'Village Head'), greeting: t('Khách đường xa, vào uống bát nước đã. Thôn nhỏ này có chuyện cần người như ngươi.', 'You have come far, drink something first. Our small village needs someone like you.') };
+const STEWARD = { title: t('Chấp Sự', 'Steward'), greeting: t('Đạo hữu mới tới à? Quanh đây đang có chuyện, ta tìm người tin được mà chưa thấy ai.', 'New here, friend? There is trouble around, and I have yet to find anyone I can trust with it.') };
 const TRADES: ReadonlyArray<{ title: L10n; greeting: L10n }> = [
   { title: t('Thầy Lang', 'Healer'), greeting: t('Mạch ngươi đập khỏe lắm. Người khỏe thì giúp người khác được.', 'You have a strong pulse. The strong can help others.') },
   { title: t('Người Đưa Thư', 'Courier'), greeting: t('Ta đi hết các thôn quanh đây, nghe nhiều chuyện lắm. Có một chuyện nghe rồi mất ngủ.', 'I walk to every village and hear many tales. One of them has cost me my sleep.') },
@@ -38,7 +93,7 @@ const TRADES: ReadonlyArray<{ title: L10n; greeting: L10n }> = [
 ];
 
 /** Bodies are shared per zone, so meeting villagers loads at most three models. */
-const ZONE_MODELS: Record<OpenWorldRegionId, readonly [HeroModelKey, HeroModelKey, HeroModelKey]> = {
+export const ZONE_MODELS: Record<OpenWorldRegionId, readonly [HeroModelKey, HeroModelKey, HeroModelKey]> = {
   sanctuary: ['VrmXianYi', 'VrmFlowerGirl', 'VrmChina'],
   bamboo_forest: ['VrmElderFemale', 'VrmXianYi', 'VrmFlowerGirl'],
   peach_valley: ['VrmElderFemale', 'VrmFlowerGirl', 'VrmXianYi'],
@@ -65,10 +120,11 @@ export function getZoneVillagers(zoneId: OpenWorldRegionId): readonly VillagerSp
   let list = byZone.get(zoneId);
   if (list) return list;
   const zoneIndex = OPEN_WORLD_REGIONS.findIndex((r) => r.id === zoneId);
-  list = getZoneVillages(zoneId).flatMap((village, vi) =>
-    villagerSpots(village).map((spot, slot): VillagerSpec => {
-      const index = (zoneIndex * VILLAGES_PER_ZONE + vi) * VILLAGERS_PER_VILLAGE + slot;
-      const role = slot === 0 ? HEAD : TRADES[(vi * 2 + slot - 1 + zoneIndex * 3) % TRADES.length];
+  list = getZoneSettlements(zoneId).flatMap((village) => {
+    const vi = village.index;
+    return village.spots.map((spot, slot): VillagerSpec => {
+      const index = villagerIndex(zoneIndex, vi, slot);
+      const role = slot === 0 ? (village.camp ? STEWARD : HEAD) : TRADES[(vi * 2 + slot - 1 + zoneIndex * 3) % TRADES.length];
       const id = villagerId(zoneIndex, vi, slot);
       const modelKey = ZONE_MODELS[zoneId][slot];
       return {
@@ -86,14 +142,14 @@ export function getZoneVillagers(zoneId: OpenWorldRegionId): readonly VillagerSp
         modelKey,
         height: modelKey === 'VrmFlowerGirl' ? 1.62 : modelKey === 'VrmElderFemale' ? 1.67 : 1.76,
       };
-    })
-  );
+    });
+  });
   byZone.set(zoneId, list);
   return list;
 }
 
 export function findVillager(id: string): VillagerSpec | undefined {
-  const m = /^vl_(\d)_\d_\d$/.exec(id);
+  const m = /^vl_(\d)_\d{1,2}_\d$/.exec(id);
   const zone = m ? OPEN_WORLD_REGIONS[Number(m[1])] : undefined;
   return zone && getZoneVillagers(zone.id).find((n) => n.id === id);
 }

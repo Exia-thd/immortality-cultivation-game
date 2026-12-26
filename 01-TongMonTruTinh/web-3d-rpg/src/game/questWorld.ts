@@ -17,7 +17,10 @@ import { createContactShadowMesh } from '../engine/stylizedShaders';
 import type { WorldBuildResult } from '../engine/worldTypes';
 import type { EnemyEntity } from './enemyController';
 import type { ObjectiveMarker, QuestBadge, QuestOrchestrator } from './questOrchestrator';
+import { dropCastShadows, lookFrom, updateBystander, type AnimationClock } from './crowdLod';
+import { createNameplate, disposeSprite } from './nameplate';
 import { createQuestProp, disposeQuestProp } from './questProps';
+import { ResidentCrowd } from './residentCrowd';
 
 const ESCORT_MAX_HP = 100;
 const ESCORT_SPEED = 7.6;
@@ -27,12 +30,18 @@ const MAX_BEAMS = 4;
 /** Villagers are put into the scene when the player comes near and taken out again once well past. */
 const VILLAGER_PLACE_RADIUS = 170;
 const VILLAGER_REMOVE_RADIUS = 230;
+/** With no side quest running, the closest person asking for help within this range gets a blue beam. */
+const GIVER_BEAM_RADIUS = 450;
 
 interface NpcInstance {
   spec: NpcPlacementSpec;
   root: THREE.Group;
+  /** The character itself, or null for a notice board. */
+  body: THREE.Object3D | null;
+  clock: AnimationClock;
   animator: CharacterAnimator | null;
   badge: THREE.Sprite;
+  plate: THREE.Sprite;
   badgeLook: string;
   streamed: boolean;
 }
@@ -105,6 +114,8 @@ export class QuestWorld {
   private badgeTimer = 0;
   private hour: 'day' | 'sunset' | 'night' | null = null;
   private markers: ObjectiveMarker[] = [];
+  private nearestGiver: { name: string; x: number; z: number } | null = null;
+  private readonly residents: ResidentCrowd;
   escortHp = ESCORT_MAX_HP;
 
   constructor(
@@ -113,6 +124,8 @@ export class QuestWorld {
     private readonly quests: QuestOrchestrator,
     private readonly cb: QuestWorldCallbacks
   ) {
+    this.residents = new ResidentCrowd(assets);
+    this.group.add(this.residents.group);
     this.badgeTex = {};
     for (const color of [MAIN_COLOR, SIDE_COLOR]) for (const kind of ['!', '?']) this.badgeTex[kind + color] = createBadgeTexture(kind, color);
     const beamGeo = new THREE.CylinderGeometry(0.45, 0.45, 60, 12, 1, true);
@@ -139,6 +152,8 @@ export class QuestWorld {
     for (const b of this.beams) b.visible = false;
     this.markers = [];
     this.givers = [];
+    this.nearestGiver = null;
+    this.residents.clear();
     this.world = null;
   }
 
@@ -147,6 +162,7 @@ export class QuestWorld {
     this.world = world;
     this.zoneId = zoneId;
     this.escortHp = ESCORT_MAX_HP;
+    this.residents.build(world, zoneId);
     for (const spec of getZoneNpcs(zoneId)) {
       if (this.quests.meets(spec.when)) this.placeNpc(spec, spec.x, spec.z);
     }
@@ -161,7 +177,13 @@ export class QuestWorld {
   setTimeOfDay(hour: 'day' | 'sunset' | 'night'): void {
     if (hour === this.hour) return;
     this.hour = hour;
+    this.residents.setHour(hour);
     for (const n of this.npcs) n.root.visible = !n.spec.hours || n.spec.hours.includes(hour);
+  }
+
+  /** The closest person with a side quest to give, or null while the player already has one to do. */
+  getNearestGiver(): { name: string; x: number; z: number } | null {
+    return this.nearestGiver;
   }
 
   getMarkers(): readonly ObjectiveMarker[] {
@@ -187,6 +209,8 @@ export class QuestWorld {
         this.cb.onTalk(n.spec);
       });
     }
+    const chat = this.residents.nearest(playerPos, 2.6);
+    if (chat) consider(chat.distance, 2.6, chat.label, chat.action);
     for (const p of this.props) {
       const label = p.kind === 'incense' ? tr('[E] Thắp hương', '[E] Light incense') : tr('[E] Xem xét', '[E] Examine');
       consider(playerPos.distanceTo(p.root.position), 3.4, label, () => this.cb.onExamine(p.targetId, p.kind, p.root.position));
@@ -202,11 +226,17 @@ export class QuestWorld {
     return best;
   }
 
-  update(dt: number, elapsed: number, playerPos: THREE.Vector3, enemies: readonly EnemyEntity[]): void {
+  update(dt: number, elapsed: number, playerPos: THREE.Vector3, enemies: readonly EnemyEntity[], camera: THREE.Camera): void {
     if (!this.world) return;
+    lookFrom(camera);
     for (const n of this.npcs) {
-      n.animator?.update(dt);
-      n.badge.position.y = (n.spec.height ?? 2.2) + 0.55 + Math.sin(elapsed * 3) * 0.06;
+      const away = n.root.position.distanceTo(playerPos);
+      updateBystander(n.root, n.body, n.animator, n.clock, away, dt);
+      // The mark grows with distance, so it can be spotted from the other side of a village.
+      const size = Math.min(4.2, Math.max(0.85, away / 17));
+      n.badge.scale.setScalar(size);
+      n.badge.position.y = (n.spec.height ?? 2.2) + 0.72 + size / 2 + Math.sin(elapsed * 3) * 0.06;
+      n.plate.visible = away < 34;
     }
     for (const h of this.herbs) {
       if (h.root.visible) h.root.rotation.y += dt * 0.6;
@@ -217,7 +247,7 @@ export class QuestWorld {
     if (this.badgeTimer <= 0) {
       this.badgeTimer = 0.4;
       this.streamVillagers(playerPos);
-      this.refreshBadgesAndMarkers(enemies);
+      this.refreshBadgesAndMarkers(enemies, playerPos);
       this.refreshProps();
       this.refreshNemeses(enemies);
     }
@@ -233,6 +263,7 @@ export class QuestWorld {
       (beam.material as THREE.MeshBasicMaterial).opacity = 0.3 + Math.sin(elapsed * 2.2) * 0.06;
     }
 
+    this.residents.update(dt, elapsed, playerPos);
     this.updateEscort(dt, playerPos, enemies);
     this.updateEncounter(dt, playerPos);
   }
@@ -338,7 +369,7 @@ export class QuestWorld {
     }
   }
 
-  private refreshBadgesAndMarkers(enemies: readonly EnemyEntity[]): void {
+  private refreshBadgesAndMarkers(enemies: readonly EnemyEntity[], playerPos: THREE.Vector3): void {
     for (const n of this.npcs) {
       const badge: QuestBadge | null = n.spec.id === ENCOUNTER_NPC_ID ? { kind: '!', type: 'encounter' } : this.quests.npcBadge(n.spec.id);
       const look = badge ? badge.kind + questColor(badge.type) : '';
@@ -351,6 +382,10 @@ export class QuestWorld {
     this.markers = this.quests.pinnedMarkers(this.zoneId);
     const guide = this.quests.guideMarker(this.zoneId);
     if (guide) this.markers.push(guide);
+    const near = this.nearestGiver;
+    if (!guide && near && Math.hypot(near.x - playerPos.x, near.z - playerPos.z) < GIVER_BEAM_RADIUS) {
+      this.markers.push({ questId: '', zoneId: this.zoneId, x: near.x, z: near.z, type: 'side', color: SIDE_COLOR });
+    }
     this.redirectHunts(enemies);
     this.giverTimer -= 0.4;
     if (this.giverTimer <= 0) {
@@ -359,6 +394,9 @@ export class QuestWorld {
         const badge = this.quests.npcBadge(n.id);
         return badge?.kind === '!' ? [{ x: n.x, z: n.z, color: questColor(badge.type), giver: true as const }] : [];
       });
+      const busy = this.quests.activeQuests().some((d) => d.type !== 'main');
+      const offer = busy ? undefined : this.quests.villageOffers(this.zoneId, playerPos.x, playerPos.z)[0];
+      this.nearestGiver = offer ? { name: tr(offer.npc.name.vi, offer.npc.name.en), x: offer.npc.x, z: offer.npc.z } : null;
     }
     const encounter = this.findNpc(ENCOUNTER_NPC_ID);
     if (encounter && this.quests.isActive(ENCOUNTER_QUEST_ID)) {
@@ -451,9 +489,12 @@ export class QuestWorld {
     root.position.set(x, this.world!.getGroundHeight(x, z), z);
     root.rotation.y = spec.rotY;
     let animator: CharacterAnimator | null = null;
+    let body: THREE.Object3D | null = null;
     if (spec.modelKey) {
       const cloned = this.assets.cloneCharacter(spec.modelKey, spec.height ?? 1.7);
-      root.add(cloned.root);
+      body = cloned.root;
+      dropCastShadows(body);
+      root.add(body);
       animator = new CharacterAnimator(cloned.model, cloned.animations, 'upright_female');
       const shadow = createContactShadowMesh(0.6, 0.5);
       shadow.position.y = 0.04;
@@ -465,14 +506,18 @@ export class QuestWorld {
     badge.scale.setScalar(0.7);
     badge.visible = false;
     root.add(badge);
+    const plate = createNameplate(tr(spec.name.vi, spec.name.en), tr(spec.title.vi, spec.title.en), '#fde68a');
+    plate.position.y = (spec.height ?? 2.4) + 0.42;
+    root.add(plate);
     this.group.add(root);
-    this.npcs.push({ spec, root, animator, badge, badgeLook: '', streamed });
+    this.npcs.push({ spec, root, body, clock: { owed: 0 }, animator, badge, plate, badgeLook: '', streamed });
   }
 
   private removeNpc(n: NpcInstance): void {
     this.group.remove(n.root);
     disposeSkeletons(n.root);
     n.badge.material.dispose();
+    disposeSprite(n.plate);
   }
 
   private placeHerb(x: number, z: number): void {
