@@ -132,6 +132,7 @@ export class DungeonRunSystem {
   /** Boss down: loot, records, and the lines for the victory window. */
   finish(boss: EnemyEntity): string[] {
     this.finished = true;
+    this.app.bus.emit({ type: 'signal', key: 'floor', count: 1 });
     this.app.hud.setMechanicWidget(null);
     const floor = this.app.player.currentMapId;
     const bonus = lootBonus(this.progress.modifiers, this.elapsed);

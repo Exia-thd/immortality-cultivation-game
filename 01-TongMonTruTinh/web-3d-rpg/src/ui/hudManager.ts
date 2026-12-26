@@ -40,6 +40,7 @@ export interface HudCallbacks {
   onOpenSquadModal: () => void;
   onOpenQuestLog: () => void;
   onOpenGear: () => void;
+  onOpenBook: () => void;
   onOpenSkillForgeModal: () => void;
   onOpenWardrobeModal: () => void;
   onEquipOutfit: (outfitId: string | null) => void;
@@ -122,7 +123,7 @@ export class HudManager {
   selectedClass: HeroClassId = 'KiemTu';
   /** Style filter shared by hero select, squad and wardrobe. */
   rosterMode: RosterMode = loadRosterMode(hasAnySavedProgress());
-  selectedDifficulty: DifficultyId = 'tu_la';
+  selectedDifficulty: DifficultyId = hasAnySavedProgress() ? 'tu_la' : 'pham_nhan';
   readonly title = new TitleScreen(this);
   readonly combatHud = new CombatHud(this);
   readonly radar = new Minimap(this);
@@ -279,9 +280,12 @@ export class HudManager {
             <div><span class="kbd">LMB</span> Combo 5 (Phá Thế) · <span class="kbd">RMB</span> Chém Dọc · <span class="kbd">F</span> Đỡ Đòn · <span class="kbd">Shift</span> Né Đòn Đỏ</div>
             <div><span class="kbd">E</span> <strong>Trảm Sát [Phá Thế]</strong> / Tương Tác · <span class="kbd">F1-F4</span> / <span class="kbd">Z</span> <strong>Tiếp Ứng Đổi Người!</strong></div>
             <div><span class="kbd">1</span>–<span class="kbd">4</span> Chiêu Thức · <span class="kbd">B</span> <strong>Độ Kiếp Đột Phá</strong> · <span class="kbd">N</span> Bản Đồ · <span class="kbd">O</span> Outfit · <span class="kbd">K</span> Ghép Chiêu</div>
-            <h3 id="title-diff-heading" style="margin-top:12px">Chọn Độ Khó Khởi Đầu</h3>
-            <div id="title-diff-row" class="diff-pill-row"></div>
           </div>
+        </div>
+        <div class="title-diff">
+          <span id="title-diff-heading">Độ khó</span>
+          <div id="title-diff-row" class="diff-pill-row"></div>
+          <span id="title-diff-note"></span>
         </div>
         <div class="title-footer">
           <button id="btn-apply-hero-inplace" class="btn-primary hidden">✨ Đổi Sang Nhân Vật Này (Tại Chỗ)</button>
@@ -370,12 +374,13 @@ export class HudManager {
           </div>
           <div class="hud-minimal-controls">
             <div class="hud-quick-icons">
-              <button id="btn-map-compass" class="icon-btn" title="Bản Đồ Lớn 6 Vùng & 9,999 Bí Cảnh (Phím M / N)">🗺️</button>
-              <button id="btn-gear" class="icon-btn" title="Trang Bị (Phím I)">💠</button>
-              <button id="btn-quest-log" class="icon-btn" title="Sổ Nhiệm Vụ (Phím J)">📖</button>
-              <button id="btn-squad" class="icon-btn" title="Đội Hình 53 Nhân Vật & Nạp .VRM (Phím U)">👥</button>
-              <button id="btn-wardrobe" class="icon-btn icon-btn-pink" title="Tủ Đồ 200 Outfit Sexy & Tiên Hiệp (Phím O)">👗</button>
-              <button id="btn-skill-forge" class="icon-btn icon-btn-accent" title="Nâng Cấp Skill · 8 Bí Kíp · Lò Ghép Chiêu (Phím K)">✨</button>
+              <button id="btn-book" class="icon-btn icon-btn-gold" data-key="Tab" title="Sổ Tu Luyện: nên làm gì, nhân vật, luyện đan, thành tựu, cách chơi (Phím Tab)">📘<span id="book-badge" class="icon-badge hidden"></span></button>
+              <button id="btn-map-compass" class="icon-btn" data-key="M" title="Bản Đồ Lớn 6 Vùng & 9,999 Bí Cảnh (Phím M / N)">🗺️</button>
+              <button id="btn-gear" class="icon-btn" data-key="I" title="Trang Bị (Phím I)">💠</button>
+              <button id="btn-quest-log" class="icon-btn" data-key="J" title="Sổ Nhiệm Vụ (Phím J)">📖</button>
+              <button id="btn-squad" class="icon-btn" data-key="U" title="Đội Hình 53 Nhân Vật & Nạp .VRM (Phím U)">👥</button>
+              <button id="btn-wardrobe" class="icon-btn icon-btn-pink" data-key="O" title="Tủ Đồ 200 Outfit Sexy & Tiên Hiệp (Phím O)">👗</button>
+              <button id="btn-skill-forge" class="icon-btn icon-btn-accent" data-key="K" title="Nâng Cấp Skill · 8 Bí Kíp · Lò Ghép Chiêu (Phím K)">✨</button>
               <button id="btn-title-select" class="icon-btn icon-btn-gold" title="Màn Hình Chính · Chọn Nhân Vật">🏠</button>
               <button id="btn-menu-drawer" class="icon-btn" title="Mở Menu Cài Đặt & Lưu Game">☰</button>
             </div>
@@ -401,7 +406,7 @@ export class HudManager {
         <div id="crosshair-dot" class="crosshair-dot hidden"></div>
         <div id="lock-reticle" class="lock-reticle hidden"></div>
         <div id="flight-badge" class="flight-badge hidden">☁️ NGỰ PHONG KHINH CÔNG</div>
-        <div id="pointer-hint" class="pointer-hint">🖱️ <strong>WASD</strong> / Nhấp khóa Camera · <strong>[M]</strong> Bản Đồ Lớn · <strong>[G]</strong> Ngự Phong · <strong>[Shift]</strong> Lăng Ba Vi Bộ · <strong>[F1-F4]</strong> Đổi Tướng · <strong>[H]</strong> Ẩn HUD</div>
+        <div id="pointer-hint" class="pointer-hint">🖱️ Nhấp vào màn hình để điều khiển · <strong>[Tab]</strong> Không biết làm gì? Mở Sổ Tu Luyện</div>
         <div id="interact-prompt" class="interact-prompt hidden">[E] Tương tác</div>
 
         <div id="party-rail" class="party-rail interactive"></div>
@@ -482,6 +487,7 @@ export class HudManager {
     this.root.querySelector('#btn-title-saves')!.addEventListener('click', () => {
       this.cb.onOpenSaveModal();
     });
+    this.root.querySelector('#btn-book')!.addEventListener('click', () => this.cb.onOpenBook());
     this.root.querySelector('#btn-gear')!.addEventListener('click', () => this.cb.onOpenGear());
     this.root.querySelector('#btn-quest-log')!.addEventListener('click', () => {
       this.menuDrawerEl.classList.add('hidden');
@@ -611,7 +617,7 @@ export class HudManager {
         : '6 đại vùng · 9.999 bí cảnh · 53 nhân vật';
     }
     const diffHead = this.root.querySelector('#title-diff-heading');
-    if (diffHead) diffHead.textContent = isEn ? 'Select Starting Difficulty' : 'Chọn Độ Khó Khởi Đầu';
+    if (diffHead) diffHead.textContent = isEn ? 'Difficulty' : 'Độ khó';
     const startBtn = this.root.querySelector('#btn-start');
     if (startBtn) startBtn.textContent = isEn ? '🌍 Explore Azure Cloud Continent' : '🌍 Khám Phá 6 Đại Vùng Thanh Vân';
     const contBtn = this.root.querySelector('#btn-continue');
@@ -629,8 +635,8 @@ export class HudManager {
     if (hudBtn) hudBtn.textContent = isEn ? '👁️ Toggle HUD (H)' : '👁️ Ẩn HUD (H)';
 
     this.pointerHintEl.innerHTML = isEn
-      ? '🖱️ Press <strong>WASD</strong> / Click to Lock Camera · <strong>[O]</strong> 200 Outfits · <strong>[K]</strong> Skill Forge · <strong>[U]</strong> 53 Heroes'
-      : '🖱️ Nhấn <strong>WASD</strong> / Nhấp để khóa Camera · <strong>[O]</strong> 200 Outfit · <strong>[K]</strong> Ghép Skill · <strong>[U]</strong> 53 Nhân Vật';
+      ? '🖱️ Click the screen to take control · <strong>[Tab]</strong> Not sure what to do? Open the Cultivation Book'
+      : '🖱️ Nhấp vào màn hình để điều khiển · <strong>[Tab]</strong> Không biết làm gì? Mở Sổ Tu Luyện';
 
     this.setSensitivityLabel(sens);
     this.setCameraControlModeLabel(camMode);
@@ -730,6 +736,13 @@ export class HudManager {
 
   setMinimapHidden(hidden: boolean): void {
     this.root.querySelector('.minimap-wrap')!.classList.toggle('hidden', hidden);
+  }
+
+  /** How many things wait in the Cultivation Book. */
+  setBookBadge(n: number): void {
+    const badge = this.root.querySelector('#book-badge')!;
+    badge.textContent = String(n);
+    badge.classList.toggle('hidden', n === 0);
   }
 
   setLockedInputs(groups: readonly InputGroup[]): void {

@@ -29,6 +29,12 @@ export class TitleScreen {
       });
       row.appendChild(btn);
     });
+    const notes: Record<DifficultyId, string> = {
+      pham_nhan: tr('Nên chọn khi mới chơi. Đổi được bất cứ lúc nào trên bản đồ.', 'Best for new players. You can change it on the map at any time.'),
+      tu_la: tr('Yêu ma trâu hơn 45%, đánh đau hơn 40%, thưởng +35%.', 'Foes have 45% more health and hit 40% harder. Rewards +35%.'),
+      dia_nguc: tr('Yêu ma mạnh gấp đôi, thưởng +80%. Dành cho người đã quen tay.', 'Foes are twice as strong. Rewards +80%. For seasoned players.'),
+    };
+    this.hud.root.querySelector('#title-diff-note')!.textContent = notes[this.hud.selectedDifficulty];
   }
 
   renderClassCards(): void {

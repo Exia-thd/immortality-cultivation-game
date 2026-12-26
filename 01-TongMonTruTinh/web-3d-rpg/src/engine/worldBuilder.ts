@@ -34,6 +34,9 @@ import {
   type WorldBuildResult,
 } from './worldTypes';
 
+/** How far border rocks may reach into a room from the wall line, in metres. */
+const WALL_ROCK_REACH = 1.3;
+
 function getOutdoorPalette(style: BiomeTheme['treeStyle']): {
   zoneId: OpenWorldRegionId;
   trees: NatureModelKey[];
@@ -178,6 +181,19 @@ export function buildDungeonWorld(
     statics.add(obj);
     if (isOccluder) occluderObjects.push(obj);
     return obj;
+  };
+
+  /** Border rocks stand on a thin solid wall: any deeper and they would fill the room, camera and hero inside them. */
+  const slimToWall = (rock: THREE.Object3D): void => {
+    const turn = rock.rotation.y;
+    rock.rotation.y = 0;
+    rock.updateMatrixWorld(true);
+    const box = new THREE.Box3().setFromObject(rock);
+    rock.rotation.y = turn;
+    // The far side counts from the wall line, wherever the model has its origin.
+    const reach = Math.max(box.max.z - rock.position.z, rock.position.z - box.min.z);
+    if (reach > WALL_ROCK_REACH) rock.scale.z *= WALL_ROCK_REACH / reach;
+    rock.updateMatrixWorld(true);
   };
 
   const placeNature = (
@@ -512,12 +528,13 @@ export function buildDungeonWorld(
         const rockArt = assets.cloneScenery('PhBoulder01', 2.0 + rng() * 1.6, true);
         if (rockArt) {
           rockArt.position.set(seg.x + jx * 0.5, 0, seg.z + jz * 0.5);
-          rockArt.rotation.y = rng() * Math.PI * 2;
+          rockArt.rotation.y = seg.rotY + (rng() < 0.5 ? 0 : Math.PI);
+          slimToWall(rockArt);
           worldGroup.add(rockArt);
           occluderObjects.push(rockArt);
         }
       } else {
-        placeNature(palette.rocks[i % palette.rocks.length], seg.x + jx * 0.4, 0, seg.z + jz * 0.4, rng() * Math.PI * 2, 1.2 + rng() * 0.5, true, true);
+        slimToWall(placeNature(palette.rocks[i % palette.rocks.length], seg.x + jx * 0.4, 0, seg.z + jz * 0.4, seg.rotY + (rng() < 0.5 ? 0 : Math.PI), 1.2 + rng() * 0.5, true, true));
       }
 
       if (i % 2 === 0 || seg.isOuter) {

@@ -2,6 +2,16 @@ import * as THREE from 'three';
 import { GameAction, MenuAction, PREVENT_DEFAULT_KEYS, RELOCK_KEYS, resolveKey } from './keymap';
 import type { GameApp } from '../../game/gameApp';
 
+/** Keys whose lesson goes by another name. Parrying, skills and executions are learned by succeeding, not by pressing. */
+const LESSON_SIGNALS: Readonly<Partial<Record<GameAction, string>>> = {
+  parry: 'press:parry',
+  party1: 'swap',
+  party2: 'swap',
+  party3: 'swap',
+  party4: 'swap',
+  partyNext: 'swap',
+};
+
 /** Turns DOM keyboard and mouse events into game actions. */
 export class InputSystem {
   constructor(private readonly app: GameApp) {}
@@ -17,7 +27,9 @@ export class InputSystem {
       save: () => session.openSaveModal(),
       questLog: () => story.openQuestLog(),
       gear: () => this.app.gear.openModal(),
+      book: () => this.app.cultivation.open(),
     };
+    this.app.guide.note(`menu:${action}`);
     menus[action]();
   }
 
@@ -59,6 +71,8 @@ export class InputSystem {
         app.hud.showToast(hidden ? '👁️ Đã ẩn giao diện — nhấn [H] để hiện lại' : '👁️ Đã hiện giao diện Minimalist');
       },
     };
+    // First, while the moment the lesson is about still lasts.
+    this.app.guide.note(LESSON_SIGNALS[action] ?? action);
     actions[action]();
   }
 

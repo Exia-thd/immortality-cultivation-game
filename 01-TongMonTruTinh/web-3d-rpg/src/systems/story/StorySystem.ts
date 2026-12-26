@@ -101,6 +101,7 @@ export class StorySystem {
     this.app.skillHitWindow = Math.max(0, this.app.skillHitWindow - dt);
     const inOpenWorld = Boolean(this.app.world?.isOpenWorld);
     this.app.gear.tick(dt);
+    this.app.cultivation.tick(dt);
     if (!inOpenWorld && !this.app.isZoneLoading) this.app.dungeon.update(dt);
     if (inOpenWorld && !this.app.isZoneLoading) {
       this.app.mechanics.update(dt);

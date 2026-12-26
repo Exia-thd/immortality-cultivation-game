@@ -392,6 +392,7 @@ export class DamageResolver {
         '#38bdf8',
         21
       );
+      this.app.bus.emit({ type: 'signal', key: 'parry', count: 1 });
 
       if (attacker && attacker.state !== 'dead') {
         attacker.state = 'stunned';
@@ -469,6 +470,7 @@ export class DamageResolver {
   /** Phase 2: Cinematic Execution Finisher ([E] Trảm Sát) on a Posture-broken enemy! */
   executeBrokenEnemy(enemy: EnemyEntity): void {
     if (!this.app.world || enemy.state === 'dead' || enemy.posture.brokenTimer <= 0) return;
+    this.app.bus.emit({ type: 'signal', key: 'execute', count: 1 });
     const cls = HERO_CLASSES[this.app.player.classId];
     const dao = computeDaoFruitBonuses(this.app.ownedDaoFruits);
     const toEnemy = new THREE.Vector3().subVectors(enemy.position, this.app.playerPos).setY(0);

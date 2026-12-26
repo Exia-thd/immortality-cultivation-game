@@ -1,4 +1,5 @@
 import type { DungeonProgress } from './dungeonRun';
+import type { CultivationState } from './cultivation/state';
 import type { EquipmentState, GearBonuses } from './equipment';
 import { type InputGroup, type InventoryState, type QuestJournal } from './quest/questTypes';
 import { type SkillForgeState } from './skillForge';
@@ -507,6 +508,7 @@ export interface QuestProgressState {
   dungeon: DungeonProgress;
   /** Dao fruit ids the player owns. */
   daoFruits: string[];
+  cultivation: CultivationState;
 }
 
 export interface SaveDataV3 extends Omit<SaveDataV2, 'version'> {

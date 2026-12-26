@@ -13,7 +13,7 @@ import { hasAnySavedProgress } from '../core/saveSystem';
 import { initLanguage, tr } from '../core/i18n';
 import { createInitialWardrobeState, OutfitWardrobeState } from '../core/outfitCatalog';
 import { createInitialSkillForgeState, SkillForgeState } from '../core/skillForge';
-import { HeroClassId, PartyMemberState, PlayerState, QuestState } from '../core/types';
+import { DifficultyId, HeroClassId, PartyMemberState, PlayerState, QuestState } from '../core/types';
 import { CharacterAnimator } from '../engine/animator';
 import { AssetLibrary } from '../engine/assetLoader';
 import { CharacterModelKey } from '../data/assetManifest';
@@ -36,6 +36,8 @@ import { LocomotionSystem } from '../systems/locomotion/LocomotionSystem';
 import { CameraSystem } from '../systems/camera/CameraSystem';
 import { WorldSystem } from '../systems/world/WorldSystem';
 import { GearSystem } from '../systems/progression/GearSystem';
+import { CultivationSystem } from '../systems/progression/CultivationSystem';
+import { GuideSystem } from '../systems/progression/GuideSystem';
 import { DungeonRunSystem } from '../systems/world/DungeonRunSystem';
 import { PoiSystem } from '../systems/world/PoiSystem';
 import { ZoneMechanicSystem } from '../systems/world/ZoneMechanicSystem';
@@ -159,6 +161,8 @@ export class GameApp {
   hudAccumTime = 1;
   minimapAccumTime = 1;
   sanctuaryPristine = false;
+  /** Difficulty of the zone built at start-up. */
+  pristineDifficulty: DifficultyId = 'pham_nhan';
   activeZoneCharKeys = new Set<CharacterModelKey>();
   readonly render = new RenderSystem(this);
   readonly input = new InputSystem(this);
@@ -170,6 +174,8 @@ export class GameApp {
   readonly pois: PoiSystem;
   readonly dungeon = new DungeonRunSystem(this);
   readonly gear = new GearSystem(this);
+  readonly cultivation: CultivationSystem;
+  readonly guide: GuideSystem;
   readonly avatar = new AvatarSystem(this);
   readonly session = new SessionSystem(this);
   readonly meta = new MetaSystem(this);
@@ -312,6 +318,7 @@ export class GameApp {
       onElderSwitchClass: (id) => {
         void this.progression.handleSwitchClass(id);
       },
+      onOpenBook: () => this.cultivation.open(),
       onCloseModal: () => this.cameraControl.closeModalAndResume(true),
       onRespawn: () => {
         void this.session.respawnAtHub();
@@ -368,6 +375,8 @@ export class GameApp {
       },
     });
     this.pois = new PoiSystem(this);
+    this.cultivation = new CultivationSystem(this);
+    this.guide = new GuideSystem(this);
     this.questUi = new QuestUi(
       uiLayer,
       this.hud,
@@ -417,7 +426,8 @@ export class GameApp {
     });
 
     // Lightweight boot: ONLY load Central Sanctuary zone & its native mobs!
-    await this.zones.loadOpenZone('sanctuary', 'tu_la');
+    this.pristineDifficulty = this.hud.selectedDifficulty;
+    await this.zones.loadOpenZone('sanctuary', this.pristineDifficulty);
     this.sanctuaryPristine = true;
     const hasSave = hasAnySavedProgress();
     const starter = this.hud.rosterMode === 'pure' && !hasSave ? PURE_STARTER : 'KiemTu';
@@ -527,6 +537,7 @@ export class GameApp {
       this.cameraRig.update(this.playerPos, dt, this.playerVel, this.world.colliders);
 
       this.hudSync.refreshHud(dt, boss, playerInBossZone);
+      this.guide.update(dt);
 
       this.audio.updateBgm(dt, playerInBossZone, this.world.isOpenWorld);
       this.render.renderScene();

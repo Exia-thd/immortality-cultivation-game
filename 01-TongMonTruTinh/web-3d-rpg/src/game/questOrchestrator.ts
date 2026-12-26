@@ -116,7 +116,7 @@ export class QuestOrchestrator {
   /** A quest giver the player asked to be led to from the quest log. */
   guideNpcId: string | null = null;
 
-  constructor(bus: GameEventBus, private readonly host: QuestHost) {
+  constructor(private readonly bus: GameEventBus, private readonly host: QuestHost) {
     bus.on((event) => {
       const updates = handleQuestEvent(this.progress.journal, event, this.context(), QUEST_DEFS);
       if (event.type === 'npc:talked') {
@@ -259,6 +259,10 @@ export class QuestOrchestrator {
     return sum;
   }
 
+  mainQuestsDone(): number {
+    return QUEST_LIST.filter((d) => d.type === 'main' && getQuestStatus(this.progress.journal, d.id) === 'completed').length;
+  }
+
   /** The main story first, then in the order they were taken. */
   activeQuests(): QuestDef[] {
     const running = Object.values(this.progress.journal.quests)
@@ -370,6 +374,7 @@ export class QuestOrchestrator {
       } else if (u.kind === 'completed') {
         this.host.toast(tr(`✔ Hoàn thành: ${title}`, `✔ Completed: ${title}`));
         this.payReward(u.rewards);
+        this.bus.emit({ type: 'signal', key: def.type === 'main' ? 'quest:main' : 'quest:side', count: 1 });
       }
     }
     this.host.onProgressChanged();

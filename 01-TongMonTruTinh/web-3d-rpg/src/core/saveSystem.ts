@@ -3,6 +3,8 @@ import { MAX_MAP_ID } from './dungeonGenerator';
 import { buildDefaultSquadFor, isValidHeroClassId } from './genshinMechanics';
 import { createDungeonProgress, sanitizeDungeonProgress } from './dungeonRun';
 import { createEquipment, sanitizeEquipment } from './equipment';
+import { sanitizeCultivation } from './cultivation/save';
+import { createCultivation } from './cultivation/state';
 import { DAO_FRUITS } from './xianxiaBreakthrough';
 import { getOpenWorldRegion, isValidZoneId } from './openWorldGenerator';
 import { cloneWardrobeState, OutfitWardrobeState } from './outfitCatalog';
@@ -236,6 +238,7 @@ export function createNewGameProgress(lockedHeroes: HeroClassId[] = []): QuestPr
     equipment: createEquipment(),
     dungeon: createDungeonProgress(),
     daoFruits: [],
+    cultivation: createCultivation(),
   };
 }
 
@@ -243,6 +246,7 @@ export function migrateProgressFromV2(save: SaveDataV2): QuestProgressState {
   const progress = createNewGameProgress();
   if (save.player.level >= VETERAN_LEVEL) {
     progress.unlockedInputs = [...ALL_INPUT_GROUPS];
+    progress.cultivation = sanitizeCultivation(undefined, true);
     progress.journal.flags.push('elder_met', 'da_nhap_mon');
     progress.journal.quests[TUTORIAL_QUEST_ID] = {
       questId: TUTORIAL_QUEST_ID,
@@ -311,6 +315,7 @@ export function sanitizeQuestProgress(raw: unknown): QuestProgressState {
   }
   out.equipment = sanitizeEquipment(raw.equipment);
   out.dungeon = sanitizeDungeonProgress(raw.dungeon);
+  out.cultivation = sanitizeCultivation(raw.cultivation, out.unlockedInputs.length === ALL_INPUT_GROUPS.length);
   if (Array.isArray(raw.daoFruits)) {
     out.daoFruits = raw.daoFruits.filter((id): id is string => DAO_FRUITS.some((d) => d.id === id)).slice(0, 60);
   }

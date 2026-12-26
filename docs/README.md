@@ -1,7 +1,7 @@
 # Docs · Thanh Vân Bí Cảnh 3D — Review & Roadmap
 
 > Dành cho: dev sẽ triển khai 4 phase theo thứ tự.
-> Last updated: 2026-12-26
+> Last updated: 2026-12-27
 
 Thư mục này chứa review toàn cảnh game `01-TongMonTruTinh/web-3d-rpg` và roadmap 4 phase được chốt sau buổi review.
 
@@ -16,6 +16,7 @@ Thư mục này chứa review toàn cảnh game `01-TongMonTruTinh/web-3d-rpg` v
 | [04-PHASE-4-VISUAL-UNIFY.md](04-PHASE-4-VISUAL-UNIFY.md) | Toon shader · volumetric god rays · outfit filter preset | 1 tháng |
 | [05-PHASE-5-COMBAT-VFX.md](05-PHASE-5-COMBAT-VFX.md) | Sửa giật khung hình (đã xong) · làm lại hiệu ứng chiến đấu theo ngũ hành (đã xong) | — |
 | [06-PHASE-6-NEW-MAPS.md](06-PHASE-6-NEW-MAPS.md) | Đợt 1 và 2 đã xong: map rộng 10 km, cư dân, địa cầu, 36 quest chính, 21.420 quest phụ · Đề xuất tiếp: 4 map mới, vẽ lại bản đồ, dungeon có đường vòng | — |
+| [07-PHASE-7-CULTIVATION-SYSTEMS.md](07-PHASE-7-CULTIVATION-SYSTEMS.md) | Đã xong: hướng dẫn người mới, Sổ Tu Luyện, thuộc tính, luyện đan, nhật khóa, thành tựu | — |
 | [BENCHMARK-REFERENCE-GAMES.md](BENCHMARK-REFERENCE-GAMES.md) | Phân tích chi tiết 7 game tham khảo và bài học áp dụng | — |
 | [TECH-DEBT-INVENTORY.md](TECH-DEBT-INVENTORY.md) | Danh sách nợ kỹ thuật cụ thể theo file · dòng · severity | — |
 
@@ -51,3 +52,4 @@ Prompt copy-paste để chạy từng bước bằng Claude Code: [PROMPTS.md](P
 | 2026-12-26 | Thêm đề xuất Phase 6: địa hình riêng cho 6 vùng, 4 map mới, bản đồ thủy mặc, động thiên, dungeon có đường vòng |
 | 2026-12-26 | Phase 6 đợt 1: 6 vùng rộng 6 km với 48 thôn, 36 quest chính (vàng), 10.080 quest phụ (xanh) |
 | 2026-12-26 | Phase 6 đợt 2: vùng rộng 10 km với 96 thôn, 420 cư dân, 21.420 quest phụ, bản đồ địa cầu, sửa chân lún, đường ngập, đèn lồng, màu vùng tối |
+| 2026-12-27 | Phase 7: hướng dẫn theo tình huống, mũi tên mục tiêu, Sổ Tu Luyện (thuộc tính, luyện đan, nhật khóa, thành tựu), sửa đá lấn vào phòng Bí Cảnh |
