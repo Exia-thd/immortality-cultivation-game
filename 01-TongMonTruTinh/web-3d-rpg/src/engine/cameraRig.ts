@@ -381,8 +381,11 @@ export class ThirdPersonCameraRig {
     this.occlusion.clear();
   }
 
+  /** Lowered when the player asks for less shaking. */
+  shakeScale = 1;
+
   addShake(amount: number): void {
-    this.shakeIntensity = Math.min(0.65, Math.max(this.shakeIntensity, amount));
+    this.shakeIntensity = Math.min(0.65, Math.max(this.shakeIntensity, amount * this.shakeScale));
   }
 
   setBoostFov(active: boolean): void {

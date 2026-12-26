@@ -277,12 +277,12 @@ export class DamageResolver {
         0.85,
         Math.round(enemy.attack * 1.45),
         (pos, rad, dmg) => {
-          this.app.vfx.spawnHazardPool(pos, rad, 4.0, Math.round(enemy.attack * 0.35), 0x22c55e, 'Moc');
+          this.app.vfx.spawnHazardPool(pos, rad, 4.0, Math.round(enemy.attack * 0.35), 'Moc');
           if (Math.hypot(this.app.playerPos.x - pos.x, this.app.playerPos.z - pos.z) <= rad + 0.3) {
             this.damagePlayer(dmg, 'Moc');
           }
         },
-        0x22c55e
+        { signal: 'red', element: 'Moc' }
       );
     }
 

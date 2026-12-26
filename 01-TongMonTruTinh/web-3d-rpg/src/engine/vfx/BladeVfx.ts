@@ -20,6 +20,8 @@ export class BladeVfx {
     color: number;
     scale?: number;
     fromPlayer?: boolean;
+    /** Colour of the inner crescent. */
+    accent?: number;
   }): void {
     const s = opts.scale ?? 1.0;
     const fromPlayer = opts.fromPlayer ?? true;
@@ -28,7 +30,7 @@ export class BladeVfx {
     // Two crescents crossed at an angle, so the wave has a shape from behind as well as from above.
     const arcs = [
       strokes.heldArc({ color: opts.color, radius: 1.45 * s, from: -1.25, to: 1.25, inner: 0.3, roll: 0.22, pitch: 0.45 }),
-      strokes.heldArc({ color: opts.color, radius: 1.3 * s, from: -1.0, to: 1.0, inner: 0.5, roll: 0.9, pitch: 0.3, glow: 0.7 }),
+      strokes.heldArc({ color: opts.accent ?? opts.color, radius: 1.3 * s, from: -1.0, to: 1.0, inner: 0.5, roll: 0.9, pitch: 0.3, glow: 0.7 }),
     ];
     for (const arc of arcs) {
       arc.position.z = -0.75 * s;
@@ -54,6 +56,7 @@ export class BladeVfx {
       splashRadius: fromPlayer ? 1.45 * s : 0,
       life: fromPlayer ? 0.72 : 1.45,
       color: opts.color,
+      trail: fromPlayer ? { element: opts.element, scale: s, timer: 0 } : undefined,
     });
   }
 
@@ -156,78 +159,6 @@ export class BladeVfx {
     strokes.strip({ origin, yaw, length: radius * 1.15, width: 1.0, color, delay: 0.08, sweep: 0.08, hold: 0.08, fade: 0.25 });
   }
 
-  /**
-   * 3D Sekiro/Naraka Attack Signal Glint:
-   * - 'blue' (Đòn Xanh): Crisp Electric-Cyan 4-point star glint + ring -> Parryable with [F]!
-   * - 'red'  (Đòn Đỏ):   Ominous Crimson-Red danger X-glint + pulsing ring -> Unblockable, MUST Dodge [Shift]!
-   */
-  spawnAttackSignalFlash(position: THREE.Vector3, signal: 'blue' | 'red', duration = 0.45): void {
-    const color = signal === 'blue' ? 0x38bdf8 : 0xef4444;
-    const coreColor = signal === 'blue' ? 0xe0f2fe : 0xfecaca;
-    const group = new THREE.Group();
-    group.position.set(position.x, position.y + 1.55, position.z);
-
-    const beamGeoA = new THREE.PlaneGeometry(signal === 'red' ? 2.1 : 1.75, 0.18);
-    const beamMat = new THREE.MeshBasicMaterial({
-      color,
-      side: THREE.DoubleSide,
-      transparent: true,
-      opacity: 0.96,
-      blending: THREE.AdditiveBlending,
-      depthWrite: false,
-    });
-    const beamA = new THREE.Mesh(beamGeoA, beamMat);
-    const beamB = new THREE.Mesh(beamGeoA.clone(), beamMat.clone());
-    beamB.rotation.z = Math.PI * 0.5;
-    if (signal === 'red') {
-      beamA.rotation.z = Math.PI * 0.25;
-      beamB.rotation.z = -Math.PI * 0.25;
-    }
-
-    const core = new THREE.Mesh(
-      new THREE.OctahedronGeometry(signal === 'red' ? 0.3 : 0.24, 0),
-      new THREE.MeshBasicMaterial({
-        color: coreColor,
-        transparent: true,
-        opacity: 0.98,
-        blending: THREE.AdditiveBlending,
-        depthWrite: false,
-      })
-    );
-
-    const ring = new THREE.Mesh(
-      new THREE.RingGeometry(0.42, signal === 'red' ? 0.68 : 0.58, 20),
-      new THREE.MeshBasicMaterial({
-        color,
-        side: THREE.DoubleSide,
-        transparent: true,
-        opacity: 0.9,
-        blending: THREE.AdditiveBlending,
-        depthWrite: false,
-      })
-    );
-
-    group.add(beamA, beamB, core, ring);
-    this.vfx.scene.add(group);
-
-    this.vfx.effects.push({
-      obj: group,
-      elapsed: 0,
-      duration: Math.max(0.22, duration),
-      update: (t, dt) => {
-        const pulse = t < 0.25 ? 0.45 + (t / 0.25) * 0.85 : 1.3 - (t - 0.25) * 0.55;
-        group.scale.setScalar(Math.max(0.15, pulse));
-        group.rotation.y += dt * (signal === 'red' ? 6.5 : 4.5);
-        ring.scale.setScalar(0.85 + t * 1.15);
-        const alpha = Math.max(0, 1 - Math.pow(t, 1.8));
-        (beamA.material as THREE.MeshBasicMaterial).opacity = 0.96 * alpha;
-        (beamB.material as THREE.MeshBasicMaterial).opacity = 0.96 * alpha;
-        (core.material as THREE.MeshBasicMaterial).opacity = 0.98 * alpha;
-        (ring.material as THREE.MeshBasicMaterial).opacity = 0.9 * alpha;
-      },
-    });
-  }
-
   spawnParryBarrier(position: THREE.Vector3, yaw: number, duration = 0.45): void {
     this.vfx.hits.guard(position, yaw, duration);
   }
@@ -238,43 +169,5 @@ export class BladeVfx {
 
   spawnGuardBreakShatter(position: THREE.Vector3, yaw = 0): void {
     this.vfx.hits.guardBreak(position, yaw);
-  }
-
-  spawnSwordRain(center: THREE.Vector3, radius: number, color = 0x60a5fa): void {
-    this.vfx.spawnShockwave(center, radius, color, 0.65);
-    this.vfx.arcane.spawnThunderDomain(center, radius * 1.05, 1.15, color);
-    // Strike 3 dramatic sky lightning bolts into the sword rain zone!
-    for (let b = 0; b < 3; b++) {
-      const ba = (b / 3) * Math.PI * 2 + Math.random() * 0.6;
-      const br = radius * 0.45;
-      this.vfx.arcane.spawnLightningBolt(
-        new THREE.Vector3(center.x + Math.cos(ba) * br, center.y, center.z + Math.sin(ba) * br),
-        b === 0 ? 0xa855f7 : color,
-        0.9,
-        b === 0
-      );
-    }
-    for (let i = 0; i < 9; i++) {
-      const angle = (i / 9) * Math.PI * 2;
-      const r = (0.3 + Math.random() * 0.7) * radius;
-      const sx = center.x + Math.cos(angle) * r;
-      const sz = center.z + Math.sin(angle) * r;
-      const gy = this.vfx.groundY(sx, sz);
-      const mat = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.95 });
-      const blade = new THREE.Mesh(new THREE.ConeGeometry(0.16, 2.2, 4), mat);
-      blade.rotation.x = Math.PI;
-      blade.position.set(sx, gy + 8.5 + Math.random() * 3, sz);
-      this.vfx.scene.add(blade);
-
-      this.vfx.effects.push({
-        obj: blade,
-        elapsed: 0,
-        duration: 0.55,
-        update: (t) => {
-          blade.position.y = THREE.MathUtils.lerp(gy + 9.5, gy + 0.8, Math.min(1, t * 1.6));
-          if (t > 0.65) mat.opacity = Math.max(0, 1 - (t - 0.65) / 0.35);
-        },
-      });
-    }
   }
 }

@@ -22,18 +22,11 @@ import { computeFastCharacterBounds } from '../src/engine/assetLoader';
 import { extractBindPoseOffsets, extractMixamoRestPose, normalizeBoneName, retargetClipForModel } from '../src/engine/retarget';
 import { getZoneSceneryKeys, getZoneTerrainPbrKey } from '../src/data/assetManifest';
 import { computeOrbitCameraTransform, filterPointerDelta } from '../src/engine/cameraRig';
-import {
-  buildJaggedLightningPoints,
-  createChainLightning,
-  createSkyThunderStrike,
-  createThunderDomain,
-} from '../src/engine/thunderVfx';
 import { createAnimatedLiquidMaterial } from '../src/engine/waterShader';
 import { createAquaticFishSchools } from '../src/engine/aquaticLife';
 import { BGM_PATHS, SFX_PATHS, SynthAudio } from '../src/engine/audioSystem';
 import { buildInstancedFlora } from '../src/engine/instancedFlora';
 import { getZoneGrassPalette } from '../src/engine/instancedGrass';
-import { createAbyssArmorBreakerUltimate, createAbyssalEmpressDomainUltimate, createAmethystBladeSanctumUltimate, createBikiniTidalBloomUltimate, createBloodMoonUltimate, createCatFlashDanceUltimate, createDragonEmperorSealUltimate, createDreamButterflyStormUltimate, createFrostDomainUltimate, createGoldenMeteorUltimate, createKimonoIaidoUltimate, createLotusBloomUltimate, createMidnightCatInfernoUltimate, createNineTailFoxFireUltimate, createOceanBreezeVortexUltimate, createPhoenixEmpressAscensionUltimate, createPhoenixFlameUltimate, createSakuraCharmTempestUltimate, createShadowVelvetStormUltimate, createStarlightRainUltimate, createSunflowerRadianceUltimate, createTropicalWaveUltimate, createWaterDragonUltimate } from '../src/engine/shaderVfx';
 import { getLanguage, getRealmLabel, setLanguage, toggleLanguage, tr } from '../src/core/i18n';
 import {
   createInitialWardrobeState,
@@ -1070,39 +1063,6 @@ describe('Thanh Van Bi Canh 3D - Core RPG Engine & Transforming Hengdao', () => 
     expect(safeLavaRun.nextY).toBeGreaterThanOrEqual(waterY);
   });
 
-  it('builds jagged 3D branching Lôi Tổ lightning paths, sky thunder strikes, chain lightning, and thunder storm domains cleanly', () => {
-    const start = new THREE.Vector3(0, 22, 0);
-    const end = new THREE.Vector3(0, 0, 0);
-    let seed = 42;
-    const detRng = () => {
-      seed = (seed * 1664525 + 1013904223) >>> 0;
-      return seed / 4294967296;
-    };
-
-    const pts = buildJaggedLightningPoints(start, end, 10, 1.2, detRng);
-    expect(pts.length).toBe(11);
-    expect(pts[0].distanceTo(start)).toBeCloseTo(0, 5);
-    expect(pts[pts.length - 1].distanceTo(end)).toBeCloseTo(0, 5);
-    // Midpoint vertices must genuinely zig-zag off the straight line in 3D!
-    const maxLateral = Math.max(...pts.slice(1, -1).map((p) => Math.hypot(p.x, p.z)));
-    expect(maxLateral).toBeGreaterThan(0.2);
-
-    const strike = createSkyThunderStrike(new THREE.Vector3(3, 0, -4), 0, 0xa855f7, 1.2, true);
-    expect(strike.group.children.length).toBeGreaterThanOrEqual(5);
-    expect(() => strike.update(0.3, 0.016)).not.toThrow();
-
-    const chain = createChainLightning(
-      [new THREE.Vector3(0, 1, 0), new THREE.Vector3(4, 1, -2), new THREE.Vector3(7, 1, 3)],
-      0x38bdf8
-    );
-    expect(chain.group.children.length).toBe(2);
-    expect(() => chain.update(0.5, 0.016)).not.toThrow();
-
-    const domain = createThunderDomain(new THREE.Vector3(0, 0, 0), 0, 9.0, 2.5, 0xa855f7);
-    expect(domain.group.children.length).toBeGreaterThanOrEqual(4);
-    expect(() => domain.update(0.4, 0.016)).not.toThrow();
-  });
-
   it('scales 3-Tier Charged Skill (Tích Lực) cleanly across Tier I/II/III and rewards Perfect Release window', () => {
     const t1Eval = evaluateChargeTier(0.45);
     expect(t1Eval.tier).toBe(1);
@@ -1406,40 +1366,6 @@ describe('Thanh Van Bi Canh 3D - Core RPG Engine & Transforming Hengdao', () => 
     expect(headW.y).toBeGreaterThan(hipsW.y + 0.45);
     expect(lFootW.y).toBeLessThan(hipsW.y - 0.65);
     expect(rFootW.y).toBeLessThan(hipsW.y - 0.65);
-  });
-
-  it('constructs and animates all GLSL Shader VFX & unique Heroine Ultimate effects cleanly', () => {
-    const pos = new THREE.Vector3(2, 0, -3);
-    const handles = [
-      createFrostDomainUltimate(pos, 0, 9.0),
-      createPhoenixFlameUltimate(pos, 0, 9.2),
-      createLotusBloomUltimate(pos, 0, 9.0),
-      createWaterDragonUltimate(pos, 0, 9.5),
-      createBloodMoonUltimate(pos, 0, 9.0),
-      createGoldenMeteorUltimate(pos, 0, 9.8),
-      createStarlightRainUltimate(pos, 0, 9.5),
-      createCatFlashDanceUltimate(pos, 0, 9.0),
-      createKimonoIaidoUltimate(pos, 0, 9.6),
-      createDragonEmperorSealUltimate(pos, 0, 9.8),
-      createAbyssArmorBreakerUltimate(pos, 0, 9.5),
-      createTropicalWaveUltimate(pos, 0, 9.4),
-      createOceanBreezeVortexUltimate(pos, 0, 9.2),
-      createNineTailFoxFireUltimate(pos, 0, 9.6),
-      createDreamButterflyStormUltimate(pos, 0, 9.4),
-      createSunflowerRadianceUltimate(pos, 0, 9.6),
-      createShadowVelvetStormUltimate(pos, 0, 9.4),
-      createBikiniTidalBloomUltimate(pos, 0, 9.6),
-      createMidnightCatInfernoUltimate(pos, 0, 9.4),
-      createSakuraCharmTempestUltimate(pos, 0, 9.5),
-      createAmethystBladeSanctumUltimate(pos, 0, 9.6),
-      createPhoenixEmpressAscensionUltimate(pos, 0, 10.0),
-      createAbyssalEmpressDomainUltimate(pos, 0, 9.8),
-    ];
-    for (const h of handles) {
-      expect(h.group.children.length).toBeGreaterThan(0);
-      expect(() => h.update(0.35, 0.016)).not.toThrow();
-      expect(() => h.update(0.9, 0.016)).not.toThrow();
-    }
   });
 
   it('upgrades hero skills Lv.1->Lv.5, unlocks 8 Immortal Scrolls, fuses skills into bespoke Combos & persists in SaveV2', () => {

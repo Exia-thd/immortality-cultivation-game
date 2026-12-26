@@ -1,14 +1,22 @@
 import * as THREE from 'three';
 import { ElementType } from '../core/types';
 import { AssetLibrary } from './assetLoader';
-import { drawInOnePass, releaseMaterial } from './shaderStability';
+import { releaseMaterial } from './shaderStability';
 import { BladeVfx } from './vfx/BladeVfx';
 import { MovementVfx } from './vfx/MovementVfx';
-import { ArcaneVfx } from './vfx/ArcaneVfx';
-import { TelegraphVfx } from './vfx/TelegraphVfx';
+import { SIGNAL_COLORS, TelegraphVfx, type WarningLook } from './vfx/TelegraphVfx';
+import { UltimateVfx } from './vfx/UltimateVfx';
+import { LEVEL_DENSITY, type EffectSettings } from './vfx/effectSettings';
 import { HitVfx } from './vfx/HitVfx';
-import { ParticlePool } from './vfx/stroke/ParticlePool';
+import { LightningVfx } from './vfx/LightningVfx';
+import { SkillVfx } from './vfx/SkillVfx';
+import { strokeRandom } from './vfx/stroke/palette';
+import { ParticlePool, type HeldParticle } from './vfx/stroke/ParticlePool';
+import { SpiritPool, type WarningMark, type WarningShape } from './vfx/stroke/SpiritPool';
 import { StrokePool } from './vfx/stroke/StrokePool';
+
+/** An orb is collected after this time wherever it is. */
+const ORB_SECONDS = 3.6;
 
 export interface Projectile {
   mesh: THREE.Object3D;
@@ -23,23 +31,27 @@ export interface Projectile {
   splashRadius: number;
   life: number;
   color: number;
+  /** Held particles that follow it, for shots whose course can change. */
+  parts?: readonly HeldParticle[];
+  /** Sheds pieces of its element while it flies. */
+  trail?: { element: ElementType; scale: number; timer: number };
 }
 
 export interface TelegraphZone {
-  group: THREE.Group;
-  fillMesh: THREE.Mesh;
-  kind: 'circle' | 'line' | 'cone';
+  mark: WarningMark;
+  shape: WarningShape;
+  yaw: number;
   position: THREE.Vector3;
   radius: number;
   elapsed: number;
   duration: number;
   damage: number;
-  color: number;
+  look: WarningLook;
   onTrigger?: (pos: THREE.Vector3, radius: number, damage: number) => void;
 }
 
 export interface HazardPool {
-  group: THREE.Group;
+  mark: WarningMark;
   position: THREE.Vector3;
   radius: number;
   elapsed: number;
@@ -47,7 +59,8 @@ export interface HazardPool {
   tickTimer: number;
   tickDamage: number;
   element: ElementType;
-  color: number;
+  /** Seconds until the next piece rises from it. */
+  puff: number;
 }
 
 export interface LootDrop {
@@ -60,19 +73,15 @@ export interface LootDrop {
 }
 
 export interface ElementalEnergyOrb {
-  mesh: THREE.Group;
+  parts: readonly HeldParticle[];
+  color: number;
   position: THREE.Vector3;
   velocity: THREE.Vector3;
   age: number;
+  /** Seconds until the next piece of its tail. */
+  tail: number;
   energyValue: number;
   mpValue: number;
-}
-
-interface TransientEffect {
-  obj: THREE.Object3D;
-  elapsed: number;
-  duration: number;
-  update: (t: number, dt: number) => void;
 }
 
 export function disposeVfxObject(root: THREE.Object3D): void {
@@ -99,15 +108,16 @@ export class VfxSystem {
   readonly hazardPools: HazardPool[] = [];
   readonly lootDrops: LootDrop[] = [];
   readonly energyOrbs: ElementalEnergyOrb[] = [];
-  readonly effects: TransientEffect[] = [];
-  private readonly prepared = new WeakSet<THREE.Object3D>();
   groundHeightFn: (x: number, z: number) => number = () => 0;
   readonly particles = new ParticlePool();
   readonly strokes = new StrokePool((x, z) => this.groundHeightFn(x, z));
+  readonly spirits = new SpiritPool((x, z) => this.groundHeightFn(x, z));
   readonly hits = new HitVfx(this.particles, this.strokes, (x, z) => this.groundHeightFn(x, z));
+  readonly skills = new SkillVfx(this);
+  readonly lightning = new LightningVfx(this);
   readonly blade = new BladeVfx(this);
   readonly motion = new MovementVfx(this);
-  readonly arcane = new ArcaneVfx(this);
+  readonly ultimates = new UltimateVfx(this);
   readonly warnings = new TelegraphVfx(this);
 
   spawnBladeWave(...args: Parameters<BladeVfx['spawnBladeWave']>): ReturnType<BladeVfx['spawnBladeWave']> {
@@ -130,8 +140,8 @@ export class VfxSystem {
     return this.blade.spawnVerticalSlashArc(...args);
   }
 
-  spawnAttackSignalFlash(...args: Parameters<BladeVfx['spawnAttackSignalFlash']>): ReturnType<BladeVfx['spawnAttackSignalFlash']> {
-    return this.blade.spawnAttackSignalFlash(...args);
+  spawnAttackSignalFlash(...args: Parameters<TelegraphVfx['spawnAttackSignalFlash']>): ReturnType<TelegraphVfx['spawnAttackSignalFlash']> {
+    return this.warnings.spawnAttackSignalFlash(...args);
   }
 
   spawnParryBarrier(...args: Parameters<BladeVfx['spawnParryBarrier']>): ReturnType<BladeVfx['spawnParryBarrier']> {
@@ -144,10 +154,6 @@ export class VfxSystem {
 
   spawnGuardBreakShatter(...args: Parameters<BladeVfx['spawnGuardBreakShatter']>): ReturnType<BladeVfx['spawnGuardBreakShatter']> {
     return this.blade.spawnGuardBreakShatter(...args);
-  }
-
-  spawnSwordRain(...args: Parameters<BladeVfx['spawnSwordRain']>): ReturnType<BladeVfx['spawnSwordRain']> {
-    return this.blade.spawnSwordRain(...args);
   }
 
   spawnAirStepRing(...args: Parameters<MovementVfx['spawnAirStepRing']>): ReturnType<MovementVfx['spawnAirStepRing']> {
@@ -170,44 +176,71 @@ export class VfxSystem {
     return this.motion.spawnWaterStepLotus(...args);
   }
 
-  spawnUniqueUltimateVfx(...args: Parameters<ArcaneVfx['spawnUniqueUltimateVfx']>): ReturnType<ArcaneVfx['spawnUniqueUltimateVfx']> {
-    return this.arcane.spawnUniqueUltimateVfx(...args);
+  spawnUltimate(...args: Parameters<UltimateVfx['cast']>): void {
+    this.ultimates.cast(...args);
   }
 
-  spawnLightningBolt(...args: Parameters<ArcaneVfx['spawnLightningBolt']>): ReturnType<ArcaneVfx['spawnLightningBolt']> {
-    return this.arcane.spawnLightningBolt(...args);
+  /** Swords falling on an area, for scrolls, ultimates and enemies. */
+  spawnSwordRain(center: THREE.Vector3, radius: number, color = 0x60a5fa): void {
+    this.spawnShockwave(center, radius, color, 0.6);
+    this.skills.rain(center, radius * 0.9, 14, 'Kim', color);
   }
 
-  spawnChainLightning(...args: Parameters<ArcaneVfx['spawnChainLightning']>): ReturnType<ArcaneVfx['spawnChainLightning']> {
-    return this.arcane.spawnChainLightning(...args);
+  spawnLightningBolt(target: THREE.Vector3, color = 0xa855f7, scale = 1): void {
+    this.lightning.strike(target, color, scale);
   }
 
-  spawnThunderDomain(...args: Parameters<ArcaneVfx['spawnThunderDomain']>): ReturnType<ArcaneVfx['spawnThunderDomain']> {
-    return this.arcane.spawnThunderDomain(...args);
+  spawnChainLightning(points: readonly THREE.Vector3[], color = 0x38bdf8): void {
+    this.lightning.chain(points, color);
   }
 
-  spawnThunderAuraBurst(...args: Parameters<ArcaneVfx['spawnThunderAuraBurst']>): ReturnType<ArcaneVfx['spawnThunderAuraBurst']> {
-    return this.arcane.spawnThunderAuraBurst(...args);
+  spawnThunderDomain(center: THREE.Vector3, radius = 8.5, duration = 2.6, color = 0xa855f7): void {
+    this.lightning.domain(center, radius, duration, color);
   }
 
-  spawnLightningTrail(...args: Parameters<ArcaneVfx['spawnLightningTrail']>): ReturnType<ArcaneVfx['spawnLightningTrail']> {
-    return this.arcane.spawnLightningTrail(...args);
+  spawnThunderAuraBurst(origin: THREE.Vector3, color = 0x38bdf8): void {
+    this.lightning.aura(origin, color);
   }
 
-  spawnElementalOrbs(...args: Parameters<ArcaneVfx['spawnElementalOrbs']>): ReturnType<ArcaneVfx['spawnElementalOrbs']> {
-    return this.arcane.spawnElementalOrbs(...args);
+  spawnChargedThunderBeam(...args: Parameters<LightningVfx['beam']>): void {
+    this.lightning.beam(...args);
   }
 
-  spawnChargeInwardBurst(...args: Parameters<ArcaneVfx['spawnChargeInwardBurst']>): ReturnType<ArcaneVfx['spawnChargeInwardBurst']> {
-    return this.arcane.spawnChargeInwardBurst(...args);
+  /** Motes pulled into the hero while a charge builds up. */
+  spawnChargeInwardBurst(center: THREE.Vector3, color: number, tier: number): void {
+    const to = center.clone().setY(center.y + 1.25);
+    this.skills.gather(to, { cell: 'needle', color, size: [0.14 + tier * 0.03, 0.24 + tier * 0.04], glow: 1 }, 6 + tier * 4, 2.2 + tier * 0.8, 0.3);
   }
 
-  spawnChargedThunderBeam(...args: Parameters<ArcaneVfx['spawnChargedThunderBeam']>): ReturnType<ArcaneVfx['spawnChargedThunderBeam']> {
-    return this.arcane.spawnChargedThunderBeam(...args);
+  spawnElementalReactionVfx(position: THREE.Vector3, reactionId: string, color: number): void {
+    this.skills.reaction(position, reactionId, color);
   }
 
-  spawnElementalReactionVfx(...args: Parameters<ArcaneVfx['spawnElementalReactionVfx']>): ReturnType<ArcaneVfx['spawnElementalReactionVfx']> {
-    return this.arcane.spawnElementalReactionVfx(...args);
+  /** Beads of energy that leap out of an enemy and fly to the hero. */
+  spawnElementalOrbs(origin: THREE.Vector3, count: number, color: number, energyEach = 7, mpEach = 4): void {
+    for (let i = 0; i < count && this.energyOrbs.length < 24; i++) {
+      const position = origin.clone().setY(origin.y + 1.15);
+      const life: [number, number] = [ORB_SECONDS + 1, ORB_SECONDS + 1];
+      const angle = strokeRandom() * Math.PI * 2;
+      const speed = 3.2 + strokeRandom() * 2.8;
+      this.energyOrbs.push({
+        parts: [
+          this.particles.hold({ cell: 'brushRing', at: position, color, life, size: [0.21, 0.21], spin: 9, glow: 0.6, hold: 0.95 }),
+          this.particles.hold({ cell: 'ember', at: position, color, life, size: [0.17, 0.17], glow: 1, hold: 0.95 }),
+        ],
+        color,
+        position,
+        velocity: new THREE.Vector3(Math.cos(angle) * speed, 3.8 + strokeRandom() * 2.4, Math.sin(angle) * speed),
+        age: 0,
+        tail: 0,
+        energyValue: energyEach,
+        mpValue: mpEach,
+      });
+    }
+  }
+
+  private endOrb(orb: ElementalEnergyOrb): void {
+    for (const part of orb.parts) this.particles.end(part);
   }
 
   spawnTelegraph(...args: Parameters<TelegraphVfx['spawnTelegraph']>): ReturnType<TelegraphVfx['spawnTelegraph']> {
@@ -231,7 +264,21 @@ export class VfxSystem {
   }
 
   constructor(readonly scene: THREE.Scene, readonly assets: AssetLibrary) {
-    scene.add(this.strokes.root, this.particles.mesh);
+    scene.add(this.strokes.root, this.spirits.root, this.particles.mesh);
+  }
+
+  /** Darkness behind ultimates, 0 to 1. */
+  dimming = 1;
+  private calm = false;
+
+  /** `density` is the share of particles that the graphics preset allows. */
+  configure(settings: EffectSettings, density: number): void {
+    this.calm = settings.calm;
+    this.particles.density = density * LEVEL_DENSITY[settings.level];
+    this.particles.glow = settings.calm ? 0.45 : 1;
+    this.strokes.ink = settings.level !== 'low';
+    this.strokes.flicker = !settings.calm;
+    this.dimming = settings.calm ? 0.5 : 1;
   }
 
   setGroundHeightFn(fn: (x: number, z: number) => number): void {
@@ -245,70 +292,18 @@ export class VfxSystem {
   clearTransientForMapChange(): void {
     while (this.projectiles.length > 0) this.removeProjectile(0);
     while (this.lootDrops.length > 0) this.removeLoot(0);
-    for (const z of this.telegraphs) {
-      this.scene.remove(z.group);
-      disposeVfxObject(z.group);
-    }
     this.telegraphs.length = 0;
-    for (const hp of this.hazardPools) {
-      this.scene.remove(hp.group);
-      disposeVfxObject(hp.group);
-    }
     this.hazardPools.length = 0;
-    for (const fx of this.effects) {
-      this.scene.remove(fx.obj);
-      disposeVfxObject(fx.obj);
-    }
-    this.effects.length = 0;
-    for (const orb of this.energyOrbs) {
-      this.scene.remove(orb.mesh);
-      disposeVfxObject(orb.mesh);
-    }
+    this.spirits.clear();
+    for (const orb of this.energyOrbs) this.endOrb(orb);
     this.energyOrbs.length = 0;
     this.particles.clear();
     this.strokes.clear();
   }
 
-  spawnProjectile(opts: {
-    origin: THREE.Vector3;
-    direction: THREE.Vector3;
-    speed: number;
-    fromPlayer: boolean;
-    damage: number;
-    element: ElementType;
-    color: number;
-    radius?: number;
-    splashRadius?: number;
-    life?: number;
-    homingStrength?: number;
-  }): void {
-    const group = new THREE.Group();
-    const core = new THREE.Mesh(
-      new THREE.SphereGeometry(opts.radius ?? 0.28, 10, 10),
-      new THREE.MeshBasicMaterial({ color: opts.color })
-    );
-    const halo = new THREE.Mesh(
-      new THREE.SphereGeometry((opts.radius ?? 0.28) * 1.65, 10, 10),
-      new THREE.MeshBasicMaterial({ color: opts.color, transparent: true, opacity: 0.34 })
-    );
-    group.add(core, halo);
-    group.position.copy(opts.origin);
-    this.scene.add(group);
-
-    this.projectiles.push({
-      mesh: group,
-      position: opts.origin.clone(),
-      velocity: opts.direction.clone().normalize().multiplyScalar(opts.speed),
-      speed: opts.speed,
-      homingStrength: opts.homingStrength ?? 0,
-      fromPlayer: opts.fromPlayer,
-      damage: opts.damage,
-      element: opts.element,
-      radius: opts.radius ?? 0.35,
-      splashRadius: opts.splashRadius ?? 0,
-      life: opts.life ?? 2.4,
-      color: opts.color,
-    });
+  /** Shot of an enemy. */
+  spawnProjectile(o: { origin: THREE.Vector3; direction: THREE.Vector3; speed: number; damage: number; element: ElementType; radius?: number; life?: number; homingStrength?: number }): void {
+    this.skills.hostileShot({ ...o, radius: o.radius ?? 0.35, life: o.life ?? 2.4, homingStrength: o.homingStrength ?? 0 });
   }
 
   spawnShockwave(center: THREE.Vector3, maxRadius: number, color: number, duration = 0.48): void {
@@ -319,10 +314,11 @@ export class VfxSystem {
     this.hits.burst(origin, color, count);
   }
 
-  private prepare(root: THREE.Object3D): void {
-    if (this.prepared.has(root)) return;
-    this.prepared.add(root);
-    drawInOnePass(root);
+  removeHazard(index: number): void {
+    const pool = this.hazardPools[index];
+    if (!pool) return;
+    this.spirits.release(pool.mark.mesh);
+    this.hazardPools.splice(index, 1);
   }
 
   removeProjectile(index: number): void {
@@ -349,12 +345,16 @@ export class VfxSystem {
     onOrbCollected?: (energyGain: number, mpGain: number) => void
   ): void {
     this.hits.nextFrame();
+    this.skills.nextFrame();
+    for (const p of this.projectiles) {
+      if (!p.trail || (p.trail.timer -= dt) > 0) continue;
+      p.trail.timer = 0.028;
+      this.skills.trailPuff(p.position, p.velocity, p.trail.element, p.trail.scale);
+    }
     this.particles.update(dt);
     this.strokes.update(dt);
-    for (const fx of this.effects) this.prepare(fx.obj);
-    for (const p of this.projectiles) this.prepare(p.mesh);
-    for (const z of this.telegraphs) this.prepare(z.group);
-    for (const p of this.hazardPools) this.prepare(p.group);
+    this.spirits.update(dt);
+    for (const p of this.projectiles) for (const part of p.parts ?? []) this.particles.steer(part, p.position, p.velocity);
     // Update Genshin Homing Elemental Energy Orbs
     for (let i = this.energyOrbs.length - 1; i >= 0; i--) {
       const orb = this.energyOrbs[i];
@@ -367,9 +367,8 @@ export class VfxSystem {
         const dy = destY - orb.position.y;
         const dz = destZ - orb.position.z;
         const dist = Math.hypot(dx, dy, dz);
-        if (dist < 0.85 || orb.age > 3.6) {
-          this.scene.remove(orb.mesh);
-          disposeVfxObject(orb.mesh);
+        if (dist < 0.85 || orb.age > ORB_SECONDS) {
+          this.endOrb(orb);
           this.energyOrbs.splice(i, 1);
           onOrbCollected?.(orb.energyValue, orb.mpValue);
           continue;
@@ -380,61 +379,41 @@ export class VfxSystem {
         orb.velocity.y -= 9.5 * dt;
       }
       orb.position.addScaledVector(orb.velocity, dt);
-      orb.mesh.position.copy(orb.position);
-      orb.mesh.rotation.y += dt * 6;
-      orb.mesh.rotation.x += dt * 4;
-    }
-    // Update transient effects
-    for (let i = this.effects.length - 1; i >= 0; i--) {
-      const fx = this.effects[i];
-      fx.elapsed += dt;
-      const t = Math.min(1, fx.elapsed / fx.duration);
-      fx.update(t, dt);
-      if (fx.elapsed >= fx.duration) {
-        this.scene.remove(fx.obj);
-        disposeVfxObject(fx.obj);
-        this.effects.splice(i, 1);
+      for (const part of orb.parts) this.particles.moveTo(part, orb.position);
+      orb.tail -= dt;
+      if (orb.tail <= 0) {
+        orb.tail = 0.035;
+        this.particles.emit({ cell: 'ember', count: 1, at: orb.position, color: orb.color, life: [0.2, 0.28], size: [0.1, 0.13], growth: 0.3, hold: 0.3 });
       }
     }
-
-    // Update Boss/Enemy telegraphs (circle, line, cone)
     for (let i = this.telegraphs.length - 1; i >= 0; i--) {
       const z = this.telegraphs[i];
       z.elapsed += dt;
-      const ratio = Math.min(1, z.elapsed / z.duration);
-      if (z.kind === 'line') {
-        z.fillMesh.scale.set(1, Math.max(0.05, ratio), 1);
-      } else {
-        z.fillMesh.scale.setScalar(Math.max(0.05, ratio));
-      }
-      if (z.elapsed >= z.duration) {
-        this.scene.remove(z.group);
-        disposeVfxObject(z.group);
-        this.telegraphs.splice(i, 1);
-        if (z.kind === 'circle') {
-          this.spawnShockwave(z.position, z.radius * 1.15, z.color, 0.45);
-          this.spawnBurst(z.position.clone().add(new THREE.Vector3(0, 0.5, 0)), z.color, 12);
-        }
-        z.onTrigger?.(z.position, z.radius, z.damage);
-      }
+      const left = z.duration - z.elapsed;
+      z.mark.fill(Math.min(1, z.elapsed / z.duration), this.calm ? 0 : THREE.MathUtils.clamp(1 - left / 0.14, 0, 1));
+      z.mark.fade(Math.min(1, z.elapsed / 0.08));
+      if (left > 0) continue;
+      this.spirits.release(z.mark.mesh);
+      this.telegraphs.splice(i, 1);
+      const { element } = z.look;
+      if (z.shape.kind === 'circle') {
+        if (element) this.skills.slam(z.position, z.radius, element);
+        else this.spawnShockwave(z.position, z.radius * 1.15, SIGNAL_COLORS[z.look.signal], 0.45);
+      } else if (z.shape.kind === 'cone' && element) this.skills.spray(z.position, z.yaw, z.radius, z.shape.angle, element);
+      z.onTrigger?.(z.position, z.radius, z.damage);
     }
 
-    // Update persistent ground Hazard Pools
     for (let i = this.hazardPools.length - 1; i >= 0; i--) {
       const pool = this.hazardPools[i];
       pool.elapsed += dt;
       pool.tickTimer -= dt;
-      const fade = pool.elapsed > pool.duration - 0.6 ? Math.max(0, (pool.duration - pool.elapsed) / 0.6) : 1;
-      pool.group.scale.setScalar(0.96 + Math.sin(pool.elapsed * 6) * 0.04);
-      pool.group.children.forEach((child, idx) => {
-        const mat = (child as THREE.Mesh).material as THREE.MeshBasicMaterial;
-        mat.opacity = (idx === 0 ? 0.34 : 0.85) * fade;
-      });
-      if (pool.elapsed >= pool.duration) {
-        this.scene.remove(pool.group);
-        disposeVfxObject(pool.group);
-        this.hazardPools.splice(i, 1);
+      pool.puff -= dt;
+      pool.mark.fade(THREE.MathUtils.clamp(Math.min(pool.elapsed / 0.2, (pool.duration - pool.elapsed) / 0.6), 0, 1));
+      if (pool.puff <= 0) {
+        pool.puff = 0.09;
+        this.skills.poolPuff(pool.position, pool.radius, pool.element);
       }
+      if (pool.elapsed >= pool.duration) this.removeHazard(i);
     }
 
     // Animate ground loot drops conforming cleanly to 3D hill elevation!

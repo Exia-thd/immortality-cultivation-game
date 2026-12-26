@@ -1,10 +1,9 @@
 import * as THREE from 'three';
 import { getOutfitById } from '../../core/outfitCatalog';
-import type { ElementType, UltimateKind } from '../../core/types';
+import type { ElementType } from '../../core/types';
 import type { CharacterModelKey } from '../../data/assetManifest';
 import { ENEMY_ARCHETYPES } from '../../data/enemies';
 import { HERO_CLASSES } from '../../data/heroes/index';
-import { ULTIMATE_SPECS } from '../../data/ultimates';
 import { disposeSkeletons } from '../../engine/disposal';
 import type { EnemySpawnBlueprint } from '../../core/worldTypes';
 import type { GameApp } from '../../game/gameApp';
@@ -59,7 +58,7 @@ export class WarmupSystem {
     vfx.spawnHeavyWideSlashArc(at, 0, 0xffffff);
     vfx.spawnVerticalSlashArc(at, 0, 0xffffff);
     vfx.spawnBladeWave({ origin: at, direction: new THREE.Vector3(0, 0, 1), speed: 1, damage: 0, element, color: 0xffffff });
-    vfx.spawnProjectile({ origin: at, direction: new THREE.Vector3(0, 0, 1), speed: 1, fromPlayer: true, damage: 0, element, color: 0xffffff });
+    vfx.spawnProjectile({ origin: at, direction: new THREE.Vector3(0, 0, 1), speed: 1, damage: 0, element });
     vfx.spawnAttackSignalFlash(at, 'blue');
     vfx.spawnParryBarrier(at, 0);
     vfx.spawnParryClashBurst(at);
@@ -73,7 +72,7 @@ export class WarmupSystem {
     vfx.spawnChainLightning([at, near]);
     vfx.spawnThunderDomain(at);
     vfx.spawnThunderAuraBurst(at);
-    vfx.spawnLightningTrail(at, near);
+    vfx.strokes.link({ from: at, to: near, color: 0xffffff, width: 0.1 });
     vfx.spawnElementalOrbs(at, 1, 0xffffff);
     vfx.spawnChargeInwardBurst(at, 0xffffff, 3);
     vfx.spawnChargedThunderBeam(at, 0, 8, 1, 0xffffff, 3);
@@ -81,11 +80,12 @@ export class WarmupSystem {
     vfx.spawnTelegraph(at, 2, 1, 0, none);
     vfx.spawnLineTelegraph(at, 0, 4, 1, 1, 0, none);
     vfx.spawnConeTelegraph(at, 0, 3, 1, 1, 0, none);
-    vfx.spawnHazardPool(at, 2, 1, 0, 0xffffff, element);
+    vfx.spawnHazardPool(at, 2, 1, 0, element);
     for (const kind of ['stone', 'pill', 'key'] as const) vfx.spawnLootDrop(kind, 1, at);
-    for (const kind of Object.keys(ULTIMATE_SPECS) as UltimateKind[]) vfx.spawnUniqueUltimateVfx(kind, at, 4, 0xffffff);
+    // Together these use every kind of large drawing; the others share their shaders.
+    for (const kind of ['water_dragon', 'phoenix_flame', 'nine_tail_fox_fire'] as const) vfx.spawnUltimate(kind, at, 4, 0xffffff);
     vfx.update(0.001);
-    this.drawEverything(vfx.effects.map((e) => e.obj));
+    this.drawEverything([vfx.spirits.root, vfx.strokes.root]);
     vfx.clearTransientForMapChange();
   }
 

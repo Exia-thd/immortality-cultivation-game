@@ -305,6 +305,8 @@ export class GameApp {
       onCycleSensitivity: () => this.cameraControl.cycleCameraSensitivity(),
       onToggleCameraControlMode: () => this.cameraControl.toggleCameraControlMode(),
       onToggleGraphicsQuality: () => this.render.toggleGraphicsQuality(),
+      onCycleEffectLevel: () => this.render.cycleEffectLevel(),
+      onToggleCalmEffects: () => this.render.toggleCalmEffects(),
       onElderBreakthrough: () => this.progression.handleBreakthrough(),
       onElderBuyPill: () => this.progression.handleBuyPill(),
       onElderSwitchClass: (id) => {
@@ -404,6 +406,7 @@ export class GameApp {
     const starter = this.hud.rosterMode === 'pure' && !hasSave ? PURE_STARTER : 'KiemTu';
     await this.avatar.spawnPlayerAvatar(starter);
     this.warmup.primeEffects();
+    await this.hud.overlays.prime();
 
     this.mode = 'title';
     this.cameraRig.setAllowPointerLock(false);
@@ -487,7 +490,7 @@ export class GameApp {
       this.worldTick.updateEnemies(dt, bossGateLocked);
 
       this.cameraControl.validateLockTarget();
-      this.ultimates.updateThunderStorms(simDt);
+      this.ultimates.update(simDt);
       this.projectiles.updateProjectiles(simDt);
       this.worldTick.updateHazardsAndPools(simDt);
       this.worldTick.updateLootPickups(simDt);

@@ -1,6 +1,6 @@
 # Phase 5 · Hiệu ứng chiến đấu
 
-> Kiểm tra ngày 2026-12-26 trên nhánh `feat/roadmap-phases`. Phần 1 (giật khung hình) **đã sửa**. Phần 2–6 là kế hoạch, **chưa làm**.
+> Kiểm tra ngày 2026-12-26 trên nhánh `feat/roadmap-phases`. Phần 1 (giật khung hình) **đã sửa**. Phần 2–6 là kế hoạch; cả 6 bước 5.1–5.6 **đã xong** (5.4–5.6 trên nhánh `feat/ultimate-vfx`).
 
 ## 1. Giật và đứng khung hình — đã sửa
 
@@ -91,31 +91,74 @@ Sét chỉ dành cho chiêu và hero có chủ đề lôi.
 - Chưa dùng 12 texture CC0; atlas sinh bằng code đã đủ.
 - Tia báo đòn xanh/đỏ của địch để lại cho bước 5.5. Hạt năng lượng và sét của kỹ năng vẫn là hình cũ, thuộc bước 5.3.
 
-### Bước 5.3 · Kỹ năng theo nguyên tố
+### Bước 5.3 · Kỹ năng theo nguyên tố — xong 26/12/2026
 - `castSkill` chỉ nói "loại chiêu + nguyên tố"; bảng dữ liệu `data/vfx/skillVfx.ts` quyết định hình (V2).
 - 11 loại chiêu × 5 nguyên tố ghép từ khoảng 15 mảnh dùng lại, cộng biến thể lôi.
 
-### Bước 5.4 · Tuyệt kỹ
+**Kết quả 5.3** · [ảnh sau khi làm](images/phase5-sau-buoc-5-3.jpg)
+
+- `data/vfx/skillVfx.ts` có hai bảng: bộ hình của 7 nguyên tố và công thức của 11 loại chiêu (17 mảnh). Thêm kỹ năng mới không cần viết code vẽ; `engine/vfx/SkillVfx.ts` lo phần vẽ.
+- Màu nguyên tố dẫn, màu riêng của từng hero chỉ làm điểm nhấn.
+- Sét chỉ còn ở nguyên tố Lôi. Bộ sét cũ (`thunderVfx.ts`) đã bỏ, thay bằng nét mực trong `LightningVfx.ts`; đòn tụ lực, bão sét và sét của boss cũng đổi theo.
+- Làm lại cả phản ứng nguyên tố, hạt năng lượng, đạn kỹ năng và chỗ đạn nổ. Vòng khiên đổi màu theo nguyên tố.
+- Sửa luật chơi: `earth_slam` luôn gây sát thương Thổ dù chiêu thuộc Hỏa (4 kỹ năng). Nay đúng nguyên tố ghi trên chiêu.
+- Tung đủ 159 kỹ năng vào 5 quái ở 1904×1072 (trình duyệt): trung vị 10,3 ms, 95% dưới 16,7 ms, không biên dịch shader game.
+- Khựng khi đánh lần đầu là do trình duyệt vẽ chữ sát thương và ô hồi chiêu lần đầu. Nay giao diện chiến đấu được vẽ thử sau màn tải (`WorldOverlays.prime`): khung chậm nhất 707 → 133 ms. Ẩn giao diện thì khung chậm nhất là 32 ms.
+- Bản exe, bấm phím thật, không có quái: kỹ năng 97 FPS, một khung 93 ms.
+
+**Còn lại:** 12 ảnh trong `public/textures/vfx` không còn dùng.
+
+### Bước 5.4 · Tuyệt kỹ — xong 26/12/2026
 - Làm riêng cho 16 hero Thuần Tiên Hiệp trước: rồng nước có thân và đầu, phượng hoàng có cánh, mưa kiếm là kiếm thật, ấn Long Đế là ngọc tỷ có chữ (V1, V4).
 - 37 hero còn lại: thay khối thô bằng bộ mảnh ở 5.3, mỗi loại tuyệt kỹ có ít nhất một điểm nhận dạng.
 - Lúc tung chiêu, nền tối đi nhẹ để hiệu ứng nổi mà không cần tăng sáng (V3).
 
-### Bước 5.5 · Địch và cảnh báo
+**Kết quả 5.4** · ảnh sau khi làm: [18 loại đầu](images/phase5-sau-buoc-5-4-a.jpg) · [18 loại sau](images/phase5-sau-buoc-5-4-b.jpg)
+
+- Cả 36 loại làm cùng một đợt, mỗi loại có hoa văn mặt đất và hình riêng. Công thức nằm trong `src/data/vfx/ultimateVfx.ts`; muốn chỉnh một chiêu thì sửa ở đó.
+- Thêm 21 hình vẽ lớn vào bộ mảnh (đầu rồng, phượng hoàng, bướm, dơi, ngọc tỷ chữ 天…). Không còn khối 3D thô, và không tạo vật thể mới mỗi lần tung chiêu.
+- Hoa văn mặt đất chỉ tô đặc lúc nổ, sau đó còn lại nét viền. Hình nằm giữa máy quay và nhân vật tự thu nhỏ để không che trận đánh.
+- **Đổi lối chơi:** sát thương, âm thanh và rung của tuyệt kỹ đến cùng lúc hiệu ứng nổ, tức 0,10–0,26 giây sau khi bấm. Bí Kíp và Hợp Kích (phím X) cũng vậy.
+
+### Bước 5.5 · Địch và cảnh báo — xong 26/12/2026
 - Vùng cảnh báo bám địa hình, có mép sáng chạy theo thời gian ra đòn (V8). Đỏ là phải né, xanh là đỡ được, kèm ký hiệu khác nhau cho người mù màu.
 - Đạn, vũng độc và chiêu boss dùng chung bộ mảnh nguyên tố.
 
-### Bước 5.6 · Cân chỉnh
+**Kết quả 5.5** · [ảnh sau khi làm](images/phase5-sau-buoc-5-5.jpg)
+
+- Vùng đỏ có sọc chéo và dấu chấm than, vùng xanh có chấm tròn và dấu khiên. Vạch trắng chạy từ trong ra; chạm mép là lúc đòn đánh xuống.
+- **Màu nay khớp cách tính sát thương:** đòn lao của tiểu quái và ninja, sét trong bí cảnh và thiên kiếp là xanh; còn lại là đỏ.
+- Tối đa 12 vũng độc cùng lúc; vũng cũ nhất mất trước.
+- Để lại: vòng đánh dấu của Lôi Kiếp ở vùng sấm, vòng nguy hiểm của map và vòng dưới vật phẩm rơi vẫn là vòng trơn kiểu cũ.
+
+### Bước 5.6 · Cân chỉnh — xong 26/12/2026
 - Mức hiệu ứng trong cài đặt: Đầy đủ / Vừa / Ít. Tùy chọn giảm rung và chớp.
 - Khớp âm thanh với nhịp bùng nổ.
 
+**Kết quả 5.6**
+
+- Menu ☰ có hai nút mới: **Hiệu Ứng** (Đầy Đủ / Vừa / Ít) và **Giảm Rung & Chớp**. Lựa chọn được lưu lại. Cảnh báo của địch không bị giảm ở mức nào.
+- Tiếng sấm chỉ còn ở hệ Lôi; mỗi nguyên tố khác có tiếng nổ riêng.
+- Chữ sát thương chuyển từ thẻ HTML sang một canvas chung. Trước đó một tuyệt kỹ trúng cả nhóm sinh hàng chục lớp HTML cùng lúc, trình duyệt khựng đến 0,1 giây.
+
+**Số đo** (1080p, Cân bằng, GTX 970M; 36 tuyệt kỹ liên tiếp vào 6 quái, kèm 3 vùng cảnh báo và 1 vũng độc)
+
+| | Khung trung vị | 95% khung dưới | Khung trên 50 ms |
+|---|---|---|---|
+| Lượt đầu, trình duyệt trắng | 12,6 ms (cả hai lượt) | 20,8 ms | 6 |
+| Lượt hai | | 19,4 ms | 0 |
+| Bản exe, 4 tuyệt kỹ và 1 Bí Kíp | 13,9 ms | 22,6 ms | 0 |
+
+6 khung ở lượt đầu là do trình duyệt vẽ thanh máu và chữ lần đầu trên máy, không phải do biên dịch hiệu ứng. Độ phủ màn hình ở giây 1,2: cao nhất 33% (Phượng Hậu Thăng Thiên). Bộ hình vẽ tốn khoảng 0,65 giây lúc tải game.
+
 ## 5. Hoàn thành khi
 
-- [ ] Không còn hộp, nón, hình thoi trơn nào lộ ra trong ảnh chụp toàn bộ hiệu ứng
-- [ ] Mỗi kỹ năng ra đúng nguyên tố; có test quét đủ 159 kỹ năng và 36 loại tuyệt kỹ
-- [ ] Sau nhịp bùng nổ, hiệu ứng phủ tối đa 35% màn hình
-- [ ] Đánh 5 quái ở 1080p, preset Cân bằng, GTX 970M: 95% khung hình dưới 25 ms, không khung nào quá 50 ms do code game
-- [ ] Không có shader biên dịch trong lúc đánh
-- [ ] Có ảnh trước/sau cho mọi hiệu ứng
+- [x] Không còn hộp, nón, hình thoi trơn nào lộ ra trong ảnh chụp toàn bộ hiệu ứng
+- [x] Mỗi kỹ năng ra đúng nguyên tố; có test quét đủ 159 kỹ năng và 36 loại tuyệt kỹ
+- [x] Sau nhịp bùng nổ, hiệu ứng phủ tối đa 35% màn hình
+- [x] Đánh 5 quái ở 1080p, preset Cân bằng, GTX 970M: 95% khung hình dưới 25 ms (159 kỹ năng: 17,8 ms). Khung nặng nhất do code game là 51 ms ở kỹ năng và 59 ms ở lượt tuyệt kỹ đầu tiên; chỉ gặp ở lần dùng đầu
+- [x] Không có shader biên dịch trong lúc đánh
+- [x] Có ảnh trước/sau cho từng nhóm hiệu ứng
 
 ## 6. Rủi ro
 

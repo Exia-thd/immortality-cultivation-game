@@ -372,7 +372,7 @@ export class SessionSystem {
     this.app.cds.dash = 0;
     this.app.cds.invuln = 2.2;
     this.app.lockedEnemy = null;
-    this.app.activeThunderStorms.length = 0;
+    this.app.ultimates.cancel();
     this.app.cameraRig.setLockTarget(null);
     this.app.player.hp = this.app.player.maxHp;
     this.app.player.mp = this.app.player.maxMp;

@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { getHeroCombatArchetype } from '../../core/combatDepth';
 import { computeDaoFruitBonuses } from '../../core/xianxiaBreakthrough';
 import {
+  ELEMENT_BADGES,
   healActiveSquad,
   LMB_FINISHER_WIDE_CONFIG,
   RMB_HEAVY_CLEAVE_CONFIG,
@@ -22,6 +23,8 @@ import { HERO_CLASSES } from '../../data/heroes/index';
 import { COMBO_SWINGS } from '../../data/attackSwings';
 import { BLADE_FORMS } from '../../data/bladeForms';
 import { EnemyEntity } from '../../game/enemyController';
+import { ELEMENT_COLORS } from '../../engine/vfx/stroke/palette';
+import type { SkillCast } from '../../engine/vfx/SkillVfx';
 import type { GameApp } from '../../game/gameApp';
 
 /** Basic attacks, parry, blade forms, input buffering and hero skills. */
@@ -51,9 +54,7 @@ export class CombatSystem {
       this.app.vfx.spawnLightningBolt(
         this.app.playerPos,
         outcome.newForm === 2 ? 0xa855f7 : 0x38bdf8,
-        outcome.newForm === 2 ? 1.35 : 1.0,
-        true
-      );
+        outcome.newForm === 2 ? 1.35 : 1.0);
       this.app.vfx.spawnThunderAuraBurst(this.app.playerPos, cfg.colorHex);
       this.app.vfx.spawnShockwave(this.app.playerPos, outcome.newForm === 2 ? 6.2 : 4.2, cfg.colorHex, 0.65);
       this.app.vfx.spawnBurst(this.app.playerPos.clone().add(new THREE.Vector3(0, 1.2, 0)), cfg.colorHex, outcome.newForm === 2 ? 28 : 16);
@@ -341,10 +342,7 @@ export class CombatSystem {
 
     // Lv.3 & Lv.5 Skill Breakthrough bonus pulse!
     if (scaled.extraHits > 0) {
-      this.app.vfx.spawnThunderAuraBurst(this.app.playerPos, skill.colorHex);
-      if (scaled.extraHits >= 2) {
-        this.app.vfx.spawnLightningBolt(this.app.playerPos.clone(), skill.colorHex, 0.9, false);
-      }
+      this.app.vfx.skills.surge(this.app.playerPos, skill.element, scaled.extraHits >= 2);
     }
 
     const nearest = this.findCombatTarget(Math.max(skill.range, 8));
@@ -356,23 +354,27 @@ export class CombatSystem {
     }
     const dir = new THREE.Vector3(Math.sin(this.app.playerYaw), 0, Math.cos(this.app.playerYaw));
     const atk = computePlayerAttack(this.app.player);
+    // Drawn by the table in data/vfx/skillVfx.ts; the cases below only decide what the skill does.
+    const show = (extra: Partial<SkillCast> = {}): void =>
+      this.app.vfx.skills.cast({
+        kind: skill.kind,
+        element: skill.element,
+        accent: skill.colorHex,
+        origin: this.app.playerPos.clone(),
+        yaw: this.app.playerYaw,
+        radius: skill.radius,
+        ...extra,
+      });
+    const inReach = (pad: number): EnemyEntity[] =>
+      this.app.enemies.enemies.filter((e) => e.state !== 'dead' && e.position.distanceTo(this.app.playerPos) <= skill.radius + pad);
+    const feet = (list: readonly EnemyEntity[]): THREE.Vector3[] => list.map((e) => e.position.clone());
+    if (skill.element === 'Loi') this.app.audio.playElectricCrack();
 
     switch (skill.kind) {
       case 'aoe_self': {
         this.app.playerAnimator?.playOnce('spin', 0.56, 1.6);
         this.app.audio.playSlash();
-        this.app.audio.playElectricCrack();
-        this.app.vfx.spawnShockwave(this.app.playerPos, skill.radius, skill.colorHex, 0.55);
-        this.app.vfx.spawnThunderDomain(this.app.playerPos, skill.radius * 0.95, 0.95, skill.colorHex);
-        this.app.vfx.spawnThunderAuraBurst(this.app.playerPos, skill.colorHex);
-        this.app.vfx.spawnBurst(this.app.playerPos.clone().add(new THREE.Vector3(0, 1.0, 0)), skill.colorHex, 18);
-        const hitPts: THREE.Vector3[] = [this.app.playerPos.clone().add(new THREE.Vector3(0, 1.2, 0))];
-        for (const e of this.app.enemies.enemies) {
-          if (e.state !== 'dead' && e.position.distanceTo(this.app.playerPos) <= skill.radius + 1.2 && hitPts.length < 5) {
-            hitPts.push(e.position.clone().add(new THREE.Vector3(0, 1.2, 0)));
-          }
-        }
-        if (hitPts.length >= 2) this.app.vfx.spawnChainLightning(hitPts, skill.colorHex);
+        show({ victims: feet(inReach(1.2)) });
         this.app.cameraRig.addShake(0.24);
         gainBladeSpirit(this.app.player, 22);
         this.app.damage.applyRadiusDamage(this.app.playerPos, skill.radius, skill.damageMultiplier, skill.element);
@@ -385,17 +387,17 @@ export class CombatSystem {
         gainBladeSpirit(this.app.player, 18);
         this.app.playerAnimator?.playOnce('castRaise', 0.4, 1.4);
         this.app.audio.playHeal();
-        this.app.audio.playElectricCrack(0.06);
-        this.app.vfx.spawnShockwave(this.app.playerPos, 3.0, skill.colorHex, 0.55);
-        this.app.vfx.spawnThunderAuraBurst(this.app.playerPos, 0xfbbf24);
-        this.app.hud.spawnFloatingNumber(this.app.playerPos.clone().add(new THREE.Vector3(0, 2.3, 0)), `KIM CHUNG LÔI HỘ +${healAmt}`, '#fbbf24', 17);
+        show({ radius: 3 });
+        this.app.avatar.setShieldColor(ELEMENT_COLORS[skill.element]);
+        this.app.hud.spawnFloatingNumber(this.app.playerPos.clone().add(new THREE.Vector3(0, 2.3, 0)), `${skill.icon} HỘ THỂ +${healAmt}`, ELEMENT_BADGES[skill.element].colorCss, 17);
         break;
       }
       case 'sword_rain': {
         const targetPos = nearest ? nearest.position.clone() : this.app.playerPos.clone().addScaledVector(dir, 5.5);
         this.app.playerAnimator?.playOnce('cast', 0.5, 1.5);
-        this.app.audio.playLightning(true);
-        this.app.vfx.spawnSwordRain(targetPos, skill.radius, skill.colorHex);
+        this.app.audio.playCast();
+        this.app.audio.playSlash();
+        show({ target: targetPos });
         this.app.cameraRig.addShake(0.32);
         gainBladeSpirit(this.app.player, 20);
         this.app.damage.applyRadiusDamage(targetPos, skill.radius, skill.damageMultiplier, skill.element);
@@ -405,8 +407,7 @@ export class CombatSystem {
         this.app.playerAnimator?.playOnce('attack3', 0.4, 1.3, 0.05, 0.7);
         this.app.lungeVel.copy(dir).multiplyScalar(5.0);
         this.app.audio.playCast();
-        this.app.audio.playElectricCrack();
-        this.app.vfx.spawnThunderAuraBurst(this.app.playerPos, skill.colorHex);
+        show();
         gainBladeSpirit(this.app.player, 16);
         this.app.vfx.spawnBladeWave({
           origin: this.app.playerPos.clone().add(new THREE.Vector3(0, 1.3, 0)).addScaledVector(dir, 0.8),
@@ -414,46 +415,36 @@ export class CombatSystem {
           speed: 15.5,
           damage: Math.round(atk * skill.damageMultiplier),
           element: skill.element,
-          color: skill.colorHex,
+          color: ELEMENT_COLORS[skill.element],
+          accent: skill.colorHex,
           scale: 1.55,
         });
         break;
       }
       case 'lightning_strike': {
         this.app.playerAnimator?.playOnce('cast', 0.46, 1.45);
-        this.app.audio.playLightning(true);
+        if (skill.element === 'Loi') this.app.audio.playLightning(true);
+        else this.app.audio.playBreakthrough();
         this.app.cameraRig.addShake(0.32);
         gainBladeSpirit(this.app.player, 22);
         const targets = this.app.enemies.enemies
           .filter((e) => e.state !== 'dead' && e.position.distanceTo(this.app.playerPos) <= skill.range)
           .sort((a, b) => a.position.distanceTo(this.app.playerPos) - b.position.distanceTo(this.app.playerPos))
           .slice(0, 4);
-        if (targets.length === 0) {
-          const strikePos = this.app.playerPos.clone().addScaledVector(dir, 5.5);
-          this.app.vfx.spawnLightningBolt(strikePos, skill.colorHex, 1.25, true);
-          this.app.vfx.spawnThunderDomain(strikePos, 4.2, 1.1, skill.colorHex);
-        } else {
-          const chainPts: THREE.Vector3[] = [this.app.playerPos.clone().add(new THREE.Vector3(0, 1.35, 0))];
-          targets.forEach((t, ti) => {
-            this.app.vfx.spawnLightningBolt(t.position, ti % 2 === 0 ? skill.colorHex : 0x38bdf8, 1.18, ti === 0);
-            chainPts.push(t.position.clone().add(new THREE.Vector3(0, 1.25, 0)));
-            this.app.damage.dealDamageToEnemy(t, skill.damageMultiplier, skill.element);
-          });
-          this.app.vfx.spawnChainLightning(chainPts, 0x38bdf8);
-          this.app.vfx.spawnThunderDomain(targets[0].position, 4.8, 1.2, skill.colorHex);
-        }
+        const target = targets[0]?.position.clone() ?? this.app.playerPos.clone().addScaledVector(dir, 5.5);
+        show({ target, victims: feet(targets), radius: 4 });
+        for (const t of targets) this.app.damage.dealDamageToEnemy(t, skill.damageMultiplier, skill.element);
         break;
       }
       case 'dash_slash': {
         this.app.playerAnimator?.playOnce('dodge', 0.38, 1.6);
         this.app.audio.playDash();
-        this.app.audio.playElectricCrack();
         this.app.cds.invuln = 0.48;
         gainBladeSpirit(this.app.player, 18);
         const start = this.app.playerPos.clone();
         const steps = 6;
         const hitSet = new Set<string>();
-        const hitChain: THREE.Vector3[] = [start.clone().add(new THREE.Vector3(0, 1.1, 0))];
+        const victims: THREE.Vector3[] = [];
         for (let s = 1; s <= steps; s++) {
           const nextX = this.app.playerPos.x + dir.x * (skill.range / steps);
           const nextZ = this.app.playerPos.z + dir.z * (skill.range / steps);
@@ -467,15 +458,12 @@ export class CombatSystem {
             if (e.state === 'dead' || hitSet.has(e.id)) continue;
             if (e.position.distanceTo(this.app.playerPos) <= skill.radius) {
               hitSet.add(e.id);
-              hitChain.push(e.position.clone().add(new THREE.Vector3(0, 1.2, 0)));
+              victims.push(e.position.clone());
               this.app.damage.dealDamageToEnemy(e, skill.damageMultiplier, skill.element, 0.35);
             }
           }
         }
-        this.app.vfx.spawnLightningTrail(start, this.app.playerPos, 0x38bdf8);
-        if (hitChain.length >= 2) this.app.vfx.spawnChainLightning(hitChain, 0xa855f7);
-        this.app.vfx.spawnBurst(start.add(new THREE.Vector3(0, 1, 0)), skill.colorHex, 10);
-        this.app.vfx.spawnSlashArc(this.app.playerPos, this.app.playerYaw, skill.colorHex, 3.4);
+        show({ origin: start, end: this.app.playerPos.clone(), victims });
         break;
       }
       case 'heal_buff': {
@@ -486,8 +474,7 @@ export class CombatSystem {
         gainBladeSpirit(this.app.player, 20);
         this.app.playerAnimator?.playOnce('castRaise', 0.42, 1.35);
         this.app.audio.playHeal();
-        this.app.vfx.spawnShockwave(this.app.playerPos, 4.2, skill.colorHex, 0.58);
-        this.app.vfx.spawnThunderAuraBurst(this.app.playerPos, skill.colorHex);
+        show({ radius: 5 });
         this.app.hud.spawnFloatingNumber(
           this.app.playerPos.clone().add(new THREE.Vector3(0, 2.35, 0)),
           `${skill.icon} HỒI TOÀN ĐỘI +${healAmt} HP!`,
@@ -500,33 +487,32 @@ export class CombatSystem {
         this.app.playerAnimator?.playOnce('attack3', 0.42, 1.3, 0.05, 0.7);
         this.app.lungeVel.copy(dir).multiplyScalar(4.8);
         this.app.audio.playCast();
-        this.app.vfx.spawnShockwave(this.app.playerPos, 4.8, skill.colorHex, 0.52);
-        this.app.vfx.spawnSlashArc(this.app.playerPos, this.app.playerYaw, skill.colorHex, 4.4);
+        show();
         gainBladeSpirit(this.app.player, 18);
         this.app.vfx.spawnBladeWave({
           origin: this.app.playerPos.clone().add(new THREE.Vector3(0, 1.2, 0)).addScaledVector(dir, 0.9),
           direction: dir,
           speed: 16.5,
           damage: Math.round(atk * skill.damageMultiplier),
-          element: 'Thuy',
-          color: skill.colorHex,
+          element: skill.element,
+          color: ELEMENT_COLORS[skill.element],
+          accent: skill.colorHex,
           scale: 1.7,
         });
-        this.app.damage.applyConeMeleeDamage(5.8, Math.PI * 0.9, skill.damageMultiplier * 0.65, 'Thuy');
+        this.app.damage.applyConeMeleeDamage(5.8, Math.PI * 0.9, skill.damageMultiplier * 0.65, skill.element);
         break;
       }
       case 'earth_slam': {
         this.app.playerAnimator?.playOnce('attack3', 0.5, 1.25, 0.05, 0.68);
         this.app.audio.playBreakthrough();
         this.app.cameraRig.addShake(0.36);
-        this.app.vfx.spawnShockwave(this.app.playerPos, skill.radius, skill.colorHex, 0.62);
-        this.app.vfx.spawnBurst(this.app.playerPos.clone().add(new THREE.Vector3(0, 0.6, 0)), skill.colorHex, 24);
+        show();
         gainBladeSpirit(this.app.player, 24);
         for (const e of this.app.enemies.enemies) {
           if (e.state !== 'dead' && e.position.distanceTo(this.app.playerPos) <= skill.radius + 0.8) {
             if (!e.archetype.isBoss) e.stunTimer = Math.max(e.stunTimer, 1.2);
             e.defShredTimer = Math.max(e.defShredTimer, 6.0);
-            this.app.damage.dealDamageToEnemy(e, skill.damageMultiplier, 'Tho');
+            this.app.damage.dealDamageToEnemy(e, skill.damageMultiplier, skill.element);
           }
         }
         break;
@@ -536,9 +522,7 @@ export class CombatSystem {
         this.app.audio.playSlash();
         this.app.audio.playHit(true);
         this.app.cameraRig.addShake(0.28);
-        this.app.vfx.spawnShockwave(this.app.playerPos, skill.radius, skill.colorHex, 0.55);
-        this.app.vfx.spawnSlashArc(this.app.playerPos, this.app.playerYaw, skill.colorHex, skill.radius * 0.85);
-        this.app.vfx.spawnBurst(this.app.playerPos.clone().add(new THREE.Vector3(0, 1.1, 0)), skill.colorHex, 22);
+        show({ victims: feet(inReach(0.8)) });
         gainBladeSpirit(this.app.player, 24);
         let hits = 0;
         for (const e of this.app.enemies.enemies) {
@@ -557,19 +541,17 @@ export class CombatSystem {
       case 'fan_projectiles': {
         this.app.playerAnimator?.playOnce('attack2', 0.36, 1.6);
         this.app.audio.playSlash();
-        this.app.audio.playElectricCrack();
-        this.app.vfx.spawnThunderAuraBurst(this.app.playerPos, 0x38bdf8);
+        show();
         gainBladeSpirit(this.app.player, 15);
         const spread = [-0.36, -0.18, 0, 0.18, 0.36];
         for (const offsetAngle of spread) {
           const a = this.app.playerYaw + offsetAngle;
-          this.app.vfx.spawnBladeWave({
+          this.app.vfx.skills.missile({
             origin: this.app.playerPos.clone().add(new THREE.Vector3(0, 1.2, 0)),
             direction: new THREE.Vector3(Math.sin(a), 0, Math.cos(a)),
             speed: 17.5,
             damage: Math.round(atk * skill.damageMultiplier),
             element: skill.element,
-            color: skill.colorHex,
             scale: 0.72,
           });
         }

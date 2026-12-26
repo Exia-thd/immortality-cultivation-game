@@ -1,3 +1,4 @@
+import type { ElementType } from '../core/types';
 export type SfxKey =
   | 'sword_slash_1'
   | 'sword_slash_2'
@@ -392,6 +393,43 @@ export class SynthAudio {
     this.playLightning(true);
     this.playElectricCrack(0.16);
     this.playElectricCrack(0.34);
+  }
+
+  /** The moment an ultimate lands; thunder is only for the lightning element. */
+  playUltimateBurst(element: ElementType): void {
+    const boom = (from: number, to: number, gain: number, duration = 0.55): void => this.playTone({ freqStart: from, freqEnd: to, duration, type: 'sine', gain });
+    const rush = (from: number, to: number, gain: number, duration: number): void => this.playFilteredNoise({ filterType: 'lowpass', freqStart: from, freqEnd: to, duration, gain });
+    switch (element) {
+      case 'Loi':
+        this.playLightning(true);
+        break;
+      case 'Hoa':
+        rush(1500, 130, 0.26, 0.9);
+        boom(130, 38, 0.2);
+        break;
+      case 'Thuy':
+        this.playWaterSplash(1);
+        rush(900, 260, 0.2, 0.85);
+        boom(105, 45, 0.12);
+        break;
+      case 'Moc':
+        rush(2300, 620, 0.12, 0.8);
+        this.playSample(['crystal_chime'], 0.3, 0.08);
+        break;
+      case 'Kim':
+        this.playSlash();
+        this.playTone({ freqStart: 1900, freqEnd: 940, duration: 0.45, type: 'triangle', gain: 0.09 });
+        boom(120, 50, 0.13);
+        break;
+      case 'Tho':
+        rush(420, 60, 0.34, 0.85);
+        boom(92, 28, 0.26, 0.7);
+        break;
+      case 'Ma':
+        rush(700, 90, 0.2, 0.8);
+        this.playTone({ freqStart: 150, freqEnd: 44, duration: 0.7, type: 'sawtooth', gain: 0.1 });
+        break;
+    }
   }
 
   playHit(isCrit = false): void {

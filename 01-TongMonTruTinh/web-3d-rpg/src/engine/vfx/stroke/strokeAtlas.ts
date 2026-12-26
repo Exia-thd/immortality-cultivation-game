@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { FIGURE_CELLS, FIGURES } from './strokeFigures';
 
 /** Shapes in the atlas, in cell order. All are drawn by code: no image files. */
 export const STROKE_CELLS = [
@@ -6,16 +7,20 @@ export const STROKE_CELLS = [
   'droplet', 'crystal', 'flame', 'ember',
   'rock', 'puff', 'splat', 'star',
   'brushRing', 'bolt', 'crack', 'seal',
+  'sword', 'spike', 'wave', 'lotus', 'scorch',
+  ...FIGURE_CELLS,
 ] as const;
 export type StrokeCell = (typeof STROKE_CELLS)[number];
 
-export const ATLAS_GRID = 4;
+export const ATLAS_GRID = 7;
 export const CELL_SIZE = 192;
 
 /** Positive inside the shape and growing towards its middle; x and y run from -1 to 1. */
 type Field = (x: number, y: number) => number;
 
-const { abs, atan2, cos, exp, hypot, max, min, PI, pow, sin } = Math;
+const { abs, atan2, cos, exp, max, min, PI, pow, sin, sqrt } = Math;
+/** Much faster than Math.hypot, which guards against overflow. */
+const hypot = (x: number, y: number): number => sqrt(x * x + y * y);
 const hash = (n: number): number => {
   const s = sin(n * 127.1) * 43758.5453;
   return s - Math.floor(s);
@@ -84,6 +89,7 @@ const seal: Field = (x, y) => {
 };
 
 const FIELDS: Record<StrokeCell, Field> = {
+  ...FIGURES,
   needle: (x, y) => 0.085 * pow(max(0, 1 - abs(x) / 0.96), 0.75) * (x < 0 ? 1 - abs(x) * 0.35 : 1) - abs(y),
   shard: facets([[0.35, 0.4], [1.75, 0.3], [2.75, 0.82], [4.15, 0.3], [5.75, 0.6]]),
   leaf: (x, y) => {
@@ -152,6 +158,50 @@ const FIELDS: Record<StrokeCell, Field> = {
   bolt: (x, y) => bolt(x, y),
   crack: (x, y) => cracks.reduce((d, f) => max(d, f(x, y)), -9),
   seal,
+  /** Blade pointing right, with a guard and a grip. */
+  sword: (x, y) => {
+    const s = (x + 0.42) / 1.36;
+    const blade = s > 0 && s < 1 ? 0.1 * min(1, (1 - s) * 4.5) - abs(y) : -1;
+    const ridge = blade > 0 && abs(y) < 0.014 ? blade * 0.35 : blade;
+    const guard = min(0.05 - abs(x + 0.44 + abs(y) * 0.25), 0.25 - abs(y)) * 1.4;
+    return max(ridge, guard, segment(x, y, -0.5, 0, -0.84, 0, 0.045, 0.045), 0.075 - hypot(x + 0.86, y));
+  },
+  /** Broken stone tooth pointing right; the two faces have different tones. */
+  spike: (x, y) => {
+    const s = (x + 0.9) / 1.8;
+    if (s <= 0 || s >= 1) return -1;
+    const w = 0.46 * (1 - s) + 0.05 * hash(Math.floor(s * 6));
+    const d = min(w - abs(y + 0.08 * s), (1 - s) * 0.9, s * 1.4);
+    return d <= 0 ? d : d * (y > 0.1 - s * 0.16 ? 1 : 0.34) + 0.002;
+  },
+  /** Curling crest of a wave. */
+  wave: (x, y) => {
+    const curl = 0.17 - abs(hypot(x - 0.2, y - 0.16) - 0.46 + 0.1 * atan2(y - 0.16, x - 0.2) * 0.5);
+    const open = x > 0.2 && y < 0.2 && y > -0.42 ? -1 : curl;
+    const foot = min(0.24 * pow(max(0, 1 - abs(x + 0.02) / 0.92), 0.6) - abs(y + 0.55), 0.3);
+    const foam = max(0.09 - hypot(x - 0.72, y - 0.52), 0.06 - hypot(x - 0.5, y - 0.8), 0.05 - hypot(x - 0.86, y - 0.22));
+    return max(open, foot, foam);
+  },
+  /** Flower seen from above: two rows of petals. */
+  lotus: (x, y) => {
+    const r = hypot(x, y);
+    const a = atan2(y, x);
+    const row = (n: number, turn: number, from: number, to: number, w: number): number => {
+      const step = (2 * PI) / n;
+      const b = a - turn - Math.round((a - turn) / step) * step;
+      const s = (r * cos(b) - from) / (to - from);
+      return s <= 0 || s >= 1 ? -1 : w * pow(sin(PI * pow(s, 0.8)), 0.8) - abs(r * sin(b));
+    };
+    const outer = row(8, 0, 0.36, 0.94, 0.17);
+    const inner = row(8, PI / 8, 0.14, 0.62, 0.11);
+    return max(outer, inner, 0.11 - r);
+  },
+  /** Burnt ground: a dark blot with tongues. */
+  scorch: (x, y) => {
+    const a = atan2(y, x);
+    const tongues = 0.12 * sin(a * 5 + 0.7) + 0.09 * sin(a * 9 + 2.1) + 0.05 * sin(a * 17);
+    return 0.62 + tongues - hypot(x, y);
+  },
 };
 
 /** One byte per texel: 0 outside the shape, 255 in its middle. */

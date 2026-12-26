@@ -20,8 +20,6 @@ import {
   type SceneryModelKey,
   SCENERY_PATHS,
   type TerrainPbrKey,
-  type VfxTextureKey,
-  VFX_TEXTURE_KEYS,
 } from '../data/assetManifest';
 import {
   VRM_HUMAN_TO_MIXAMO,
@@ -392,7 +390,6 @@ export class AssetLibrary {
   private readonly sceneryCache = new Map<SceneryModelKey, THREE.Group>();
   private readonly sceneryInflight = new Map<SceneryModelKey, Promise<void>>();
   private readonly terrainPbrCache = new Map<TerrainPbrKey, TerrainPbrSet>();
-  private readonly vfxTexCache = new Map<VfxTextureKey, THREE.Texture>();
   private readonly hdriCache = new Map<'day' | 'sunset' | 'night', HdriEnvSet>();
   private readonly sharedAnims = new Map<SharedAnimKey, SharedAnimData>();
 
@@ -485,26 +482,7 @@ export class AssetLibrary {
       })
     );
 
-    const loadVfxTextures = Promise.all(
-      VFX_TEXTURE_KEYS.map(async (key) => {
-        try {
-          const tex = await this.texLoader.loadAsync(`/textures/vfx/${key}.png`);
-          tex.colorSpace = THREE.SRGBColorSpace;
-          tex.wrapS = THREE.ClampToEdgeWrapping;
-          tex.wrapT = THREE.ClampToEdgeWrapping;
-          tex.needsUpdate = true;
-          this.vfxTexCache.set(key, tex);
-        } catch (err) {
-          console.warn(`[AssetLibrary] Failed VFX texture "${key}":`, err);
-        }
-      })
-    );
-
-    await Promise.all([loadCoreChars, loadAnims, loadDungeon, loadNature, loadVfxTextures]);
-  }
-
-  getVfxTexture(key: VfxTextureKey): THREE.Texture | null {
-    return this.vfxTexCache.get(key) ?? null;
+    await Promise.all([loadCoreChars, loadAnims, loadDungeon, loadNature]);
   }
 
   isCharacterLoaded(key: CharacterModelKey): boolean {

@@ -102,7 +102,7 @@ export class DungeonRunSystem {
       app.audio.playElectricCrack();
       if (Math.hypot(app.playerPos.x - at.x, app.playerPos.z - at.z) <= radius) app.damage.damagePlayer(dmg, 'Loi', 'blue');
       app.damage.applyRadiusDamage(at, radius, 1.5, 'Loi');
-    }, 0xc084fc);
+    }, { signal: 'blue', element: 'Loi' });
   }
 
   /** The player was hurt by `attacker`. */
