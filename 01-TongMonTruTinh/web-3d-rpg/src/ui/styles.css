@@ -2577,6 +2577,22 @@ body,
   margin-top: 9px;
 }
 
+/* Yellow is the main story, blue is side work: the same two colours as in the world and on the map. */
+.quest-row-main .quest-title,
+.quest-entry-main .quest-entry-top strong {
+  color: #facc15;
+}
+
+.quest-row-side .quest-title,
+.quest-entry-side .quest-entry-top strong {
+  color: #7dd3fc;
+}
+
+.quest-log-tally {
+  color: #7dd3fc;
+  font-weight: 700;
+}
+
 .quest-row-urgent .quest-progress {
   color: #fca5a5;
 }

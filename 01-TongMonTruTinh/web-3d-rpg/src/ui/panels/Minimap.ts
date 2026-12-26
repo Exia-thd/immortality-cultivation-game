@@ -29,7 +29,7 @@ export class Minimap {
     waypoints: readonly WaypointInstance[] = [],
     zonePortals: readonly ZonePortalInstance[] = [],
     pendingSpawns: readonly EnemySpawnBlueprint[] = [],
-    questMarkers: ReadonlyArray<{ x: number; z: number }> = []
+    questMarkers: ReadonlyArray<{ x: number; z: number; color?: string; giver?: boolean }> = []
   ): void {
     const ctx = this.hud.minimapCtx;
     const W = 144;
@@ -59,7 +59,7 @@ export class Minimap {
     const toY = (wz: number) => (isOpenWorld ? cy + (wz - playerPos.z) * scale : offY + (wz - b.minZ) * scale);
 
     if (isOpenWorld) {
-      // Soft dark translucent radar background & playable 900m zone boundary circle
+      // Soft dark translucent radar background & playable zone boundary circle
       ctx.fillStyle = 'rgba(8, 15, 28, 0.72)';
       ctx.fillRect(0, 0, W, H);
 
@@ -192,12 +192,25 @@ export class Minimap {
       let dy = toY(m.z) - cy;
       const d = Math.hypot(dx, dy);
       const maxR = radius - 8;
+      if (m.giver) {
+        // Someone with a quest: only shown once in range, so the rim stays free for objectives.
+        if (d > maxR) continue;
+        ctx.font = '900 13px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.lineWidth = 3;
+        ctx.strokeStyle = '#0b1120';
+        ctx.strokeText('!', cx + dx, cy + dy);
+        ctx.fillStyle = m.color ?? '#38bdf8';
+        ctx.fillText('!', cx + dx, cy + dy);
+        continue;
+      }
       if (d > maxR) {
         dx = (dx / d) * maxR;
         dy = (dy / d) * maxR;
       }
-      ctx.fillStyle = '#fde047';
-      ctx.strokeStyle = '#451a03';
+      ctx.fillStyle = m.color ?? '#fde047';
+      ctx.strokeStyle = '#0b1120';
       ctx.lineWidth = 1.4;
       ctx.beginPath();
       ctx.moveTo(cx + dx, cy + dy - 6);
@@ -211,6 +224,7 @@ export class Minimap {
 
     // Alive enemies + unstreamed distant camp/boss markers on radar
     for (const sp of pendingSpawns) {
+      if (Math.abs(sp.x - playerPos.x) > radarHalfSpan || Math.abs(sp.z - playerPos.z) > radarHalfSpan) continue;
       ctx.fillStyle = sp.kind === 'boss' ? '#f43f5e' : sp.kind === 'miniboss' ? '#c084fc' : sp.eliteAffix ? '#fb923c' : '#ef4444';
       ctx.beginPath();
       ctx.arc(toX(sp.x), toY(sp.z), sp.kind === 'boss' ? 4.8 : sp.kind === 'miniboss' ? 3.8 : 2.1, 0, Math.PI * 2);

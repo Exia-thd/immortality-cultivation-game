@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { getZoneVillages } from '../../core/wilds';
 import { findNextMapByEnvironment, MAX_MAP_ID } from '../../core/dungeonGenerator';
 import { FLOOR_BANDS } from '../../core/dungeonAssembler';
 import { DungeonProgress, formatClock } from '../../core/dungeonRun';
@@ -113,6 +114,7 @@ export class MapCompassModal {
                 name: pl.name,
                 unlocked: unlockedWaypoints.has(`wp-${inspectedZoneId}-p${idx + 1}`),
               })),
+              ...getZoneVillages(inspectedZoneId).map((v) => ({ id: `wp-${v.id}`, name: v.name.vi, unlocked: unlockedWaypoints.has(`wp-${v.id}`) })),
             ];
 
       const mapStageHtml =
@@ -374,8 +376,8 @@ export class MapCompassModal {
             movedDist += Math.hypot(dx, dy);
             lastX = e.clientX;
             lastY = e.clientY;
-            panX = THREE.MathUtils.clamp(panX + dx, -360, 360);
-            panY = THREE.MathUtils.clamp(panY + dy, -240, 240);
+            panX = THREE.MathUtils.clamp(panX + dx, -360 * Math.max(1, zoom), 360 * Math.max(1, zoom));
+            panY = THREE.MathUtils.clamp(panY + dy, -300 * Math.max(1, zoom), 300 * Math.max(1, zoom));
             redrawCanvas();
             return;
           }
@@ -465,7 +467,7 @@ export class MapCompassModal {
           (e) => {
             e.preventDefault();
             const factor = e.deltaY < 0 ? 1.14 : 0.88;
-            zoom = THREE.MathUtils.clamp(zoom * factor, 0.85, 2.4);
+            zoom = THREE.MathUtils.clamp(zoom * factor, 0.85, viewLevel === 'region' ? 8 : 2.4);
             redrawCanvas();
           },
           { passive: false }
@@ -480,11 +482,11 @@ export class MapCompassModal {
           render();
         });
         this.hud.modalEl.querySelector('#bns-zoom-plus')?.addEventListener('click', () => {
-          zoom = Math.min(2.4, zoom * 1.18);
+          zoom = Math.min(viewLevel === 'region' ? 8 : 2.4, zoom * 1.35);
           redrawCanvas();
         });
         this.hud.modalEl.querySelector('#bns-zoom-minus')?.addEventListener('click', () => {
-          zoom = Math.max(0.85, zoom / 1.18);
+          zoom = Math.max(0.85, zoom / 1.35);
           redrawCanvas();
         });
         this.hud.modalEl.querySelector('#bns-zoom-reset')?.addEventListener('click', () => {

@@ -350,6 +350,14 @@ export class GameApp {
         this.vfx.spawnBurst(pos.clone().setY(pos.y + 0.5), 0x4ade80, 10);
         this.quests.collectItem('linh_thao', 1, this.bus);
       },
+      onExamine: (targetId, kind, pos) => {
+        this.playerAnimator?.playOnce('interact', 0.5, 1.2);
+        this.audio.playCoinPickup();
+        this.vfx.spawnBurst(pos.clone().setY(pos.y + 0.7), kind === 'incense' ? 0xfde68a : 0x7dd3fc, 14);
+        this.bus.emit({ type: 'interact', targetId });
+        this.session.persistProgress();
+      },
+      pendingSpawns: () => this.enemies.pendingSpawns,
       onEscortArrived: () => {
         this.bus.emit({ type: 'signal', key: 'escort:arrived', count: 1 });
         this.session.persistProgress();
@@ -360,7 +368,16 @@ export class GameApp {
       },
     });
     this.pois = new PoiSystem(this);
-    this.questUi = new QuestUi(uiLayer, this.hud, this.quests, () => this.cameraControl.closeModalAndResume(true));
+    this.questUi = new QuestUi(
+      uiLayer,
+      this.hud,
+      this.quests,
+      () => {
+        this.cameraControl.closeModalAndResume(true);
+        if (this.mode === 'playing') this.session.persistProgress();
+      },
+      () => (this.world?.isOpenWorld ? { zoneId: this.currentZoneId, x: this.playerPos.x, z: this.playerPos.z } : null)
+    );
 
     // Restore saved Naraka camera sensitivity & graphics quality preference
     try {

@@ -25,7 +25,7 @@ export interface LandmarkBuild {
 type Vec3 = readonly [number, number, number];
 
 /** Collects coloured primitives and bakes them into one opaque mesh plus one glowing mesh. */
-class PartKit {
+export class PartKit {
   private readonly solid: THREE.BufferGeometry[] = [];
   private readonly lit: THREE.BufferGeometry[] = [];
   readonly solids: PrefabSolid[] = [];

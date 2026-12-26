@@ -11,6 +11,8 @@ export interface CloudPuff {
 
 export interface CloudSea {
   mesh: THREE.Mesh;
+  /** Shifts the whole bank; the horizon clouds travel with the player. */
+  offset: THREE.Vector2;
   setLight: (sun: THREE.Color, level: number, haze: THREE.Color) => void;
   dispose: () => void;
 }
@@ -29,6 +31,7 @@ export function createCloudSea(puffs: readonly CloudPuff[], palette: ZonePalette
 
   const uniforms = {
     uTime: sharedStyleUniforms.uTime,
+    uOffset: { value: new THREE.Vector2() },
     uLight: { value: new THREE.Color(palette.color) },
     uShade: { value: new THREE.Color(palette.shade) },
     uHaze: { value: new THREE.Color(palette.color) },
@@ -38,13 +41,14 @@ export function createCloudSea(puffs: readonly CloudPuff[], palette: ZonePalette
     vertexShader: /* glsl */ `
       attribute vec4 aPuff;
       uniform float uTime;
+      uniform vec2 uOffset;
       varying vec2 vUv;
       varying float vSeed;
       varying float vFade;
       void main() {
         vUv = uv;
         vSeed = fract(aPuff.x * 0.137 + aPuff.z * 0.071);
-        vec3 centre = aPuff.xyz;
+        vec3 centre = aPuff.xyz + vec3(uOffset.x, 0.0, uOffset.y);
         centre.x += sin(uTime * 0.02 + vSeed * 6.28) * 18.0;
         vec4 mv = viewMatrix * vec4(centre, 1.0);
         float d = -mv.z;
@@ -90,6 +94,7 @@ export function createCloudSea(puffs: readonly CloudPuff[], palette: ZonePalette
   const shade = new THREE.Color(palette.shade);
   return {
     mesh,
+    offset: uniforms.uOffset.value,
     setLight: (sun, level, haze) => {
       uniforms.uLight.value.copy(light).multiply(sun).multiplyScalar(level);
       uniforms.uShade.value.copy(shade).multiplyScalar(level * 0.9);

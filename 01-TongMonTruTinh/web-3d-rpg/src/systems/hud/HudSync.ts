@@ -73,7 +73,7 @@ export class HudSync {
         this.app.world.waypoints,
         this.app.world.zonePortals,
         this.app.enemies.pendingSpawns,
-        this.app.world.isOpenWorld ? this.app.questWorld.getMarkers() : []
+        this.app.world.isOpenWorld ? this.app.questWorld.getMapMarkers() : []
       );
     }
   }

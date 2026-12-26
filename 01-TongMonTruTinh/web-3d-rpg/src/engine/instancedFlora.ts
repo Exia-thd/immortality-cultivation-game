@@ -14,7 +14,7 @@ export interface FloraPlacement {
   noCollider?: boolean;
 }
 
-interface SubMeshTemplate {
+export interface SubMeshTemplate {
   geometry: THREE.BufferGeometry;
   material: THREE.Material | THREE.Material[];
   localMatrix: THREE.Matrix4;
@@ -164,13 +164,14 @@ export function createProgressiveChunkedFlora(
   placements: readonly FloraPlacement[],
   resolvePrototype: (key: string) => THREE.Object3D | null,
   chunkSize = 160,
-  impostors: FloraImpostors | null = null
+  impostors: FloraImpostors | null = null,
+  /** Shared between the tiles of one zone so each plant is prepared only once. */
+  templateCache = new Map<string, SubMeshTemplate[]>()
 ): ProgressiveChunkedFlora {
   const rootGroup = new THREE.Group();
   rootGroup.name = 'ProgressiveChunkedFlora';
 
   const chunkMap = new Map<string, FloraChunkRecord>();
-  const templateCache = new Map<string, SubMeshTemplate[]>();
 
   for (const p of placements) {
     const isHorizon =
@@ -361,7 +362,6 @@ export function createProgressiveChunkedFlora(
         c.built?.dispose();
         c.built = null;
       }
-      templateCache.clear();
     },
   };
 }

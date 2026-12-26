@@ -655,7 +655,7 @@ describe('Thanh Van Bi Canh 3D - Core RPG Engine & Transforming Hengdao', () => 
     expect(clamped.position.y).toBeGreaterThanOrEqual(groundAtCam + 0.57);
   });
 
-  it('generates 6 distinct 2,000m x 2,000m Open Zones with compass-symmetric portals, separated Boss plateaus, dual Male/Female Elders & 6 walkable sky islands', () => {
+  it('generates 6 distinct 6 km Open Zones with compass-symmetric portals, separated Boss plateaus, dual Male/Female Elders & 6 walkable sky islands', () => {
     expect(OPEN_WORLD_REGIONS.length).toBe(6);
     expect(OPEN_ZONE_HALF_SIZE).toBeGreaterThanOrEqual(1000);
 
@@ -671,7 +671,7 @@ describe('Thanh Van Bi Canh 3D - Core RPG Engine & Transforming Hengdao', () => 
       expect(bp.mapId).toBe(0);
       expect(bp.zoneId).toBe(region.id);
       expect(bp.portals.length).toBeGreaterThanOrEqual(2);
-      expect(bp.waypoints.length).toBe(bp.plateaus.length + 1);
+      expect(bp.waypoints.length).toBe(bp.plateaus.length + 1 + bp.villages.length);
       expect(bp.plateaus.length).toBeGreaterThanOrEqual(4);
       expect(bp.floatingIslands.length).toBeGreaterThanOrEqual(2);
       totalPlateaus += bp.plateaus.length;

@@ -268,10 +268,17 @@ export function sanitizeQuestProgress(raw: unknown): QuestProgressState {
   const out = createNewGameProgress();
   if (!isPlainRecord(raw)) return out;
   const journal = isPlainRecord(raw.journal) ? raw.journal : {};
+  if (isPlainRecord(journal.numbers)) {
+    for (const [k, v] of Object.entries(journal.numbers).slice(0, 2000)) {
+      if (isSafeKey(k)) out.journal.numbers[k] = clampNum(v, -1e9, 1e9, 0);
+    }
+  }
   let pinned = 0;
-  for (const [id, def] of Object.entries(QUEST_DEFS)) {
-    const r = isPlainRecord(journal.quests) ? journal.quests[id] : undefined;
-    if (!isPlainRecord(r)) continue;
+  for (const [id, r] of Object.entries(isPlainRecord(journal.quests) ? journal.quests : {})) {
+    const def = isSafeKey(id) ? QUEST_DEFS[id] : undefined;
+    if (!def || !isPlainRecord(r)) continue;
+    // A village quest is only ever the teller's current chapter, and only while it is being done.
+    if (def.transient && (r.status !== 'active' || def.prerequisites.some((p) => (out.journal.numbers[p.key] ?? 0) !== Number(p.expectedValue)))) continue;
     const status = (['active', 'completed', 'failed'] as const).find((s) => s === r.status);
     if (!status) continue;
     const prog = isPlainRecord(r.progress) ? r.progress : {};
@@ -291,12 +298,7 @@ export function sanitizeQuestProgress(raw: unknown): QuestProgressState {
     }
     out.journal.quests[id] = run;
   }
-  if (Array.isArray(journal.flags)) out.journal.flags = [...new Set(journal.flags.filter(isSafeKey))].slice(0, 500);
-  if (isPlainRecord(journal.numbers)) {
-    for (const [k, v] of Object.entries(journal.numbers).slice(0, 200)) {
-      if (isSafeKey(k)) out.journal.numbers[k] = clampNum(v, -1e9, 1e9, 0);
-    }
-  }
+  if (Array.isArray(journal.flags)) out.journal.flags = [...new Set(journal.flags.filter(isSafeKey))].slice(0, 2000);
   const items = isPlainRecord(raw.inventory) && isPlainRecord(raw.inventory.items) ? raw.inventory.items : {};
   for (const id of Object.keys(ITEMS) as ItemId[]) {
     const n = clampInt(items[id], 0, 9999, 0);

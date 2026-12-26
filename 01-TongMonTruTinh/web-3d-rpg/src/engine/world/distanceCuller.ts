@@ -46,7 +46,6 @@ export class DistanceCuller {
   private rebuild(): void {
     const known = new Map(this.entries.map((e) => [e.object, e]));
     this.childCount = this.group.children.length;
-    this.group.updateMatrixWorld(true);
     const box = new THREE.Box3();
     const size = new THREE.Vector3();
     this.entries = [];
@@ -57,6 +56,7 @@ export class DistanceCuller {
         continue;
       }
       if (!isCullable(object)) continue;
+      object.updateWorldMatrix(true, true);
       box.setFromObject(object);
       if (box.isEmpty()) continue;
       const extent = box.getSize(size).length();

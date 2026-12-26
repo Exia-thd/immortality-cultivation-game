@@ -1,0 +1,141 @@
+import type { LandmarkPrefabId, LandmarkSpec } from '../data/zones/types';
+import type { L10n } from './quest/questTypes';
+import type { OpenWorldRegionId } from './openWorldGenerator';
+import { getZoneVillages, hash2, WILD_FULL, wildRoadDistance } from './wilds';
+
+export type WildSiteKind = 'camp' | 'gold_camp' | 'miniboss' | 'rare_herb' | 'hidden_chest' | 'trial_lamps' | 'trial_rings' | 'landmark';
+
+export interface WildSite {
+  id: string;
+  kind: WildSiteKind;
+  x: number;
+  z: number;
+  /** 0..1, stable per site; drives small variations. */
+  roll: number;
+}
+
+const CELL = 215;
+const VILLAGE_CLEARANCE = 135;
+const LANDMARKS_PER_ZONE = 12;
+
+const SITE_TABLE: ReadonlyArray<readonly [until: number, kind: WildSiteKind]> = [
+  [0.5, 'camp'],
+  [0.58, 'gold_camp'],
+  [0.62, 'miniboss'],
+  [0.67, 'rare_herb'],
+  [0.73, 'hidden_chest'],
+  [0.755, 'trial_lamps'],
+  [0.78, 'trial_rings'],
+];
+
+/** Dry, fairly level spot for something to stand on. */
+export function isBuildable(height: (x: number, z: number) => number, x: number, z: number, reach = 7, maxDrop = 4.5): boolean {
+  const h = height(x, z);
+  if (h < 0.2) return false;
+  for (const [dx, dz] of [[reach, 0], [-reach, 0], [0, reach], [0, -reach]] as const) {
+    const near = height(x + dx, z + dz);
+    if (near < -0.4 || Math.abs(near - h) > maxDrop) return false;
+  }
+  return true;
+}
+
+/** Everything worth walking to in the wilds. Same zone, same answer, every time. */
+export function generateWildSites(zoneId: OpenWorldRegionId, radius: number, height: (x: number, z: number) => number): WildSite[] {
+  const villages = getZoneVillages(zoneId);
+  const seed = 9100 + zoneId.length * 131 + zoneId.charCodeAt(0) * 17;
+  const sites: WildSite[] = [];
+  const reach = Math.ceil(radius / CELL);
+  const open: WildSite[] = [];
+  for (let ix = -reach; ix <= reach; ix++) {
+    for (let iz = -reach; iz <= reach; iz++) {
+      for (let attempt = 0; attempt < 4; attempt++) {
+        const x = Math.round((ix + 0.15 + hash2(ix, iz, seed + attempt * 7) * 0.7) * CELL);
+        const z = Math.round((iz + 0.15 + hash2(ix, iz, seed + attempt * 7 + 1) * 0.7) * CELL);
+        const dist = Math.hypot(x, z);
+        if (dist < WILD_FULL || dist > radius - 70) continue;
+        if (villages.some((v) => Math.hypot(v.x - x, v.z - z) < VILLAGE_CLEARANCE)) continue;
+        if (wildRoadDistance(zoneId, x, z) < 24 || !isBuildable(height, x, z)) continue;
+        const roll = hash2(ix, iz, seed + 40);
+        const kind = SITE_TABLE.find(([until]) => roll < until)?.[1];
+        const site: WildSite = { id: `w${ix + reach}x${iz + reach}`, kind: kind ?? 'landmark', x, z, roll: hash2(ix, iz, seed + 41) };
+        (kind ? sites : open).push(site);
+        break;
+      }
+    }
+  }
+  // Spread the great landmarks out: take the unused spots that lie farthest from each other.
+  const picked: WildSite[] = [];
+  while (picked.length < LANDMARKS_PER_ZONE && open.length > 0) {
+    let best = 0;
+    let bestScore = -1;
+    open.forEach((s, i) => {
+      const near = Math.min(1600, ...picked.map((p) => Math.hypot(p.x - s.x, p.z - s.z)));
+      if (near + s.roll > bestScore) {
+        bestScore = near + s.roll;
+        best = i;
+      }
+    });
+    picked.push(...open.splice(best, 1));
+  }
+  // What is left still gets a small camp often enough that no stretch of land is empty.
+  for (const s of open) if (s.roll < 0.45) sites.push({ ...s, kind: 'camp' });
+  return [...sites, ...picked];
+}
+
+const ZONE_PREFABS: Record<OpenWorldRegionId, readonly LandmarkPrefabId[]> = {
+  sanctuary: ['sword_pagoda', 'elder_pine', 'giant_sword'],
+  bamboo_forest: ['jade_pagoda', 'bamboo_gate', 'sunken_bell'],
+  peach_valley: ['moon_pavilion', 'great_sakura', 'fox_shrine'],
+  snow_peaks: ['ice_spire', 'frost_pagoda', 'frozen_dragon'],
+  volcanic_basin: ['magma_forge', 'obsidian_spire', 'broken_gate'],
+  thunder_ruins: ['thunder_pillar', 'storm_pagoda', 'fallen_sword'],
+};
+
+const PREFAB_NOUN: Record<LandmarkPrefabId, L10n> = {
+  sword_pagoda: { vi: 'Kiếm Tháp', en: 'Sword Pagoda' },
+  elder_pine: { vi: 'Cổ Tùng', en: 'Elder Pine' },
+  giant_sword: { vi: 'Cự Kiếm', en: 'Great Sword' },
+  jade_pagoda: { vi: 'Ngọc Tháp', en: 'Jade Pagoda' },
+  bamboo_gate: { vi: 'Trúc Môn', en: 'Bamboo Gate' },
+  sunken_bell: { vi: 'Chuông Chìm', en: 'Sunken Bell' },
+  moon_pavilion: { vi: 'Nguyệt Đình', en: 'Moon Pavilion' },
+  great_sakura: { vi: 'Đại Anh Đào', en: 'Great Cherry' },
+  fox_shrine: { vi: 'Miếu Hồ Ly', en: 'Fox Shrine' },
+  ice_spire: { vi: 'Băng Trụ', en: 'Ice Spire' },
+  frost_pagoda: { vi: 'Hàn Tháp', en: 'Frost Pagoda' },
+  frozen_dragon: { vi: 'Băng Long', en: 'Frozen Dragon' },
+  magma_forge: { vi: 'Lò Nham', en: 'Magma Forge' },
+  obsidian_spire: { vi: 'Hắc Diệu Trụ', en: 'Obsidian Spire' },
+  broken_gate: { vi: 'Tàn Môn', en: 'Broken Gate' },
+  thunder_pillar: { vi: 'Lôi Trụ Cổ', en: 'Thunder Pillar' },
+  storm_pagoda: { vi: 'Bão Tháp', en: 'Storm Pagoda' },
+  fallen_sword: { vi: 'Kiếm Gãy', en: 'Fallen Sword' },
+};
+
+const EPITHETS: readonly L10n[] = [
+  { vi: 'Lạc Nhật', en: 'of the Setting Sun' },
+  { vi: 'Cô Vân', en: 'of the Lone Cloud' },
+  { vi: 'Vọng Quy', en: 'of the Awaited Return' },
+  { vi: 'Thất Tinh', en: 'of Seven Stars' },
+  { vi: 'Vong Ngôn', en: 'of Forgotten Words' },
+  { vi: 'Đoạn Trần', en: 'of Severed Dust' },
+  { vi: 'Tịch Dương', en: 'of the Last Light' },
+  { vi: 'Hồi Âm', en: 'of the Echo' },
+  { vi: 'Thiên Nhai', en: 'of the World’s Edge' },
+  { vi: 'Bất Hối', en: 'of No Regret' },
+  { vi: 'Ngàn Dặm', en: 'of a Thousand Miles' },
+  { vi: 'Vô Danh', en: 'Without a Name' },
+];
+
+export function wildLandmark(zoneId: OpenWorldRegionId, site: WildSite, index: number): LandmarkSpec {
+  const prefab = ZONE_PREFABS[zoneId][index % 3];
+  const epithet = EPITHETS[index % EPITHETS.length];
+  return {
+    id: `lm-${zoneId}-${site.id}`,
+    name: { vi: `${PREFAB_NOUN[prefab].vi} ${epithet.vi}`, en: `${PREFAB_NOUN[prefab].en} ${epithet.en}` },
+    prefab,
+    x: site.x,
+    z: site.z,
+    rotY: site.roll * Math.PI * 2,
+  };
+}

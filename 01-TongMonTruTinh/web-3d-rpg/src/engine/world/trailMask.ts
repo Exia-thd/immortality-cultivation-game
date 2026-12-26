@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import type { PathSpec } from '../../data/zones/types';
 
-const SIZE = 1024;
+/** One texel per ~2.1 m of a 6.5 km world; a single 8-bit channel, so 9 MB. */
+const SIZE = 3072;
 
 export interface TrailNetwork {
   /** 0 away from any trail, 1 on its centre line. */

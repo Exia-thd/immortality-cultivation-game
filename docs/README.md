@@ -15,6 +15,7 @@ Thư mục này chứa review toàn cảnh game `01-TongMonTruTinh/web-3d-rpg` v
 | [03-PHASE-3-MAP-REWORK.md](03-PHASE-3-MAP-REWORK.md) | Mỗi zone 1 signature mechanic · 9,999 dungeon → 500 handcraft + roguelite | 2–4 tuần |
 | [04-PHASE-4-VISUAL-UNIFY.md](04-PHASE-4-VISUAL-UNIFY.md) | Toon shader · volumetric god rays · outfit filter preset | 1 tháng |
 | [05-PHASE-5-COMBAT-VFX.md](05-PHASE-5-COMBAT-VFX.md) | Sửa giật khung hình (đã xong) · làm lại hiệu ứng chiến đấu theo ngũ hành (đã xong) | — |
+| [06-PHASE-6-NEW-MAPS.md](06-PHASE-6-NEW-MAPS.md) | Đợt 1 đã xong: map rộng 6 km, 36 quest chính, 10.080 quest phụ · Đề xuất tiếp: 4 map mới, vẽ lại bản đồ, dungeon có đường vòng | — |
 | [BENCHMARK-REFERENCE-GAMES.md](BENCHMARK-REFERENCE-GAMES.md) | Phân tích chi tiết 7 game tham khảo và bài học áp dụng | — |
 | [TECH-DEBT-INVENTORY.md](TECH-DEBT-INVENTORY.md) | Danh sách nợ kỹ thuật cụ thể theo file · dòng · severity | — |
 
@@ -47,3 +48,5 @@ Prompt copy-paste để chạy từng bước bằng Claude Code: [PROMPTS.md](P
 | 2026-12-26 | Phase 5.1–5.2: nền tảng hiệu ứng nét mực, chém và trúng đòn theo nguyên tố, sửa animation chém bị cắt |
 | 2026-12-26 | Phase 5.3: 159 kỹ năng ra đúng nguyên tố, sét chỉ còn ở hệ Lôi, giảm khựng khi đánh lần đầu |
 | 2026-12-26 | Phase 5.4–5.6: 36 tuyệt kỹ mới, cảnh báo đỏ/xanh theo địa hình, mức hiệu ứng trong menu, chữ sát thương hết gây khựng |
+| 2026-12-26 | Thêm đề xuất Phase 6: địa hình riêng cho 6 vùng, 4 map mới, bản đồ thủy mặc, động thiên, dungeon có đường vòng |
+| 2026-12-26 | Phase 6 đợt 1: 6 vùng rộng 6 km với 48 thôn, 36 quest chính (vàng), 10.080 quest phụ (xanh) |

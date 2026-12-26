@@ -1,4 +1,9 @@
 import * as THREE from 'three';
+import { MAIN_COLOR, questColor, SIDE_COLOR } from '../core/quest/questColors';
+import type { QuestType } from '../core/quest/questTypes';
+import type { EliteAffix } from '../core/types';
+import type { EnemySpawnBlueprint } from '../core/worldTypes';
+import { getZoneVillagers } from '../data/quests/village/villagers';
 import { disposeSkeletons } from '../engine/disposal';
 import { mergeRigidParts } from '../engine/world/staticBatcher';
 import { tr } from '../core/i18n';
@@ -11,20 +16,31 @@ import type { CharacterModelKey } from '../data/assetManifest';
 import { createContactShadowMesh } from '../engine/stylizedShaders';
 import type { WorldBuildResult } from '../engine/worldTypes';
 import type { EnemyEntity } from './enemyController';
-import type { ObjectiveMarker, QuestOrchestrator } from './questOrchestrator';
+import type { ObjectiveMarker, QuestBadge, QuestOrchestrator } from './questOrchestrator';
+import { createQuestProp, disposeQuestProp } from './questProps';
 
 const ESCORT_MAX_HP = 100;
 const ESCORT_SPEED = 7.6;
 const ENCOUNTER_MIN_DIST = 200;
 const ENCOUNTER_CHANCE_PER_MINUTE = 0.15;
-const MAX_BEAMS = 3;
+const MAX_BEAMS = 4;
+/** Villagers are put into the scene when the player comes near and taken out again once well past. */
+const VILLAGER_PLACE_RADIUS = 170;
+const VILLAGER_REMOVE_RADIUS = 230;
 
 interface NpcInstance {
   spec: NpcPlacementSpec;
   root: THREE.Group;
   animator: CharacterAnimator | null;
   badge: THREE.Sprite;
-  badgeKind: '!' | '?' | null;
+  badgeLook: string;
+  streamed: boolean;
+}
+
+interface QuestProp {
+  targetId: string;
+  kind: 'clue' | 'incense';
+  root: THREE.Group;
 }
 
 interface HerbNode {
@@ -42,13 +58,20 @@ export interface QuestInteraction {
 export interface QuestWorldCallbacks {
   onTalk: (npc: NpcPlacementSpec) => void;
   onGatherHerb: (pos: THREE.Vector3) => void;
+  /** The player examined a `clue:` target. */
+  onExamine: (targetId: string, kind: 'clue' | 'incense', pos: THREE.Vector3) => void;
+  /** Enemies waiting to be streamed in; named foes are added here. */
+  pendingSpawns: () => EnemySpawnBlueprint[];
   onEscortArrived: () => void;
   onEscortLost: () => void;
 }
 
 export function getZoneNpcModelKeys(zoneId: OpenWorldRegionId): CharacterModelKey[] {
-  return NPCS.filter((n) => n.zoneId === zoneId && n.modelKey).map((n) => n.modelKey as CharacterModelKey);
+  const keys = [...NPCS.filter((n) => n.zoneId === zoneId), ...getZoneVillagers(zoneId)].flatMap((n) => n.modelKey ?? []);
+  return [...new Set<CharacterModelKey>(keys)];
 }
+
+const NEMESIS_AFFIXES: readonly EliteAffix[] = ['cuong_bao', 'thiet_giap', 'toc_hanh', 'huyet_thuc'];
 
 function createBadgeTexture(char: string, color: string): THREE.CanvasTexture {
   const c = document.createElement('canvas');
@@ -73,7 +96,10 @@ export class QuestWorld {
   private readonly npcs: NpcInstance[] = [];
   private readonly herbs: HerbNode[] = [];
   private readonly beams: THREE.Mesh[] = [];
-  private readonly badgeTex: Record<'!' | '?', THREE.CanvasTexture>;
+  private readonly props: QuestProp[] = [];
+  private readonly badgeTex: Record<string, THREE.CanvasTexture>;
+  private givers: Array<{ x: number; z: number; color: string; giver: true }> = [];
+  private giverTimer = 0;
   private world: WorldBuildResult | null = null;
   private zoneId: OpenWorldRegionId = 'sanctuary';
   private badgeTimer = 0;
@@ -87,13 +113,14 @@ export class QuestWorld {
     private readonly quests: QuestOrchestrator,
     private readonly cb: QuestWorldCallbacks
   ) {
-    this.badgeTex = { '!': createBadgeTexture('!', '#fbbf24'), '?': createBadgeTexture('?', '#7dd3fc') };
+    this.badgeTex = {};
+    for (const color of [MAIN_COLOR, SIDE_COLOR]) for (const kind of ['!', '?']) this.badgeTex[kind + color] = createBadgeTexture(kind, color);
     const beamGeo = new THREE.CylinderGeometry(0.45, 0.45, 60, 12, 1, true);
     beamGeo.translate(0, 30, 0);
     for (let i = 0; i < MAX_BEAMS; i++) {
       const beam = new THREE.Mesh(
         beamGeo,
-        new THREE.MeshBasicMaterial({ color: 0xfbbf24, transparent: true, opacity: 0.2, side: THREE.DoubleSide, depthWrite: false, blending: THREE.AdditiveBlending, fog: false })
+        new THREE.MeshBasicMaterial({ color: 0xfbbf24, transparent: true, opacity: 0.2, side: THREE.DoubleSide, depthWrite: false, fog: false })
       );
       beam.visible = false;
       this.beams.push(beam);
@@ -107,8 +134,11 @@ export class QuestWorld {
     this.npcs.length = 0;
     for (const h of this.herbs) this.group.remove(h.root);
     this.herbs.length = 0;
+    for (const p of this.props) this.removeProp(p);
+    this.props.length = 0;
     for (const b of this.beams) b.visible = false;
     this.markers = [];
+    this.givers = [];
     this.world = null;
   }
 
@@ -124,6 +154,7 @@ export class QuestWorld {
       for (const node of HERB_NODES) this.placeHerb(node.x, node.z);
     }
     this.badgeTimer = 0;
+    this.giverTimer = 0;
     this.hour = null;
   }
 
@@ -137,6 +168,11 @@ export class QuestWorld {
     return this.markers;
   }
 
+  /** Objectives plus everyone in the zone with a quest to give, for the radar and the map. */
+  getMapMarkers(): ReadonlyArray<{ x: number; z: number; color: string; giver?: boolean }> {
+    return [...this.givers, ...this.markers];
+  }
+
   findInteraction(playerPos: THREE.Vector3): QuestInteraction | null {
     let best: QuestInteraction | null = null;
     const consider = (distance: number, maxDist: number, label: string, action: () => void) => {
@@ -146,7 +182,14 @@ export class QuestWorld {
       if (!n.root.visible) continue;
       const name = tr(n.spec.name.vi, n.spec.name.en);
       const verb = n.spec.modelKey ? tr('Nói chuyện', 'Talk to') : tr('Xem', 'Read');
-      consider(playerPos.distanceTo(n.root.position), 3.2, `[E] ${verb} ${name}`, () => this.cb.onTalk(n.spec));
+      consider(playerPos.distanceTo(n.root.position), 3.2, `[E] ${verb} ${name}`, () => {
+        if (n.streamed) n.root.rotation.y = Math.atan2(playerPos.x - n.root.position.x, playerPos.z - n.root.position.z);
+        this.cb.onTalk(n.spec);
+      });
+    }
+    for (const p of this.props) {
+      const label = p.kind === 'incense' ? tr('[E] Thắp hương', '[E] Light incense') : tr('[E] Xem xét', '[E] Examine');
+      consider(playerPos.distanceTo(p.root.position), 3.4, label, () => this.cb.onExamine(p.targetId, p.kind, p.root.position));
     }
     for (const h of this.herbs) {
       if (!h.root.visible) continue;
@@ -173,7 +216,10 @@ export class QuestWorld {
     this.badgeTimer -= dt;
     if (this.badgeTimer <= 0) {
       this.badgeTimer = 0.4;
-      this.refreshBadgesAndMarkers();
+      this.streamVillagers(playerPos);
+      this.refreshBadgesAndMarkers(enemies);
+      this.refreshProps();
+      this.refreshNemeses(enemies);
     }
     for (let i = 0; i < this.beams.length; i++) {
       const m = this.markers[i];
@@ -184,30 +230,145 @@ export class QuestWorld {
       // Keep the shaft readable from afar without filling the screen up close.
       const width = Math.min(5, 1 + dist / 90);
       beam.scale.set(width, 1, width);
-      (beam.material as THREE.MeshBasicMaterial).opacity = 0.16 + Math.sin(elapsed * 2.2) * 0.04;
+      (beam.material as THREE.MeshBasicMaterial).opacity = 0.3 + Math.sin(elapsed * 2.2) * 0.06;
     }
 
     this.updateEscort(dt, playerPos, enemies);
     this.updateEncounter(dt, playerPos);
   }
 
-  private refreshBadgesAndMarkers(): void {
+  /** One villager at most per call, so walking into a village never costs a frame. */
+  private streamVillagers(playerPos: THREE.Vector3): void {
+    for (let i = this.npcs.length - 1; i >= 0; i--) {
+      const n = this.npcs[i];
+      if (!n.streamed || Math.hypot(n.spec.x - playerPos.x, n.spec.z - playerPos.z) < VILLAGER_REMOVE_RADIUS) continue;
+      this.removeNpc(n);
+      this.npcs.splice(i, 1);
+    }
+    let next: NpcPlacementSpec | null = null;
+    let nextDist = VILLAGER_PLACE_RADIUS;
+    for (const spec of getZoneVillagers(this.zoneId)) {
+      const d = Math.hypot(spec.x - playerPos.x, spec.z - playerPos.z);
+      if (d >= nextDist || this.findNpc(spec.id)) continue;
+      next = spec;
+      nextDist = d;
+    }
+    if (next) this.placeNpc(next, next.x, next.z, true);
+  }
+
+  /** Places what active quests want examined in this zone and clears away what is done with. */
+  private refreshProps(): void {
+    const wanted = new Map<string, { kind: 'clue' | 'incense'; x: number; z: number; type: QuestType }>();
+    for (const def of this.quests.activeQuests()) {
+      const obj = this.quests.currentObjective(def.id);
+      if (obj?.spec.kind !== 'interact' || !obj.spec.targetId.startsWith('clue:') || obj.marker?.zoneId !== this.zoneId) continue;
+      wanted.set(obj.spec.targetId, { kind: obj.spec.prop ?? 'clue', x: obj.marker.x, z: obj.marker.z, type: def.type });
+    }
+    for (let i = this.props.length - 1; i >= 0; i--) {
+      if (wanted.delete(this.props[i].targetId)) continue;
+      this.removeProp(this.props[i]);
+      this.props.splice(i, 1);
+    }
+    for (const [targetId, w] of wanted) {
+      const root = createQuestProp(w.kind, questColor(w.type));
+      root.position.set(w.x, this.world!.getGroundHeight(w.x, w.z), w.z);
+      this.group.add(root);
+      this.props.push({ targetId, kind: w.kind, root });
+    }
+  }
+
+  private removeProp(p: QuestProp): void {
+    this.group.remove(p.root);
+    disposeQuestProp(p.root);
+  }
+
+  /** Keeps each named foe an active quest is after waiting at its marker, and no others. */
+  private refreshNemeses(enemies: readonly EnemyEntity[]): void {
+    const pending = this.cb.pendingSpawns();
+    const wanted = new Set<string>();
+    for (const def of this.quests.activeQuests()) {
+      const obj = this.quests.currentObjective(def.id);
+      if (obj?.spec.kind !== 'kill' || !obj.spec.tag?.startsWith('nemesis:') || obj.marker?.zoneId !== this.zoneId) continue;
+      const id = obj.spec.tag;
+      wanted.add(id);
+      if (pending.some((sp) => sp.id === id) || enemies.some((e) => e.id === id && e.state !== 'dead')) continue;
+      const { x, z } = obj.marker;
+      // As strong as the demons living around there, only more so.
+      let base: EnemySpawnBlueprint | null = null;
+      let baseDist = Infinity;
+      for (const sp of this.world!.blueprint.enemySpawns) {
+        if (sp.kind === 'boss' || sp.kind === 'miniboss' || sp.eliteAffix) continue;
+        const d = Math.hypot(sp.x - x, sp.z - z);
+        if (d < baseDist) [base, baseDist] = [sp, d];
+      }
+      if (!base) continue;
+      const foe = obj.spec.foe;
+      pending.push({
+        ...base,
+        id,
+        x,
+        z,
+        hpScale: base.hpScale * (def.type === 'main' ? 3 : 2.2),
+        atkScale: base.atkScale * 1.15,
+        rewardScale: base.rewardScale * 2,
+        eliteAffix: NEMESIS_AFFIXES[id.length % NEMESIS_AFFIXES.length],
+        customName: foe ? tr(foe.vi, foe.en) : undefined,
+      });
+    }
+    for (let i = pending.length - 1; i >= 0; i--) {
+      if (pending[i].id.startsWith('nemesis:') && !wanted.has(pending[i].id)) pending.splice(i, 1);
+    }
+  }
+
+  /** A hunt whose camp is already empty points at the nearest demons left instead. */
+  private redirectHunts(enemies: readonly EnemyEntity[]): void {
+    const pending = this.cb.pendingSpawns();
+    for (const m of this.markers) {
+      const spec = m.questId ? this.quests.currentObjective(m.questId)?.spec : undefined;
+      if (m.via || !spec || !(spec.kind === 'collect' && spec.itemId === 'yeu_dan_ha') && !(spec.kind === 'kill' && !spec.tag && !spec.enemyKind)) continue;
+      let best: { x: number; z: number } | null = null;
+      let bestDist = Infinity;
+      const consider = (x: number, z: number): void => {
+        const d = Math.hypot(x - m.x, z - m.z);
+        if (d < bestDist) [best, bestDist] = [{ x, z }, d];
+      };
+      for (const sp of pending) consider(sp.x, sp.z);
+      for (const e of enemies) if (e.state !== 'dead') consider(e.position.x, e.position.z);
+      if (best && bestDist > 40) Object.assign(m, best);
+    }
+  }
+
+  private refreshBadgesAndMarkers(enemies: readonly EnemyEntity[]): void {
     for (const n of this.npcs) {
-      const kind = n.spec.id === ENCOUNTER_NPC_ID ? '!' : this.quests.npcBadge(n.spec.id);
-      if (kind === n.badgeKind) continue;
-      n.badgeKind = kind;
-      n.badge.visible = kind !== null;
-      if (kind) n.badge.material.map = this.badgeTex[kind];
+      const badge: QuestBadge | null = n.spec.id === ENCOUNTER_NPC_ID ? { kind: '!', type: 'encounter' } : this.quests.npcBadge(n.spec.id);
+      const look = badge ? badge.kind + questColor(badge.type) : '';
+      if (look === n.badgeLook) continue;
+      n.badgeLook = look;
+      n.badge.visible = badge !== null;
+      if (badge) n.badge.material.map = this.badgeTex[look];
       n.badge.material.needsUpdate = true;
     }
     this.markers = this.quests.pinnedMarkers(this.zoneId);
+    const guide = this.quests.guideMarker(this.zoneId);
+    if (guide) this.markers.push(guide);
+    this.redirectHunts(enemies);
+    this.giverTimer -= 0.4;
+    if (this.giverTimer <= 0) {
+      this.giverTimer = 2;
+      this.givers = [...getZoneNpcs(this.zoneId).filter((n) => this.quests.meets(n.when)), ...getZoneVillagers(this.zoneId)].flatMap((n) => {
+        const badge = this.quests.npcBadge(n.id);
+        return badge?.kind === '!' ? [{ x: n.x, z: n.z, color: questColor(badge.type), giver: true as const }] : [];
+      });
+    }
     const encounter = this.findNpc(ENCOUNTER_NPC_ID);
     if (encounter && this.quests.isActive(ENCOUNTER_QUEST_ID)) {
-      this.markers.unshift({ questId: ENCOUNTER_QUEST_ID, zoneId: this.zoneId, x: encounter.root.position.x, z: encounter.root.position.z });
+      this.markers.unshift({ questId: ENCOUNTER_QUEST_ID, zoneId: this.zoneId, x: encounter.root.position.x, z: encounter.root.position.z, type: 'encounter', color: SIDE_COLOR });
     }
     this.beams.forEach((beam, i) => {
       const m = this.markers[i];
-      if (m) beam.position.set(m.x, this.world!.getGroundHeight(m.x, m.z), m.z);
+      if (!m) return;
+      beam.position.set(m.x, this.world!.getGroundHeight(m.x, m.z), m.z);
+      (beam.material as THREE.MeshBasicMaterial).color.set(m.color);
     });
   }
 
@@ -285,7 +446,7 @@ export class QuestWorld {
     return this.npcs.find((n) => n.spec.id === id);
   }
 
-  private placeNpc(spec: NpcPlacementSpec, x: number, z: number): void {
+  private placeNpc(spec: NpcPlacementSpec, x: number, z: number, streamed = false): void {
     const root = new THREE.Group();
     root.position.set(x, this.world!.getGroundHeight(x, z), z);
     root.rotation.y = spec.rotY;
@@ -300,12 +461,12 @@ export class QuestWorld {
     } else {
       root.add(createBountyBoard());
     }
-    const badge = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.badgeTex['!'], transparent: true, depthWrite: false }));
+    const badge = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.badgeTex[`!${SIDE_COLOR}`], transparent: true, depthWrite: false }));
     badge.scale.setScalar(0.7);
     badge.visible = false;
     root.add(badge);
     this.group.add(root);
-    this.npcs.push({ spec, root, animator, badge, badgeKind: null });
+    this.npcs.push({ spec, root, animator, badge, badgeLook: '', streamed });
   }
 
   private removeNpc(n: NpcInstance): void {

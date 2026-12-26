@@ -1,6 +1,8 @@
 import { ZONE_PALETTES, type ZonePalette } from '../data/zones/palettes';
 import { getMapScaling, mulberry32 } from './dungeonGenerator';
 import { ZONE_LAYOUTS } from '../data/zones';
+import { getWildHeight, getWildPaths, getZoneVillages, setWildGates, WILD_START, type VillageSpec } from './wilds';
+import { generateWildSites, isBuildable, wildLandmark, type WildSite } from './wildSites';
 import type { CampSpec, LandmarkSpec, PathSpec, PoiKind } from '../data/zones/types';
 import {
   AltarBlueprint,
@@ -23,8 +25,9 @@ import {
   MonsterModelKey,
 } from './types';
 
-export const OPEN_ZONE_HALF_SIZE = 1000; // Vast 2,000m x 2,000m Open Zone (~4x area, progressive 4x4 chunk streaming!)
-export const OPEN_ZONE_PLAYABLE_RADIUS = 900;
+export const OPEN_ZONE_HALF_SIZE = 3250;
+/** The hand-made heart fills the first 850 m; the streamed wilds (see wilds.ts) reach out to here. */
+export const OPEN_ZONE_PLAYABLE_RADIUS = 3000;
 export const WATER_LEVEL = -1.2;
 
 export type OpenWorldRegionId =
@@ -123,6 +126,7 @@ export interface OpenWorldRegion {
 }
 
 export interface OpenZoneBlueprint extends DungeonBlueprint {
+  villages: readonly VillageSpec[];
   isOpenWorld: true;
   seed: number;
   zoneId: OpenWorldRegionId;
@@ -351,6 +355,8 @@ export const ZONE_PORTALS: Record<OpenWorldRegionId, readonly ZonePortalBlueprin
 };
 
 /** Unique Regional Mountain Plateaus & Landmarks for each of the 6 Open Zones (ZERO copy-paste!) */
+setWildGates((zoneId) => ZONE_PORTALS[zoneId]);
+
 export function getZonePlateaus(zoneId: OpenWorldRegionId): PlateauSpec[] {
   return ZONE_LAYOUTS[zoneId].plateaus;
 }
@@ -575,12 +581,25 @@ function ridgedMountain(x: number, z: number, freq: number): number {
   return n1 * n1 * 0.6 + n2 * n2 * 0.4;
 }
 
+/** Ground height anywhere in the zone: the hand-made heart, the wilds around it and the outer rim. */
+export function getZoneTerrainHeight(zoneId: OpenWorldRegionId, x: number, z: number): number {
+  const dist = Math.hypot(x, z);
+  if (dist <= WILD_START) return getHeartHeight(zoneId, x, z);
+  let h = getWildHeight(zoneId, x, z, dist, (cx, cz) => getHeartHeight(zoneId, cx, cz));
+  if (dist > OPEN_ZONE_PLAYABLE_RADIUS - 22) {
+    // Capped: an uncapped quadratic grew into a 5 km wall that hid the sky from everywhere in the zone.
+    const rise = Math.min(1, (dist - (OPEN_ZONE_PLAYABLE_RADIUS - 22)) / 70);
+    h += rise * rise * (3 - 2 * rise) * (34 + ridgedMountain(x, z, 0.0085) * 46);
+  }
+  return h;
+}
+
 /**
- * Rich, scenic 3D terrain elevation for each 1,040m x 1,040m Open Zone!
+ * Terrain of the hand-made heart of a zone.
  * Distinct heightfield profiles, clean Safe Camp Plaza, smoothly graded Compass Roads,
  * 4 unique Elevated Temple/Boss Plateaus, winding Rivers with level Bridges & outer mountain rim.
  */
-export function getZoneTerrainHeight(zoneId: OpenWorldRegionId, x: number, z: number): number {
+function getHeartHeight(zoneId: OpenWorldRegionId, x: number, z: number): number {
   const distCenter = Math.hypot(x, z);
   const ridgeBig = ridgedMountain(x, z, 0.0085);
   const ridgeMed = ridgedMountain(x + 120, z - 85, 0.017);
@@ -688,14 +707,6 @@ export function getZoneTerrainHeight(zoneId: OpenWorldRegionId, x: number, z: nu
     }
   }
 
-  // 5. Monumental natural outer mountain ring beyond playable border
-  if (distCenter > OPEN_ZONE_PLAYABLE_RADIUS - 22) {
-    // Capped: an uncapped quadratic grew into a 5 km wall that hid the sky from everywhere in the zone.
-    const rimT = (distCenter - (OPEN_ZONE_PLAYABLE_RADIUS - 22)) / 70;
-    const rise = Math.min(1, rimT);
-    h += rise * rise * (3 - 2 * rise) * (34 + ridgeBig * 46 + ridgeMed * 10);
-  }
-
   return h;
 }
 
@@ -723,13 +734,51 @@ const ALTAR_LABELS = {
   crit: 'Tế Đàn Thiên Cơ (+25% Bạo Kích)',
 } as const;
 
-/** -1 near the camp and gates, 0 in the heartland, +1 on the frontier and around the World Boss. */
-export type DangerTier = -1 | 0 | 1;
+/** -1 near the camp and gates, 0 in the heartland, +1 in the wilds and around the World Boss, +2 on the far frontier. */
+const wildSiteCache = new Map<OpenWorldRegionId, readonly WildSite[]>();
+const wildLandmarkCache = new Map<OpenWorldRegionId, readonly LandmarkSpec[]>();
+
+/** The sites of a zone's wilds, shared by the world, the map and the quests. */
+export function getWildSites(zoneId: OpenWorldRegionId): readonly WildSite[] {
+  let list = wildSiteCache.get(zoneId);
+  if (!list) {
+    list = generateWildSites(zoneId, OPEN_ZONE_PLAYABLE_RADIUS, (x, z) => getZoneTerrainHeight(zoneId, x, z));
+    wildSiteCache.set(zoneId, list);
+  }
+  return list;
+}
+
+export function getWildLandmarks(zoneId: OpenWorldRegionId): readonly LandmarkSpec[] {
+  let list = wildLandmarkCache.get(zoneId);
+  if (!list) {
+    list = getWildSites(zoneId).filter((s) => s.kind === 'landmark').map((s, i) => wildLandmark(zoneId, s, i));
+    wildLandmarkCache.set(zoneId, list);
+  }
+  return list;
+}
+
+/** The nearest dry, level ground to a wanted point, searched in widening rings. */
+export function findDrySpot(zoneId: OpenWorldRegionId, x: number, z: number, minRing = 0): { x: number; z: number } {
+  const height = (px: number, pz: number): number => getZoneTerrainHeight(zoneId, px, pz);
+  for (let ring = minRing; ring < minRing + 30; ring++) {
+    const steps = ring === 0 ? 1 : 10;
+    for (let i = 0; i < steps; i++) {
+      const a = (i / steps) * Math.PI * 2 + ring * 0.7;
+      const px = Math.round(x + Math.cos(a) * ring * 7);
+      const pz = Math.round(z + Math.sin(a) * ring * 7);
+      if (Math.hypot(px, pz) < OPEN_ZONE_PLAYABLE_RADIUS - 60 && isBuildable(height, px, pz, 4, 3)) return { x: px, z: pz };
+    }
+  }
+  return { x: Math.round(x), z: Math.round(z) };
+}
+
+export type DangerTier = -1 | 0 | 1 | 2;
 
 const DANGER_SCALE: Record<DangerTier, { hp: number; atk: number; reward: number }> = {
   [-1]: { hp: 0.75, atk: 0.8, reward: 0.85 },
   0: { hp: 1, atk: 1, reward: 1 },
   1: { hp: 1.35, atk: 1.2, reward: 1.5 },
+  2: { hp: 1.7, atk: 1.35, reward: 2 },
 };
 
 export function getDangerTier(zoneId: OpenWorldRegionId, x: number, z: number): DangerTier {
@@ -737,11 +786,12 @@ export function getDangerTier(zoneId: OpenWorldRegionId, x: number, z: number): 
   if (boss && Math.hypot(x - boss.x, z - boss.z) < 150) return 1;
   if (Math.hypot(x, z) < 200) return -1;
   if (ZONE_PORTALS[zoneId].some((p) => Math.hypot(x - p.x, z - p.z) < 200)) return -1;
-  return Math.hypot(x, z) > 600 ? 1 : 0;
+  const dist = Math.hypot(x, z);
+  return dist > 2000 ? 2 : dist > 600 ? 1 : 0;
 }
 
 /**
- * Generates one lush 1,040m x 1,040m Open Zone blueprint with 3 clear sub-zones:
+ * Generates one open zone. The hand-made heart has 3 clear sub-zones, the wilds surround it:
  * 1) Safe Central Camp / Sanctuary (Spawn + Waypoint + Male/Female Elders + Healing Shrine)
  * 2) Valley & 3 Side Plateau Monster Camps + Sealed Chests + 2 Mini-Bosses
  * 3) Dedicated Elevated Boss Sanctum Plateau (World Boss clearly separated from Spawn!)
@@ -1054,6 +1104,102 @@ export function generateOpenZoneBlueprint(
     }
   });
 
+  // 9. The wilds: villages, camps, caches and landmarks beyond the hand-made heart.
+  const villages = getZoneVillages(zoneId);
+  for (const v of villages) {
+    waypoints.push({ id: `wp-${v.id}`, regionId: zoneId, name: v.name.vi, x: v.x + 9, z: v.z + 9, unlockedByDefault: false });
+    shrines.push({ id: `z-${zoneId}-shrine-v${v.index}`, x: v.x - 10, z: v.z - 9 });
+  }
+  const landmarks: LandmarkSpec[] = [...layout.landmarks];
+  const spawn = (id: string, x: number, z: number, kindIndex: number, elite: boolean): void => {
+    const danger = DANGER_SCALE[getDangerTier(zoneId, x, z)];
+    enemySpawns.push({
+      id,
+      kind: zone.mobPool[kindIndex % zone.mobPool.length],
+      zone: 'hall',
+      x,
+      z,
+      hpScale: scaling.hpScale * (0.9 + zone.tierLevel * 0.1) * danger.hp,
+      atkScale: scaling.atkScale * (0.9 + zone.tierLevel * 0.08) * danger.atk,
+      speedScale: scaling.speedScale,
+      cooldownScale: scaling.cooldownScale,
+      rewardScale: scaling.rewardScale * danger.reward,
+      eliteAffix: elite ? affixes[kindIndex % affixes.length] : undefined,
+    });
+  };
+  const sites = getWildSites(zoneId);
+  sites.forEach((site, i) => {
+    const id = `z-${zoneId}-${site.id}`;
+    const danger = DANGER_SCALE[getDangerTier(zoneId, site.x, site.z)];
+    if (site.kind === 'landmark') {
+      landmarks.push(wildLandmark(zoneId, site, landmarks.length - layout.landmarks.length));
+      return;
+    }
+    if (site.kind === 'camp' || site.kind === 'gold_camp') {
+      const gold = site.kind === 'gold_camp';
+      const count = gold ? 6 : 3 + Math.floor(site.roll * 3);
+      const guardIds: string[] = [];
+      for (let m = 0; m < count; m++) {
+        const a = (m / count) * Math.PI * 2 + site.roll * 6;
+        let d = 5 + (m % 2) * 2.2;
+        // The shore may reach the edge of a camp: step in until the ground is dry.
+        while (d > 1 && getZoneTerrainHeight(zoneId, site.x + Math.cos(a) * d, site.z + Math.sin(a) * d) < WATER_LEVEL + 0.7) d -= 1;
+        guardIds.push(`${id}-m${m}`);
+        spawn(`${id}-m${m}`, site.x + Math.cos(a) * d, site.z + Math.sin(a) * d, i + m, m === 0 && (gold || site.roll < 0.5));
+      }
+      // Two camps in five guard a cache; the others are just in the way.
+      if (gold || site.roll < 0.4) {
+        chests.push({
+          id: `${id}-chest`,
+          label: gold ? `Rương Bảo Vật Hoang Dã · ${zone.name}` : 'Rương Trại Hoang',
+          x: site.x,
+          z: site.z,
+          rotY: site.roll * 6,
+          isGold: gold,
+          grantsKey: false,
+          stoneReward: Math.round((gold ? 125 : 60) * scaling.rewardScale * danger.reward),
+          pillReward: gold ? 2 : 1,
+        });
+        campChests.push({ chestId: `${id}-chest`, guardIds });
+      }
+      return;
+    }
+    if (site.kind === 'miniboss') {
+      enemySpawns.push({
+        id,
+        kind: 'miniboss',
+        zone: 'hall',
+        x: site.x,
+        z: site.z,
+        hpScale: scaling.hpScale * 1.18 * danger.hp,
+        atkScale: scaling.atkScale * 1.08 * danger.atk,
+        speedScale: scaling.speedScale,
+        cooldownScale: scaling.cooldownScale,
+        rewardScale: scaling.rewardScale * 1.5 * danger.reward,
+        customName: `${zone.miniBossName} (Hoang Dã)`,
+        modelKeyOverride: zone.miniBossModel,
+      });
+      return;
+    }
+    pois.push({ id, kind: site.kind, x: site.x, z: site.z });
+    if (site.kind === 'hidden_chest') {
+      chests.push({
+        id: `${id}-chest`,
+        label: `Rương Ẩn · ${zone.name}`,
+        x: site.x,
+        z: site.z,
+        rotY: site.roll * 6,
+        isGold: true,
+        grantsKey: false,
+        stoneReward: Math.round(140 * scaling.rewardScale * danger.reward),
+        pillReward: 2,
+        hidden: true,
+      });
+    } else if (site.kind === 'rare_herb') {
+      for (let g = 0; g < 2; g++) spawn(`${id}-guard-${g}`, site.x + (g ? 6 : -6), site.z + 4, i + g, g === 0);
+    }
+  });
+
   const dungeonPortalPos = zoneId === 'sanctuary' ? { x: 0, z: -20 } : null;
   const primaryElder = elders[0];
   const playerSpawn = zoneId === 'sanctuary' ? { x: 0, z: 12 } : { x: 0, z: 22 };
@@ -1071,9 +1217,10 @@ export function generateOpenZoneBlueprint(
     elders,
     dungeonPortalPos,
     campChests,
-    landmarks: layout.landmarks,
+    landmarks,
+    villages,
     pois,
-    paths: layout.paths,
+    paths: [...layout.paths, ...getWildPaths(zoneId)],
     mapId: 0,
     difficulty,
     biome,

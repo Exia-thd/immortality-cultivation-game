@@ -19,7 +19,7 @@ const LAYERS: readonly RidgeLayer[] = [
 const SEGMENTS = 540;
 const ROWS = 9;
 
-/** Karst mountain ranges around the playable area, in the layered style of ink landscape painting. */
+/** Karst mountain ranges on the horizon, in the layered style of ink landscape painting. They travel with the player and hide the edge of the streamed ground. */
 export function createRidgeRing(seed: number, palette: ZonePalette): { mesh: THREE.Mesh; dispose: () => void } {
   const rng = mulberry32(seed + 7707);
   const positions: number[] = [];

@@ -1,4 +1,6 @@
 import type { QuestDef } from '../../core/quest/questTypes';
+import { MAIN_STORY, MAIN_STORY_FIRST } from './mainStory';
+import { getVillageQuest, isVillageQuestId } from './village/generator';
 
 export const TUTORIAL_QUEST_ID = 'main_nhap_mon';
 export const ENCOUNTER_QUEST_ID = 'enc_tu_si';
@@ -73,8 +75,9 @@ export const QUEST_LIST: readonly QuestDef[] = [
         marker: { zoneId: 'sanctuary', x: 0, z: -20 },
       },
     ],
-    rewards: { xp: 260, spiritStones: 120, pills: 2, items: [{ itemId: 'huyet_tinh', count: 1 }] },
+    rewards: { xp: 260, spiritStones: 120, pills: 2, items: [{ itemId: 'huyet_tinh', count: 1 }], startQuest: MAIN_STORY_FIRST },
   },
+  ...MAIN_STORY,
   {
     id: 'side_linh_thao',
     type: 'side',
@@ -321,4 +324,17 @@ export const QUEST_LIST: readonly QuestDef[] = [
   },
 ];
 
-export const QUEST_DEFS: Readonly<Record<string, QuestDef>> = Object.fromEntries(QUEST_LIST.map((q) => [q.id, q]));
+/**
+ * Every quest by id. The hand-written ones can be listed; the ten thousand village quests are worked out when their id
+ * is asked for, so they cost nothing until someone meets their teller.
+ */
+export const QUEST_DEFS: Readonly<Record<string, QuestDef>> = new Proxy<Record<string, QuestDef>>(
+  Object.fromEntries(QUEST_LIST.map((q) => [q.id, q])),
+  {
+    get: (known, key) => {
+      if (typeof key !== 'string') return undefined;
+      if (isVillageQuestId(key)) return getVillageQuest(key);
+      return Object.hasOwn(known, key) ? known[key] : undefined;
+    },
+  }
+);

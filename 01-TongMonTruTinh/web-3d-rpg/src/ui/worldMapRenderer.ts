@@ -3,6 +3,7 @@ import { ZONE_LAYOUTS } from '../data/zones';
 import { tr } from '../core/i18n';
 import {
   getOpenWorldRegion,
+  getWildLandmarks,
   getZoneBridges,
   getZoneFloatingIslands,
   getZonePlateaus,
@@ -16,6 +17,7 @@ import {
 } from '../core/openWorldGenerator';
 import { DungeonBlueprint } from '../core/worldTypes';
 import { WaypointInstance } from '../engine/worldTypes';
+import { getWildPaths, getZoneVillages } from '../core/wilds';
 
 export type WorldMapViewLevel = 'world' | 'region' | 'realm';
 
@@ -34,7 +36,7 @@ export interface WorldMapRadarData {
   chests?: readonly { position: THREE.Vector3; opened: boolean; hidden?: boolean }[];
   shrines?: readonly { position: THREE.Vector3; used: boolean }[];
   elders?: readonly { position: THREE.Vector3; name: string }[];
-  questMarkers?: ReadonlyArray<{ x: number; z: number }>;
+  questMarkers?: ReadonlyArray<{ x: number; z: number; color?: string; giver?: boolean }>;
 }
 
 export interface MapHitTarget {
@@ -221,7 +223,7 @@ function getOrBuildRegionTerrainCanvas(zoneId: OpenWorldRegionId): HTMLCanvasEle
   const existing = regionTerrainCache.get(zoneId);
   if (existing) return existing;
 
-  const size = 440;
+  const size = 760;
   const off = document.createElement('canvas');
   off.width = size;
   off.height = size;
@@ -239,7 +241,12 @@ function getOrBuildRegionTerrainCanvas(zoneId: OpenWorldRegionId): HTMLCanvasEle
   const waterColor = new THREE.Color(
     zone.liquidStyle === 'lava' ? 0xf97316 : zone.liquidStyle === 'ice' ? 0xbae6fd : 0x0ea5e9
   );
-  const c = new THREE.Color();
+  const c = new THREE.Color(0, 0, 0);
+  const water = new THREE.Color();
+  const heights = new Float32Array(size * size);
+  for (let py = 0; py < size; py++) {
+    for (let px = 0; px < size; px++) heights[py * size + px] = getZoneTerrainHeight(zoneId, (px - half) * worldPerPx, (py - half) * worldPerPx);
+  }
 
   for (let py = 0; py < size; py++) {
     const wz = (py - half) * worldPerPx;
@@ -252,26 +259,30 @@ function getOrBuildRegionTerrainCanvas(zoneId: OpenWorldRegionId): HTMLCanvasEle
         continue;
       }
 
-      const h = getZoneTerrainHeight(zoneId, wx, wz);
-      const isLiquid =
-        zone.liquidStyle !== 'none' &&
-        (h < WATER_LEVEL - 0.05 || (dist < 410 && getZoneRiverDistance(zoneId, wx, wz) < 18));
+      const h = heights[py * size + px];
+      // 0 land .. 1 water, blended over about a pixel so shores stay smooth when zoomed in.
+      let wet = 0;
+      if (zone.liquidStyle !== 'none') {
+        wet = (WATER_LEVEL - h) / 1.4 + 0.5;
+        if (dist < 420) wet = Math.max(wet, (18 - getZoneRiverDistance(zoneId, wx, wz)) / worldPerPx + 0.5);
+        wet = Math.max(0, Math.min(1, wet));
+      }
 
-      if (isLiquid) {
-        const depthT = Math.max(0, Math.min(1, (WATER_LEVEL - h) / 2.4));
-        c.copy(waterColor).multiplyScalar(1.05 - depthT * 0.34);
-      } else {
+      if (wet < 1) {
         // Elevation shading + contour bands for authentic Wuxia topographic map feel!
-        const elevT = Math.max(0, Math.min(1, (h + 2) / 34));
+        const elevT = Math.max(0, Math.min(1, (h + 2) / 58));
         c.copy(baseColor).lerp(accentColor, elevT * 0.65);
         if (elevT > 0.62) c.lerp(peakColor, (elevT - 0.62) * 1.45);
         // Subtle hillshade from NW sunlight
-        const hx = getZoneTerrainHeight(zoneId, wx + 8, wz);
-        const hz = getZoneTerrainHeight(zoneId, wx, wz + 8);
-        const shade = Math.max(0.76, Math.min(1.22, 1.0 + ((h - hx) + (h - hz)) * 0.055));
-        // Topographic contour ring every 6m
-        const contour = Math.abs(((h + 60) % 6) - 3) < 0.18 ? 0.92 : 1.0;
-        c.multiplyScalar(shade * contour * 0.72);
+        const hx = heights[py * size + Math.min(size - 1, px + 1)];
+        const hz = heights[Math.min(size - 1, py + 1) * size + px];
+        const shade = Math.max(0.6, Math.min(1.35, 1.0 + (h - hx + (h - hz)) * 0.05));
+        c.multiplyScalar(shade * 0.72);
+      }
+      if (wet > 0) {
+        const depthT = Math.max(0, Math.min(1, (WATER_LEVEL - h) / 2.4));
+        water.copy(waterColor).multiplyScalar(1.05 - depthT * 0.34);
+        c.lerp(water, wet);
       }
 
       data[idx] = Math.min(255, Math.round(c.r * 255));
@@ -582,21 +593,25 @@ export function renderRegionDetailedMap(
     H * 0.5 + opts.panY + (my - H * 0.5) * opts.zoom,
   ];
 
+  // Symbols keep a readable size while the land under them grows.
+  const u = 1 / Math.max(1, Math.pow(opts.zoom, 0.82));
+  // The heart of the zone is crowded; its small labels appear once the player zooms in on it.
+  const showHeart = opts.zoom >= 2.4;
   const zone = getOpenWorldRegion(opts.zoneId);
   const terrainBmp = getOrBuildRegionTerrainCanvas(opts.zoneId);
   const drawSize = mapRadiusPx / 0.47;
 
-  // 1. Draw pre-rendered topographic terrain bitmap cleanly clipped inside the 900m boundary!
+  // 1. Draw pre-rendered topographic terrain bitmap cleanly clipped inside the zone boundary!
   ctx.save();
   ctx.beginPath();
   ctx.arc(cx, cy, mapRadiusPx, 0, Math.PI * 2);
   ctx.clip();
   ctx.drawImage(terrainBmp, cx - drawSize * 0.5, cy - drawSize * 0.5, drawSize, drawSize);
 
-  // Subtle range rings (300m / 600m)
+  // Subtle range rings (1 km / 2 km)
   ctx.strokeStyle = 'rgba(255, 255, 255, 0.1)';
   ctx.lineWidth = 1;
-  for (const r of [300, 600]) {
+  for (const r of [1000, 2000]) {
     ctx.beginPath();
     ctx.arc(cx, cy, r * scale, 0, Math.PI * 2);
     ctx.stroke();
@@ -605,7 +620,7 @@ export function renderRegionDetailedMap(
   // Compass Highways
   const portals = ZONE_PORTALS[opts.zoneId] ?? [];
   ctx.strokeStyle = 'rgba(235, 214, 175, 0.52)';
-  ctx.lineWidth = 4.2;
+  ctx.lineWidth = 4.2 * u;
   for (const p of portals) {
     ctx.beginPath();
     ctx.moveTo(cx, cy);
@@ -614,9 +629,9 @@ export function renderRegionDetailedMap(
   }
 
   ctx.strokeStyle = 'rgba(221, 199, 160, 0.42)';
-  ctx.lineWidth = 2;
-  ctx.setLineDash([6, 4]);
-  for (const path of ZONE_LAYOUTS[opts.zoneId].paths) {
+  ctx.lineWidth = 2 * u;
+  ctx.setLineDash([6 * u, 4 * u]);
+  for (const path of [...ZONE_LAYOUTS[opts.zoneId].paths, ...getWildPaths(opts.zoneId)]) {
     ctx.beginPath();
     path.forEach(([x, z], i) => (i ? ctx.lineTo(toMapX(x), toMapY(z)) : ctx.moveTo(toMapX(x), toMapY(z))));
     ctx.stroke();
@@ -632,8 +647,8 @@ export function renderRegionDetailedMap(
       ctx.fillStyle = '#ef4444';
       ctx.strokeStyle = '#fde047';
       ctx.lineWidth = 1;
-      const bw = Math.max(10, br.length * scale);
-      const bh = Math.max(5, br.width * scale);
+      const bw = Math.max(4 * u, br.length * scale);
+      const bh = Math.max(3 * u, br.width * scale);
       ctx.fillRect(-bw * 0.5, -bh * 0.5, bw, bh);
       ctx.strokeRect(-bw * 0.5, -bh * 0.5, bw, bh);
       ctx.restore();
@@ -649,7 +664,7 @@ export function renderRegionDetailedMap(
     ctx.strokeStyle = 'rgba(251, 191, 36, 0.42)';
     ctx.lineWidth = 1.4;
     ctx.beginPath();
-    ctx.arc(px, py, Math.max(10, pl.radius * scale), 0, Math.PI * 2);
+    ctx.arc(px, py, Math.max(4 * u, pl.radius * scale), 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
   }
@@ -663,28 +678,28 @@ export function renderRegionDetailedMap(
       ctx.strokeStyle = '#5eead4';
       ctx.lineWidth = 1.6;
       ctx.beginPath();
-      ctx.arc(ix, iy, Math.max(8, isl.radius * scale), 0, Math.PI * 2);
+      ctx.arc(ix, iy, Math.max(4 * u, isl.radius * scale), 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
       ctx.fillStyle = '#ccfbf1';
-      ctx.font = 'bold 10px sans-serif';
+      ctx.font = `bold ${10 * u}px sans-serif`;
       ctx.textAlign = 'center';
-      ctx.fillText('☁️ Tiên Đảo', ix, iy - 12);
+      if (showHeart) ctx.fillText('☁️ Tiên Đảo', ix, iy - 12 * u);
     }
   }
 
   ctx.textAlign = 'center';
-  for (const lm of ZONE_LAYOUTS[opts.zoneId].landmarks) {
+  for (const lm of [...getWildLandmarks(opts.zoneId), ...(showHeart ? ZONE_LAYOUTS[opts.zoneId].landmarks : [])]) {
     const lx = toMapX(lm.x);
     const ly = toMapY(lm.z);
     ctx.fillStyle = '#fde68a';
     ctx.beginPath();
-    ctx.moveTo(lx, ly - 9);
-    ctx.lineTo(lx + 5, ly + 5);
-    ctx.lineTo(lx - 5, ly + 5);
+    ctx.moveTo(lx, ly - 7 * u);
+    ctx.lineTo(lx + 4 * u, ly + 4 * u);
+    ctx.lineTo(lx - 4 * u, ly + 4 * u);
     ctx.fill();
-    ctx.font = 'bold 10px sans-serif';
-    ctx.fillText(tr(lm.name.vi, lm.name.en), lx, ly + 17);
+    ctx.font = `bold ${10 * u}px sans-serif`;
+    if (opts.zoom >= 1.6) ctx.fillText(tr(lm.name.vi, lm.name.en), lx, ly + 15 * u);
   }
 
   // Central Safe Plaza
@@ -692,7 +707,7 @@ export function renderRegionDetailedMap(
   ctx.strokeStyle = '#fbbf24';
   ctx.lineWidth = 1.8;
   ctx.beginPath();
-  ctx.arc(cx, cy, Math.max(10, 38 * scale), 0, Math.PI * 2);
+  ctx.arc(cx, cy, Math.max(5 * u, 38 * scale), 0, Math.PI * 2);
   ctx.fill();
   ctx.stroke();
 
@@ -704,40 +719,31 @@ export function renderRegionDetailedMap(
     ctx.strokeStyle = '#fb7185';
     ctx.lineWidth = 1.8;
     ctx.beginPath();
-    ctx.arc(bx, by, 14, 0, Math.PI * 2);
+    ctx.arc(bx, by, 9 * u, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
     ctx.fillStyle = '#ffe4e6';
-    ctx.font = 'bold 11px sans-serif';
+    ctx.font = `bold ${11 * u}px sans-serif`;
     ctx.textAlign = 'center';
-    ctx.fillText(`☠️ ${zone.bossName ?? 'BOSS'}`, bx, by - 18);
+    if (showHeart) ctx.fillText(`☠️ ${zone.bossName ?? 'BOSS'}`, bx, by - 14 * u);
   }
 
   // Live Chests & Shrines (when viewing current active zone)
   if (opts.isCurrentZone && opts.radarData) {
-    ctx.font = 'bold 22px sans-serif';
-    ctx.textAlign = 'center';
-    ctx.lineWidth = 4;
-    ctx.strokeStyle = '#451a03';
-    ctx.fillStyle = '#fde047';
-    for (const m of opts.radarData.questMarkers ?? []) {
-      ctx.strokeText('◆', toMapX(m.x), toMapY(m.z) + 7);
-      ctx.fillText('◆', toMapX(m.x), toMapY(m.z) + 7);
-    }
     if (opts.filters.chests && opts.radarData.chests) {
       ctx.fillStyle = '#fbbf24';
       for (const ch of opts.radarData.chests) {
         if (ch.opened || ch.hidden) continue;
         const x = toMapX(ch.position.x);
         const y = toMapY(ch.position.z);
-        ctx.fillRect(x - 3.5, y - 3.5, 7, 7);
+        ctx.fillRect(x - 2.5 * u, y - 2.5 * u, 5 * u, 5 * u);
       }
     }
     if (opts.filters.shrines && opts.radarData.shrines) {
       ctx.fillStyle = '#34d399';
       for (const sh of opts.radarData.shrines) {
         ctx.beginPath();
-        ctx.arc(toMapX(sh.position.x), toMapY(sh.position.z), 4.5, 0, Math.PI * 2);
+        ctx.arc(toMapX(sh.position.x), toMapY(sh.position.z), 3.2 * u, 0, Math.PI * 2);
         ctx.fill();
       }
     }
@@ -769,9 +775,19 @@ export function renderRegionDetailedMap(
               z: pl.z + 18,
               unlocked: opts.unlockedWaypoints.has(`wp-${opts.zoneId}-p${i + 1}`),
             })),
+            ...getZoneVillages(opts.zoneId).map((v) => ({
+              id: `wp-${v.id}`,
+              name: v.name.vi,
+              x: v.x + 9,
+              z: v.z + 9,
+              unlocked: opts.unlockedWaypoints.has(`wp-${v.id}`),
+            })),
           ];
 
     for (const wp of wpList) {
+      const isHeart = Math.hypot(wp.x, wp.z) < 900;
+      const isCentre = wp.id === `wp-${opts.zoneId}`;
+      if (isHeart && !isCentre && !showHeart) continue;
       const wx = toMapX(wp.x);
       const wy = toMapY(wp.z);
       const isHov = opts.hoveredId === wp.id;
@@ -779,8 +795,8 @@ export function renderRegionDetailedMap(
       ctx.save();
       ctx.fillStyle = wp.unlocked ? '#38bdf8' : '#f43f5e';
       ctx.strokeStyle = isHov ? '#fde047' : '#ffffff';
-      ctx.lineWidth = isHov ? 2.6 : 1.6;
-      const r = isHov ? 10 : 7.5;
+      ctx.lineWidth = (isHov ? 2.6 : 1.6) * u;
+      const r = (isHov ? 10 : 7.5) * u;
       ctx.beginPath();
       ctx.moveTo(wx, wy - r);
       ctx.lineTo(wx + r * 0.85, wy);
@@ -791,11 +807,11 @@ export function renderRegionDetailedMap(
       ctx.stroke();
 
       ctx.fillStyle = isHov ? '#fef08a' : '#e0f2fe';
-      ctx.font = isHov ? 'bold 11px sans-serif' : '600 10px sans-serif';
+      ctx.font = isHov ? `bold ${12 * u}px sans-serif` : `600 ${11 * u}px sans-serif`;
       ctx.textAlign = 'center';
       ctx.shadowColor = 'rgba(0, 0, 0, 0.92)';
       ctx.shadowBlur = 4;
-      ctx.fillText(wp.name.replace(/^.*?·\s*/, ''), wx, wy + r + 13);
+      ctx.fillText(wp.name.replace(/^.*?·\s*/, ''), wx, wy + r + 12 * u);
       ctx.restore();
 
       const [sx, sy] = toScreen(wx, wy);
@@ -807,7 +823,7 @@ export function renderRegionDetailedMap(
         zoneId: opts.zoneId,
         x: sx,
         y: sy,
-        radius: 15 * opts.zoom,
+        radius: 15 * u * opts.zoom,
         unlocked: wp.unlocked,
       });
     }
@@ -823,18 +839,18 @@ export function renderRegionDetailedMap(
     ctx.save();
     ctx.fillStyle = colHex;
     ctx.strokeStyle = isHov ? '#fde047' : '#ffffff';
-    ctx.lineWidth = isHov ? 2.8 : 1.8;
+    ctx.lineWidth = (isHov ? 2.8 : 1.8) * u;
     ctx.beginPath();
-    ctx.arc(px, py, isHov ? 10.5 : 8, 0, Math.PI * 2);
+    ctx.arc(px, py, (isHov ? 9 : 6) * u, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
 
     ctx.fillStyle = '#ffffff';
-    ctx.font = 'bold 11px sans-serif';
+    ctx.font = `bold ${10 * u}px sans-serif`;
     ctx.textAlign = 'center';
     ctx.shadowColor = 'rgba(0, 0, 0, 0.95)';
     ctx.shadowBlur = 5;
-    ctx.fillText(`🚪 ${p.label.replace(/^Cổng\s+/i, '')}`, Math.max(cx - mapRadiusPx + 75, Math.min(cx + mapRadiusPx - 75, px)), py < cy ? py + 22 : py - 14);
+    ctx.fillText(`🚪 ${p.label.replace(/^Cổng\s+/i, '')}`, Math.max(cx - mapRadiusPx + 75, Math.min(cx + mapRadiusPx - 75, px)), py < cy ? py - 11 * u : py + 17 * u);
     ctx.restore();
 
     const [sx, sy] = toScreen(px, py);
@@ -846,8 +862,31 @@ export function renderRegionDetailedMap(
       zoneId: p.toZone,
       x: sx,
       y: sy,
-      radius: 16 * opts.zoom,
+      radius: 14 * u * opts.zoom,
     });
+  }
+
+  // Quests go on top of waypoints and portals
+  if (opts.isCurrentZone && opts.radarData) {
+    ctx.textAlign = 'center';
+    ctx.lineWidth = 4 * u;
+    ctx.strokeStyle = '#0b1120';
+    // Three villagers share a well: from afar one sign above the village says enough.
+    const signs: Array<{ x: number; y: number }> = [];
+    for (const m of opts.radarData.questMarkers ?? []) {
+      const x = toMapX(m.x);
+      let y = toMapY(m.z) + 7 * u;
+      if (m.giver) {
+        y -= 14 * u;
+        if (signs.some((s) => Math.hypot(s.x - x, s.y - y) < 9 * u)) continue;
+        signs.push({ x, y });
+      }
+      const sign = m.giver ? '!' : '◆';
+      ctx.font = `900 ${(m.giver ? 17 : 22) * u}px sans-serif`;
+      ctx.fillStyle = m.color ?? '#fde047';
+      ctx.strokeText(sign, x, y);
+      ctx.fillText(sign, x, y);
+    }
   }
 
   // Player Live Arrow (if currently in this zone)
@@ -857,6 +896,7 @@ export function renderRegionDetailedMap(
     ctx.save();
     ctx.translate(px, py);
     ctx.rotate(-opts.radarData.playerYaw);
+    ctx.scale(u, u);
     ctx.fillStyle = '#ffffff';
     ctx.strokeStyle = '#0ea5e9';
     ctx.lineWidth = 2.4;

@@ -232,6 +232,8 @@ function settleQuest(
   run.completedAt = ctx.now;
   updates.push({ kind: 'completed', questId: def.id, rewards: def.rewards });
   for (const f of def.rewards.setFlags ?? []) setFlag(journal, f);
+  for (const n of def.rewards.addNumbers ?? []) journal.numbers[n.key] = (journal.numbers[n.key] ?? 0) + n.by;
+  if (def.transient) delete journal.quests[def.id];
   if (def.rewards.startQuest) updates.push(...startQuest(journal, def.rewards.startQuest, ctx, defs));
 }
 
