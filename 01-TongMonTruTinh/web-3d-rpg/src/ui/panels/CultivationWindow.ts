@@ -5,7 +5,7 @@ import { ATTR_INFO, MAX_ATTR } from '../../core/cultivation/attributes';
 import { DAILY_CHEST, DAILY_CHEST_ID, DAILY_PRIZE, dailyProgress, isDailyDone, type DailyTask } from '../../core/cultivation/daily';
 import { ATTR_IDS, ELIXIR_IDS, type AttrId, type CultivationState, type ElixirId } from '../../core/cultivation/state';
 import type { GearBonuses } from '../../core/equipment';
-import { getRealmLabel, tr } from '../../core/i18n';
+import { getRealmLabel, L, tr } from '../../core/i18n';
 import type { InventoryState, ItemId, L10n } from '../../core/quest/questTypes';
 import type { PlayerState } from '../../core/types';
 import { HANDBOOK } from '../../data/handbook';
@@ -39,7 +39,6 @@ export interface CultivationWindowInput {
   onClose(): void;
 }
 
-const L = (t: L10n): string => tr(t.vi, t.en);
 const pct = (v: number): string => `${Math.round(v * 1000) / 10}%`;
 
 const STAT_NAMES: Readonly<Partial<Record<keyof GearBonuses, L10n>>> = {

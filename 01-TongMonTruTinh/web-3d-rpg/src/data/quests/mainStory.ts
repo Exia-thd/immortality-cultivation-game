@@ -1,82 +1,15 @@
-import { findDrySpot, OPEN_WORLD_REGIONS, type OpenWorldRegionId } from '../../core/openWorldGenerator';
-import type { L10n, QuestDef, QuestObjective, QuestReward } from '../../core/quest/questTypes';
-import { getZoneVillages } from '../../core/wilds';
-import type { RealmIndex } from '../../core/types';
-import { ZONE_LAYOUTS } from '../zones';
-import { villagerId } from './village/villagers';
+import { OPEN_WORLD_REGIONS, type OpenWorldRegionId } from '../../core/openWorldGenerator';
+import type { QuestDef } from '../../core/quest/questTypes';
+import { HOME_ZONE_COUNT } from '../zones/far';
+import { FAR_BOOKS } from './farStory';
+import { boss, type Chapter, duel, dungeon, ELDER, head, hunt, look, practise, realm, t, talk } from './storySteps';
 
 /**
- * The yellow main story, "The Unfinished Sword": 36 chapters, six per zone, one after the other.
+ * The yellow main story. Book One, "The Unfinished Sword": 36 chapters, six for each of the first six zones.
  * It grows out of the stones already standing in the world: the sword the founder planted, the scar the Secret Realm
  * covers, the emperor who became two, and the owner who never came down for his blade.
+ * Book Two, "The Twelve Stitches", follows in farStory.ts: three chapters for each far zone.
  */
-
-const t = (vi: string, en: string): L10n => ({ vi, en });
-type Line = readonly [vi: string, en: string];
-type Step = (questId: string, index: number) => QuestObjective;
-type Place = string | { village: number } | { x: number; z: number };
-
-/** Worked out on first use: finding dry ground needs the finished terrain. */
-function lazyMarker(zoneId: OpenWorldRegionId, place: Place, reach: number): () => { zoneId: OpenWorldRegionId; x: number; z: number } {
-  let found: { zoneId: OpenWorldRegionId; x: number; z: number } | null = null;
-  return () => {
-    if (found) return found;
-    let at = { x: 0, z: 0 };
-    if (typeof place === 'string') {
-      const lm = ZONE_LAYOUTS[zoneId].landmarks.find((l) => l.id === place);
-      if (!lm) throw new Error(`Main story: unknown landmark ${place}`);
-      const d = Math.hypot(lm.x, lm.z) || 1;
-      at = { x: lm.x - (lm.x / d) * reach, z: lm.z - (lm.z / d) * reach };
-    } else if ('village' in place) {
-      const v = getZoneVillages(zoneId)[place.village];
-      const d = Math.hypot(v.x, v.z);
-      at = { x: v.x - (v.x / d) * 150, z: v.z - (v.z / d) * 150 };
-    } else at = place;
-    found = { zoneId, ...findDrySpot(zoneId, at.x, at.z) };
-    return found;
-  };
-}
-
-function withMarker(o: Omit<QuestObjective, 'marker'>, marker: () => QuestObjective['marker']): QuestObjective {
-  return Object.defineProperty({ ...o } as QuestObjective, 'marker', { get: marker, enumerable: true });
-}
-
-const talk = (npcId: string, text: Line, ...speech: Line[]): Step => (_, i) => ({
-  id: `s${i}`,
-  text: t(...text),
-  spec: { kind: 'talk', npcId },
-  speech: speech.map((l) => t(...l)),
-});
-const look = (zoneId: OpenWorldRegionId, place: Place, text: Line, prop: 'clue' | 'incense' = 'clue'): Step => (questId, i) =>
-  withMarker({ id: `s${i}`, text: t(...text), spec: { kind: 'interact', targetId: `clue:${questId}:${i}`, prop } }, lazyMarker(zoneId, place, 26));
-const duel = (zoneId: OpenWorldRegionId, place: Place, foe: Line, text: Line): Step => (questId, i) =>
-  withMarker({ id: `s${i}`, text: t(...text), spec: { kind: 'kill', count: 1, tag: `nemesis:${questId}:${i}`, foe: t(...foe) } }, lazyMarker(zoneId, place, 46));
-const hunt = (zoneId: OpenWorldRegionId, count: number, text: Line): Step => (_, i) => {
-  const camp = ZONE_LAYOUTS[zoneId].camps[0];
-  return { id: `s${i}`, text: t(...text), spec: { kind: 'kill', count, zoneId }, marker: { zoneId, x: camp.x, z: camp.z } };
-};
-const boss = (zoneId: OpenWorldRegionId, text: Line): Step => (_, i) => {
-  const at = ZONE_LAYOUTS[zoneId].bossPos!;
-  return { id: `s${i}`, text: t(...text), spec: { kind: 'kill', count: 1, zoneId, tag: 'world_boss' }, marker: { zoneId, x: at.x, z: at.z } };
-};
-const dungeon = (text: Line): Step => (_, i) => ({
-  id: `s${i}`,
-  text: t(...text),
-  spec: { kind: 'kill', count: 1, tag: 'dungeon_boss' },
-  marker: { zoneId: 'sanctuary', x: 0, z: -20 },
-});
-const realm = (minRealm: RealmIndex, text: Line): Step => (_, i) => ({ id: `s${i}`, text: t(...text), spec: { kind: 'realm', minRealm } });
-const practise = (key: string, count: number, text: Line): Step => (_, i) => ({ id: `s${i}`, text: t(...text), spec: { kind: 'signal', key, count } });
-
-interface Chapter {
-  title: Line;
-  summary: Line;
-  steps: Step[];
-  bonus?: Partial<QuestReward>;
-}
-
-const ELDER = 'elder_thanh_van';
-const head = (zone: number, village: number): string => villagerId(zone, village, 0);
 
 const S: OpenWorldRegionId = 'sanctuary';
 const B: OpenWorldRegionId = 'bamboo_forest';
@@ -508,16 +441,18 @@ const BOOKS: Readonly<Record<OpenWorldRegionId, readonly Chapter[]>> = {
       bonus: { pills: 10, items: [{ itemId: 'tien_thao', count: 5 }], setFlags: ['kiem_da_xong'] },
     },
   ],
+  ...FAR_BOOKS,
 };
 
-const MAIN_XP = [180, 320, 520, 780, 1100, 1500];
+/** Per zone in story order; the far lands go on from where the first six end. */
+const mainXp = (zone: number): number => [180, 320, 520, 780, 1100, 1500][zone] ?? 1500 + (zone - HOME_ZONE_COUNT + 1) * 180;
 
 export const MAIN_STORY: readonly QuestDef[] = OPEN_WORLD_REGIONS.flatMap(({ id: zoneId }, zone) =>
   BOOKS[zoneId].map((c, i): QuestDef => {
     const id = `ms_${zone + 1}_${i + 1}`;
     const last = i === BOOKS[zoneId].length - 1;
     const next = last ? (zone < OPEN_WORLD_REGIONS.length - 1 ? `ms_${zone + 2}_1` : undefined) : `ms_${zone + 1}_${i + 2}`;
-    const fight = i === 4 ? 1.6 : 1;
+    const fight = i === (zone < HOME_ZONE_COUNT ? 4 : 2) ? 1.6 : 1;
     return {
       id,
       type: 'main',
@@ -527,8 +462,8 @@ export const MAIN_STORY: readonly QuestDef[] = OPEN_WORLD_REGIONS.flatMap(({ id:
       prerequisites: [],
       objectives: c.steps.map((step, n) => step(id, n)),
       rewards: {
-        xp: Math.round(MAIN_XP[zone] * fight),
-        spiritStones: Math.round((90 + zone * 90) * fight),
+        xp: Math.round(mainXp(zone) * fight),
+        spiritStones: Math.round((90 + Math.min(zone, HOME_ZONE_COUNT) * 90 + Math.max(0, zone - HOME_ZONE_COUNT) * 40) * fight),
         ...c.bonus,
         startQuest: next,
       },

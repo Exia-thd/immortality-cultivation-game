@@ -305,7 +305,7 @@ export class MapCompassModal {
                        </div>
                      </div>`
                   : `<div class="bns-side-section">
-                       <div class="bns-side-label">6 TIÊN VỰC THANH VÂN</div>
+                       <div class="bns-side-label">${OPEN_WORLD_REGIONS.length} TIÊN VỰC THANH VÂN</div>
                        <div class="bns-quick-zones">
                          ${OPEN_WORLD_REGIONS.map(
                            (r) =>

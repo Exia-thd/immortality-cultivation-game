@@ -394,7 +394,20 @@ export function renderRegionDetailedMap(
     ctx.textAlign = 'center';
     ctx.shadowColor = 'rgba(0, 0, 0, 0.95)';
     ctx.shadowBlur = 5;
-    ctx.fillText(`🚪 ${p.label.replace(/^Cổng\s+/i, '')}`, Math.max(cx - mapRadiusPx + 75, Math.min(cx + mapRadiusPx - 75, px)), py < cy ? py - 11 * u : py + 17 * u);
+    // The whole-zone view only has room for the direction; the destination shows closer in or under the mouse.
+    const fullLabel = p.label.replace(/^Cổng\s+/i, '');
+    const gate = `🚪 ${isHov || opts.zoom >= 1.6 ? fullLabel : fullLabel.split('→')[0].trim()}`;
+    if (Math.abs(px - cx) > Math.abs(py - cy)) {
+      // East and west gates write away from the middle, or towards it where the map ends.
+      const width = ctx.measureText(gate).width;
+      const west = px < cx;
+      const fits = west ? px - 11 * u - width > cx - mapRadiusPx : px + 11 * u + width < cx + mapRadiusPx;
+      const left = west === fits;
+      ctx.textAlign = left ? 'right' : 'left';
+      ctx.fillText(gate, left ? px - 11 * u : px + 11 * u, py + 4 * u);
+    } else {
+      ctx.fillText(gate, Math.max(cx - mapRadiusPx + 75, Math.min(cx + mapRadiusPx - 75, px)), py < cy ? py - 11 * u : py + 17 * u);
+    }
     ctx.restore();
 
     const [sx, sy] = toScreen(px, py);

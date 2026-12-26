@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { OpenWorldRegionId } from '../../core/openWorldGenerator';
 import { mulberry32 } from '../../core/prng';
+import { perFarZone } from '../../data/zones/far';
 import { wildRoadDistance, type VillageSpec } from '../../core/wilds';
 import type { AssetLibrary } from '../assetLoader';
 import { createCurvedRoof, PartKit, type LandmarkBuild } from './landmarks';
@@ -22,6 +23,7 @@ const STYLES: Record<OpenWorldRegionId, VillageStyle> = {
   snow_peaks: { wall: 0xb9a58c, timber: 0x4a3426, roof: 0xdfe8ef, roofAlt: 0xc7d5e0, stone: 0x83909c, cloth: 0x8c2f2f, window: 0xffb25e },
   volcanic_basin: { wall: 0x8f7a6c, timber: 0x33241f, roof: 0x4a3a3a, roofAlt: 0x6b3a2c, stone: 0x5a4e4a, cloth: 0xb4532a, window: 0xff8a3d },
   thunder_ruins: { wall: 0xb7b3c4, timber: 0x3d3752, roof: 0x4b4a72, roofAlt: 0x5c5570, stone: 0x77758c, cloth: 0x6a4fa8, window: 0xc9b6ff },
+  ...perFarZone((z) => z.village),
 };
 
 /** A quarter turn keeps the walls on the axes, so the solid boxes match them exactly. */

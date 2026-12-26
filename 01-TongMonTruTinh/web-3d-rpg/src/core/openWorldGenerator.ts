@@ -1,7 +1,11 @@
 import { ZONE_PALETTES, type ZonePalette } from '../data/zones/palettes';
 import { getMapScaling, mulberry32 } from './dungeonGenerator';
 import { ZONE_LAYOUTS } from '../data/zones';
-import { getWildHeight, getWildPaths, getZoneVillages, setWildGates, WILD_START, wildRoadDistance, type VillageSpec } from './wilds';
+import { FAR_ZONES, farZone, isFarZone } from '../data/zones/far';
+import type { FarZoneId, LiquidTint } from '../data/zones/far/types';
+import { getWildHeight, getWildPaths, getZoneVillages, setWildGates, WILD_START, wildRoadDistance, zoneIndexOf, type VillageSpec } from './wilds';
+import { farRelief } from './farRelief';
+import { step } from './landNoise';
 import { generateWildSites, isBuildable, wildLandmark, type WildSite } from './wildSites';
 import type { CampSpec, LandmarkSpec, PathSpec, PoiKind } from '../data/zones/types';
 import {
@@ -34,13 +38,16 @@ export const TERRAIN_SEGMENTS = 46;
 export const TERRAIN_STEP = TERRAIN_TILE / TERRAIN_SEGMENTS;
 export const WATER_LEVEL = -1.2;
 
-export type OpenWorldRegionId =
+/** The six zones the game began with. */
+export type HomeZoneId =
   | 'sanctuary'
   | 'bamboo_forest'
   | 'peach_valley'
   | 'snow_peaks'
   | 'volcanic_basin'
   | 'thunder_ruins';
+
+export type OpenWorldRegionId = HomeZoneId | FarZoneId;
 
 export type PortalCompassDir = 'N' | 'S' | 'E' | 'W';
 
@@ -113,12 +120,14 @@ export interface OpenWorldRegion {
   subtitle: string;
   recommendedLevel: string;
   recommendedRealm: string;
-  gridCol: 0 | 1 | 2;
-  gridRow: 0 | 1;
+  /** Place in the world, west to east and north to south. Neighbours are joined by gates. */
+  gridCol: number;
+  gridRow: number;
   tierLevel: number;
   palette: ZonePalette;
   weatherMode: 'fall' | 'rise' | 'float';
   liquidStyle: 'water' | 'ice' | 'lava' | 'none';
+  liquidTint?: LiquidTint;
   minimapColor: string;
   hazardKind: HazardKind;
   mobPool: readonly EnemyKind[];
@@ -157,7 +166,8 @@ export interface PoiBlueprint {
 }
 
 /**
- * 3x2 Planar Continent Topology (every compass edge is 100% symmetric E<->W, N<->S):
+ * The world is a 6x3 grid; every shared edge has a gate on both sides (E<->W, N<->S).
+ * Column 0-2, rows 0-1 are the first six zones, the rest is the far country (data/zones/far):
  * Row 0 (North): [Đào Hoa Tiên Cốc T3] <-> [Tuyết Lĩnh Băng Phong T4] <-> [Thái Cổ Lôi Đỉnh T6]
  *                     ^                            ^                             ^
  * Row 1 (South): [Thanh Vân Sơn Môn T1] <-> [Thúy Trúc Tiên Lâm T2]  <-> [Xích Diễm Hỏa Cốc T5]
@@ -286,7 +296,29 @@ export const OPEN_WORLD_REGIONS: readonly OpenWorldRegion[] = [
     bossModel: 'Pumpkinhulk',
     bossPos: ZONE_LAYOUTS.thunder_ruins.bossPos,
   },
-] as const;
+  ...FAR_ZONES.map((z): OpenWorldRegion => ({
+    id: z.id,
+    palette: z.palette,
+    name: z.name.vi,
+    subtitle: z.subtitle,
+    recommendedLevel: z.level,
+    recommendedRealm: z.realm,
+    gridCol: z.gridCol,
+    gridRow: z.gridRow,
+    tierLevel: z.tier,
+    weatherMode: z.weather,
+    liquidStyle: z.liquid,
+    liquidTint: z.liquidTint,
+    minimapColor: z.minimapColor,
+    hazardKind: z.hazard,
+    mobPool: z.mobs,
+    miniBossName: z.miniBoss.name,
+    miniBossModel: z.miniBoss.model,
+    bossName: z.boss.name,
+    bossModel: z.boss.model,
+    bossPos: ZONE_LAYOUTS[z.id].bossPos,
+  })),
+];
 
 export function getOpenWorldRegion(zoneId: OpenWorldRegionId): OpenWorldRegion {
   return OPEN_WORLD_REGIONS.find((r) => r.id === zoneId) ?? OPEN_WORLD_REGIONS[0];
@@ -295,6 +327,15 @@ export function getOpenWorldRegion(zoneId: OpenWorldRegionId): OpenWorldRegion {
 export function isValidZoneId(id: string | undefined): id is OpenWorldRegionId {
   return OPEN_WORLD_REGIONS.some((r) => r.id === id);
 }
+
+/** Gates opened later in the first zones step aside for what already stood in the way. */
+const GATE_SHIFT: Partial<Record<string, number>> = {
+  'sanctuary:S': 80,
+  'bamboo_forest:S': -140,
+  'volcanic_basin:E': -160,
+  'thunder_ruins:E': -100,
+};
+const OPPOSITE: Record<PortalCompassDir, PortalCompassDir> = { N: 'S', S: 'N', E: 'W', W: 'E' };
 
 const PORTAL_DIST = 820;
 const ARRIVAL_DIST = 770;
@@ -313,23 +354,29 @@ function makePortal(
     S: { x: 0, z: PORTAL_DIST, rotY: Math.PI, ax: 0, az: -ARRIVAL_DIST, dirName: 'Cổng Nam' },
   };
   const c = coords[direction];
+  // Off the axis: along x for the north and south gates, along z for the others.
+  const shift = (zone: OpenWorldRegionId, dir: PortalCompassDir): { x: number; z: number } => {
+    const by = GATE_SHIFT[`${zone}:${dir}`] ?? 0;
+    return dir === 'N' || dir === 'S' ? { x: by, z: 0 } : { x: 0, z: by };
+  };
+  const here = shift(fromZone, direction);
+  const there = shift(toZone, OPPOSITE[direction]);
   return {
     id: `portal-${fromZone}-to-${toZone}`,
     fromZone,
     toZone,
     direction,
     label: `${c.dirName} → ${dest.name} (${dest.recommendedLevel})`,
-    x: c.x,
-    z: c.z,
+    x: c.x + here.x,
+    z: c.z + here.z,
     rotY: c.rotY,
-    arrivalX: c.ax,
-    arrivalZ: c.az,
+    arrivalX: c.ax + there.x,
+    arrivalZ: c.az + there.z,
     colorHex,
   };
 }
 
-/** 100% Compass-Symmetric 3x2 Continent Portal Graph with Natural Tier 1 -> Tier 6 Progression! */
-export const ZONE_PORTALS: Record<OpenWorldRegionId, readonly ZonePortalBlueprint[]> = {
+const HOME_PORTALS: Record<HomeZoneId, readonly ZonePortalBlueprint[]> = {
   sanctuary: [
     makePortal('sanctuary', 'bamboo_forest', 'E', 0x34d399),
     makePortal('sanctuary', 'peach_valley', 'N', 0xf472b6),
@@ -358,8 +405,65 @@ export const ZONE_PORTALS: Record<OpenWorldRegionId, readonly ZonePortalBlueprin
   ],
 };
 
-/** Unique Regional Mountain Plateaus & Landmarks for each of the 6 Open Zones (ZERO copy-paste!) */
-setWildGates((zoneId) => ZONE_PORTALS[zoneId]);
+/** Every gate that leads into or out of the far country follows from the grid. */
+function gridPortals(zone: OpenWorldRegion): ZonePortalBlueprint[] {
+  const around: ReadonlyArray<readonly [PortalCompassDir, number, number]> = [['W', -1, 0], ['E', 1, 0], ['N', 0, -1], ['S', 0, 1]];
+  return around.flatMap(([dir, dx, dz]) => {
+    const next = OPEN_WORLD_REGIONS.find((r) => r.gridCol === zone.gridCol + dx && r.gridRow === zone.gridRow + dz);
+    if (!next || !(isFarZone(zone.id) || isFarZone(next.id))) return [];
+    const colour = farZone(next.id)?.portalColor ?? new Map<string, number>([['sanctuary', 0x38bdf8], ['bamboo_forest', 0x34d399], ['volcanic_basin', 0xf97316], ['thunder_ruins', 0xc084fc]]).get(next.id)!;
+    return [makePortal(zone.id, next.id, dir, colour)];
+  });
+}
+
+export const ZONE_PORTALS = Object.fromEntries(
+  OPEN_WORLD_REGIONS.map((r) => [r.id, [...(isFarZone(r.id) ? [] : HOME_PORTALS[r.id]), ...gridPortals(r)]])
+) as unknown as Record<OpenWorldRegionId, readonly ZonePortalBlueprint[]>;
+
+setWildGates((zoneId) => ZONE_PORTALS[zoneId].map((p) => ({ x: p.x, z: p.z, late: !isFarZone(zoneId) && isFarZone(p.toZone) })));
+
+const PAD_HEIGHT = 1.4;
+const PAD_REACH = 46;
+/** Places in the far zones' hearts that need dry ground, sorted into squares of PAD_REACH so a lookup reads few of them. */
+const pads = new Map<FarZoneId, Map<number, Array<{ x: number; z: number; level: number | null }>>>();
+const padCell = (x: number, z: number): number => Math.floor(x / PAD_REACH) * 4096 + Math.floor(z / PAD_REACH);
+
+/**
+ * Lifts a small island out of the liquid under every camp and point of interest, and gives each landmark level ground
+ * so that wide foundations do not hang over a slope.
+ */
+function settleGround(zoneId: FarZoneId, x: number, z: number, h: number): number {
+  if (Math.hypot(x, z) > WILD_START) return h;
+  const dry = farZone(zoneId)!.liquid === 'none';
+  let zonePads = pads.get(zoneId);
+  if (!zonePads) {
+    pads.set(zoneId, (zonePads = new Map()));
+    const { pois, camps, landmarks } = ZONE_LAYOUTS[zoneId];
+    const add = (p: { x: number; z: number }, level: number | null): void => {
+      const key = padCell(p.x, p.z);
+      zonePads!.set(key, [...(zonePads!.get(key) ?? []), { x: p.x, z: p.z, level }]);
+    };
+    const seed = 1000 + zoneIndexOf(zoneId) * 97;
+    for (const p of landmarks) {
+      const level = farRelief(zoneId, p.x, p.z, seed);
+      add(p, dry ? level : Math.max(level, PAD_HEIGHT));
+    }
+    if (!dry) for (const p of [...pois, ...camps]) add(p, null);
+  }
+  let out = h;
+  for (let i = -1; i <= 1; i++) {
+    for (let j = -1; j <= 1; j++) {
+      for (const p of zonePads.get(padCell(x + i * PAD_REACH, z + j * PAD_REACH)) ?? []) {
+        if (p.level === null && out >= PAD_HEIGHT) continue;
+        const k = 1 - step(p.level === null ? 15 : 22, PAD_REACH, Math.hypot(x - p.x, z - p.z));
+        out += ((p.level ?? PAD_HEIGHT) - out) * k;
+      }
+    }
+  }
+  return out;
+}
+
+/** Unique Regional Mountain Plateaus & Landmarks per zone (ZERO copy-paste!) */
 
 export function getZonePlateaus(zoneId: OpenWorldRegionId): PlateauSpec[] {
   return ZONE_LAYOUTS[zoneId].plateaus;
@@ -372,6 +476,10 @@ export function getZoneFloatingIslands(zoneId: OpenWorldRegionId): FloatingIslan
 
 /** Male & Female Regional Elders (Thanh Vân Sơn Môn hosts BOTH a Female & Male Elder!) */
 export function getZoneElders(zoneId: OpenWorldRegionId): ElderPlacementSpec[] {
+  if (isFarZone(zoneId)) {
+    const { elder } = farZone(zoneId)!;
+    return [{ id: `elder-${zoneId}`, name: elder.name, title: elder.title, gender: elder.gender, modelKey: elder.model, greeting: elder.greeting, x: 12, z: 16, rotY: -0.35 }];
+  }
   switch (zoneId) {
     case 'sanctuary':
       return [
@@ -473,7 +581,8 @@ export function getZoneElders(zoneId: OpenWorldRegionId): ElderPlacementSpec[] {
 
 /** Unique River / Gorge geometry per zone (distinct shapes, zero copy-paste!) */
 export function getZoneRiverDistance(zoneId: OpenWorldRegionId, x: number, z: number): number {
-  if (zoneId === 'thunder_ruins') return 999;
+  // The waters of the far zones are part of their landform.
+  if (zoneId === 'thunder_ruins' || isFarZone(zoneId)) return 999;
   if (Math.hypot(x, z) > 405) return 999;
 
   switch (zoneId) {
@@ -511,6 +620,7 @@ export function getZoneRiverDistance(zoneId: OpenWorldRegionId, x: number, z: nu
 
 /** Bridges placed ONLY at true compass-road <-> river intersections (NO orphan bridges!) */
 export function getZoneBridges(zoneId: OpenWorldRegionId): BridgeSpec[] {
+  if (isFarZone(zoneId)) return [];
   switch (zoneId) {
     case 'sanctuary':
       return [{ id: 'br-sanctuary-e', x: 118, z: 0, rotY: 0, length: 30, width: 8.0 }];
@@ -678,6 +788,12 @@ function getHeartHeight(zoneId: OpenWorldRegionId, x: number, z: number): number
       const centerRise = Math.max(0, 1 - distCenter / 300);
       h = centerRise * centerRise * 13.0 + ridgeBig * 28.0 + ridgeMed * 7.0 - 3.2;
       break;
+    }
+    default: {
+      // The far zones have one landform from the middle to the edge; only the camp lies in a gentle dale.
+      const k = step(45, 230, distCenter);
+      h = farRelief(zoneId, x, z, 1000 + zoneIndexOf(zoneId) * 97) * k + 2.4 * (1 - k);
+      h = settleGround(zoneId, x, z, h);
     }
   }
 
@@ -865,7 +981,7 @@ export function generateOpenZoneBlueprint(
   const plateaus = getZonePlateaus(zoneId);
   const floatingIslands = getZoneFloatingIslands(zoneId);
   const elders = getZoneElders(zoneId);
-  const seed = 77001 + zone.tierLevel * 9137;
+  const seed = 77001 + (zoneIndexOf(zoneId) + 1) * 9137;
   const rng = mulberry32(seed);
   const scaling = getMapScaling(zone.tierLevel * 2, difficulty);
 
@@ -1170,7 +1286,8 @@ export function generateOpenZoneBlueprint(
     shrines.push({ id: `z-${zoneId}-shrine-v${v.index}`, x: v.x - 10, z: v.z - 9 });
   }
   const landmarks: LandmarkSpec[] = [...layout.landmarks];
-  const spawn = (id: string, x: number, z: number, kindIndex: number, elite: boolean): void => {
+  const spawn = (id: string, sx: number, sz: number, kindIndex: number, elite: boolean): void => {
+    const { x, z } = (isFarZone(zoneId) && nudgeToDryLand(sx, sz, 0.7)) || { x: sx, z: sz };
     const danger = DANGER_SCALE[getDangerTier(zoneId, x, z)];
     enemySpawns.push({
       id,

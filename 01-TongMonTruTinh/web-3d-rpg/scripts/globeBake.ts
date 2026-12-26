@@ -51,11 +51,10 @@ void main(){
   float d1=9., d2=9.; int own=0;
   for(int i=0;i<ZONES;i++){ float d=acos(clamp(dot(w,zoneDir(i)),-1.,1.)); if(d<d1){ d2=d1; d1=d; own=i; } else if(d<d2) d2=d; }
   float mine=smoothstep(.02,.09,home(p));
-  if(uMode>5){
-    /* .6 inside a zone, rising to 1 along its border. */
+  if(uMode==6){
+    /* Red: which zone, in steps of 12. Green: .6 inside it, rising to 1 along its border. */
     float m=mine*land*(.6+.4*(1.-smoothstep(.0,.045,d2-d1)));
-    int k=own-(uMode-6)*3;
-    gl_FragColor=vec4(k==0?m:0.,k==1?m:0.,k==2?m:0.,1.); return; }
+    gl_FragColor=vec4(float(own)*12./255.,m,0.,1.); return; }
   float wet=fbm(p*4.+60.);
   float high=smoothstep(.12,.62,e+wet*.12-.05);
   vec3 wildLand=mix(vec3(.55,.45,.27),vec3(.2,.38,.2),smoothstep(.42,.56,wet+.12*lat));
@@ -79,8 +78,8 @@ const PICTURES: ReadonlyArray<readonly [string, number, number, number]> = [
   ['land', 3, 2048, 0.9],
   ['cloud', 4, 1024, 0.9],
   ['noise', 5, 1024, 0.9],
-  ['zones-a', 6, 2048, 0.9],
-  ['zones-b', 7, 2048, 0.9],
+  // Lossless: a blurred zone number would name another zone.
+  ['zones', 6, 2048, 1],
 ];
 
 /** Every picture as a data URL, north at the top. */

@@ -23,7 +23,7 @@ export function paintRegionTerrain(zoneId: OpenWorldRegionId, onProgress: (done:
   const accentColor = new THREE.Color(zone.palette.terrain.accent);
   const peakColor = new THREE.Color(zone.liquidStyle === 'lava' ? 0x7c2d12 : 0xe2e8f0);
   const waterColor = new THREE.Color(
-    zone.liquidStyle === 'lava' ? 0xf97316 : zone.liquidStyle === 'ice' ? 0xbae6fd : 0x0ea5e9
+    zone.liquidTint?.shallow ?? (zone.liquidStyle === 'lava' ? 0xf97316 : zone.liquidStyle === 'ice' ? 0xbae6fd : 0x0ea5e9)
   );
   const c = new THREE.Color(0, 0, 0);
   const water = new THREE.Color();

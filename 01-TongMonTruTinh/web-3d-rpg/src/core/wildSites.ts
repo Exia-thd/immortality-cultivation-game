@@ -1,4 +1,5 @@
 import type { LandmarkPrefabId, LandmarkSpec } from '../data/zones/types';
+import { perFarZone } from '../data/zones/far';
 import type { L10n } from './quest/questTypes';
 import type { OpenWorldRegionId } from './openWorldGenerator';
 import { getZoneVillages, hash2, WILD_FULL, wildRoadDistance } from './wilds';
@@ -96,6 +97,7 @@ const ZONE_PREFABS: Record<OpenWorldRegionId, readonly LandmarkPrefabId[]> = {
   snow_peaks: ['ice_spire', 'frost_pagoda', 'frozen_dragon'],
   volcanic_basin: ['magma_forge', 'obsidian_spire', 'broken_gate'],
   thunder_ruins: ['thunder_pillar', 'storm_pagoda', 'fallen_sword'],
+  ...perFarZone((z) => z.prefabs),
 };
 
 const PREFAB_NOUN: Record<LandmarkPrefabId, L10n> = {
@@ -117,6 +119,29 @@ const PREFAB_NOUN: Record<LandmarkPrefabId, L10n> = {
   thunder_pillar: { vi: 'Lôi Trụ Cổ', en: 'Thunder Pillar' },
   storm_pagoda: { vi: 'Bão Tháp', en: 'Storm Pagoda' },
   fallen_sword: { vi: 'Kiếm Gãy', en: 'Fallen Sword' },
+  giant_lotus: { vi: 'Cự Liên', en: 'Great Lotus' },
+  great_maple: { vi: 'Đại Phong', en: 'Great Maple' },
+  autumn_pagoda: { vi: 'Thu Tháp', en: 'Autumn Pagoda' },
+  giant_mushroom: { vi: 'Cự Khuẩn', en: 'Great Mushroom' },
+  jungle_temple: { vi: 'Cổ Miếu Rêu', en: 'Mossy Temple' },
+  sand_ziggurat: { vi: 'Sa Đài', en: 'Sand Ziggurat' },
+  stone_colossus: { vi: 'Thạch Nhân', en: 'Stone Colossus' },
+  ship_wreck: { vi: 'Tàn Thuyền', en: 'Wrecked Ship' },
+  sea_pagoda: { vi: 'Hải Tháp', en: 'Sea Pagoda' },
+  beacon_tower: { vi: 'Hải Đăng', en: 'Beacon' },
+  coral_tower: { vi: 'San Hô Trụ', en: 'Coral Tower' },
+  giant_shell: { vi: 'Cự Bối', en: 'Great Shell' },
+  blood_moon: { vi: 'Huyết Nguyệt Đàn', en: 'Blood Moon Altar' },
+  bone_gate: { vi: 'Cốt Môn', en: 'Bone Gate' },
+  soul_lantern: { vi: 'Hồn Đăng', en: 'Soul Lantern' },
+  nether_pagoda: { vi: 'Minh Tháp', en: 'Nether Pagoda' },
+  crystal_crown: { vi: 'Tinh Quan', en: 'Crystal Crown' },
+  prism_gate: { vi: 'Lăng Kính Môn', en: 'Prism Gate' },
+  cloud_stairs: { vi: 'Vân Thê', en: 'Cloud Stairway' },
+  star_orrery: { vi: 'Thiên Nghi', en: 'Star Orrery' },
+  fallen_star: { vi: 'Vẫn Tinh', en: 'Fallen Star' },
+  heaven_gate: { vi: 'Thiên Môn', en: 'Heaven Gate' },
+  heaven_pagoda: { vi: 'Thiên Tháp', en: 'Heaven Pagoda' },
 };
 
 const EPITHETS: readonly L10n[] = [

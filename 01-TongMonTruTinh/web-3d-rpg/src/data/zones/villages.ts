@@ -1,5 +1,6 @@
 import type { L10n } from '../../core/quest/questTypes';
 import type { OpenWorldRegionId } from '../../core/openWorldGenerator';
+import { perFarZone } from './far';
 
 const v = (vi: string, en: string): L10n => ({ vi, en });
 
@@ -113,4 +114,5 @@ export const VILLAGE_NAMES: Readonly<Record<OpenWorldRegionId, readonly L10n[]>>
     v('Trại Hắc Vân', 'Black Cloud Camp'),
     v('Ải Diệt Thế', 'World’s Ruin Pass'),
   ],
+  ...perFarZone((z) => z.villages),
 };

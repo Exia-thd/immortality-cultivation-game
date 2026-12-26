@@ -14,7 +14,7 @@ export const HANDBOOK: readonly HandbookPage[] = [
   {
     id: 'goal', icon: '🎯', title: t('Chơi để làm gì?', 'What is the goal?'),
     lines: [
-      { text: t('Bạn là đệ tử mới của Thanh Vân Tông. Mục tiêu là tu luyện từ Luyện Khí lên Tiên Đế và theo hết cốt truyện sáu vùng.', 'You are a new disciple. Rise from Qi Condensation to Immortal Emperor and follow the story through six zones.') },
+      { text: t('Bạn là đệ tử mới của Thanh Vân Tông. Mục tiêu là tu luyện từ Luyện Khí lên Tiên Đế và theo hết cốt truyện mười tám vùng.', 'You are a new disciple. Rise from Qi Condensation to Immortal Emperor and follow the story through eighteen zones.') },
       { text: t('Vòng chơi: làm nhiệm vụ và hạ yêu ma → lên cấp, có linh thạch và nguyên liệu → cộng điểm, luyện đan, đột phá cảnh giới → đủ sức đi vùng mới và tầng Bí Cảnh sâu hơn.', 'The loop: quests and demons → levels, stones, materials → attributes, elixirs, breakthroughs → new zones and deeper floors.') },
       { text: t('Không biết làm gì tiếp? Mở Sổ Tu Luyện, mục "Nên làm gì".', 'Not sure what is next? Open this book at "What to do".'), keys: ['Tab'] },
       { text: t('Mũi tên và cột sáng VÀNG dẫn tới nhiệm vụ chính, XANH dẫn tới nhiệm vụ phụ.', 'GOLD arrows and pillars lead to the main story, BLUE ones to side quests.') },
@@ -68,7 +68,7 @@ export const HANDBOOK: readonly HandbookPage[] = [
   {
     id: 'world', icon: '🌏', title: t('Thế giới và Bí Cảnh', 'World and Secret Realm'),
     lines: [
-      { text: t('Sáu vùng nối nhau bằng cổng. Mỗi vùng có thôn làng, tiểu boss, Boss, bia đá, thử luyện và một cơ chế riêng.', 'Six zones joined by gates, each with villages, bosses, steles, trials and a mechanic of its own.') },
+      { text: t('Mười tám vùng nối nhau bằng cổng. Mỗi vùng có thôn làng, tiểu boss, Boss, bia đá, thử luyện và một cơ chế riêng.', 'Eighteen zones joined by gates, each with villages, bosses, steles, trials and a mechanic of its own.') },
       { text: t('Kích hoạt điểm truyền tống [E] được hồi đầy máu và lần sau đi lại tức thì.', 'Waking a waypoint [E] heals you fully and lets you return at once.') },
       { text: t('Bí Cảnh 9.999 tầng: dọn hành lang → tìm chìa trong rương vàng → mở cổng → hạ Boss → sang tầng sau.', 'The Secret Realm: clear the corridor → find the key in a gold chest → open the gate → defeat the boss → next floor.') },
       { text: t('Quá khó? Mở bản đồ và đổi độ khó thế giới bất cứ lúc nào. Gục không mất cấp hay linh thạch.', 'Too hard? Change the difficulty on the map at any time. Falling costs no levels or stones.') },

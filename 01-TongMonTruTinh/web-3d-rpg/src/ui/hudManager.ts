@@ -259,7 +259,7 @@ export class HudManager {
         <div class="title-header" style="display:flex;justify-content:space-between;align-items:flex-start;gap:14px">
           <div>
             <h1 id="title-h1">Đại Lục Thanh Vân</h1>
-            <p id="title-sub">6 đại vùng · 9.999 bí cảnh · 53 nhân vật</p>
+            <p id="title-sub">18 đại vùng · 9.999 bí cảnh · 53 nhân vật</p>
           </div>
           <div style="display:flex;gap:8px;align-items:center">
             <button id="btn-toggle-title-guide" class="lang-pill" title="Ẩn/Hiện bảng phím tắt">❓ Phím Tắt</button>
@@ -290,7 +290,7 @@ export class HudManager {
         <div class="title-footer">
           <button id="btn-apply-hero-inplace" class="btn-primary hidden">✨ Đổi Sang Nhân Vật Này (Tại Chỗ)</button>
           <button id="btn-cancel-hero-inplace" class="btn-secondary hidden">↩️ Quay Lại (Giữ Nguyên)</button>
-          <button id="btn-start" class="btn-primary">🌍 Khám Phá 6 Đại Vùng Thanh Vân</button>
+          <button id="btn-start" class="btn-primary">🌍 Khám Phá 18 Đại Vùng Thanh Vân</button>
           <button id="btn-continue" class="btn-secondary hidden">Tiếp Tục Hành Trình Đã Lưu</button>
           <button id="btn-title-saves" class="btn-secondary">💾 Quản Lý 3 Ô Lưu</button>
         </div>
@@ -375,7 +375,7 @@ export class HudManager {
           <div class="hud-minimal-controls">
             <div class="hud-quick-icons">
               <button id="btn-book" class="icon-btn icon-btn-gold" data-key="Tab" title="Sổ Tu Luyện: nên làm gì, nhân vật, luyện đan, thành tựu, cách chơi (Phím Tab)">📘<span id="book-badge" class="icon-badge hidden"></span></button>
-              <button id="btn-map-compass" class="icon-btn" data-key="M" title="Bản Đồ Lớn 6 Vùng & 9,999 Bí Cảnh (Phím M / N)">🗺️</button>
+              <button id="btn-map-compass" class="icon-btn" data-key="M" title="Bản Đồ Lớn 18 Vùng & 9,999 Bí Cảnh (Phím M / N)">🗺️</button>
               <button id="btn-gear" class="icon-btn" data-key="I" title="Trang Bị (Phím I)">💠</button>
               <button id="btn-quest-log" class="icon-btn" data-key="J" title="Sổ Nhiệm Vụ (Phím J)">📖</button>
               <button id="btn-squad" class="icon-btn" data-key="U" title="Đội Hình 53 Nhân Vật & Nạp .VRM (Phím U)">👥</button>
@@ -613,13 +613,13 @@ export class HudManager {
     const sub = this.root.querySelector('#title-sub');
     if (sub) {
       sub.textContent = isEn
-        ? '6 realms · 9,999 secret dungeons · 53 heroes'
-        : '6 đại vùng · 9.999 bí cảnh · 53 nhân vật';
+        ? '18 realms · 9,999 secret dungeons · 53 heroes'
+        : '18 đại vùng · 9.999 bí cảnh · 53 nhân vật';
     }
     const diffHead = this.root.querySelector('#title-diff-heading');
     if (diffHead) diffHead.textContent = isEn ? 'Difficulty' : 'Độ khó';
     const startBtn = this.root.querySelector('#btn-start');
-    if (startBtn) startBtn.textContent = isEn ? '🌍 Explore Azure Cloud Continent' : '🌍 Khám Phá 6 Đại Vùng Thanh Vân';
+    if (startBtn) startBtn.textContent = isEn ? '🌍 Explore Azure Cloud Continent' : '🌍 Khám Phá 18 Đại Vùng Thanh Vân';
     const contBtn = this.root.querySelector('#btn-continue');
     if (contBtn) contBtn.textContent = isEn ? 'Continue Saved Journey' : 'Tiếp Tục Hành Trình Đã Lưu';
     const savesBtn = this.root.querySelector('#btn-title-saves');
@@ -695,7 +695,7 @@ export class HudManager {
     'Mẹo Tu Luyện: Nhấn [F] đúng thời điểm đòn đánh của Yêu Ma để Đỡ Xanh (Parry) và phá vỡ Kình Lực!',
     'Mẹo Khinh Công: Nhấn [Space] liên tiếp trên không để Ngự Kiếm Phi Hành vượt núi và lên Tiên Đảo lơ lửng.',
     'Mẹo Chiến Đấu: Nhấn [F1–F4] để đổi nhanh 4 Tiên Nữ trong đội hình và kích hoạt kỹ năng tiếp ứng.',
-    'Mẹo Khám Phá: Mở [N] hoặc [M] để dùng La Bàn Truyền Tống di chuyển giữa 6 Vùng Đại Thế Giới và 9.999 Tầng Bí Cảnh.',
+    'Mẹo Khám Phá: Mở [N] hoặc [M] để dùng La Bàn Truyền Tống di chuyển giữa 18 Vùng Đại Thế Giới và 9.999 Tầng Bí Cảnh.',
     'Mẹo Đột Phá: Khi đủ Linh Khí, nhấn [B] để triệu hồi Lôi Kiếp Độ Kiếp và nhận Đạo Quả vĩnh viễn.',
     'Mẹo Chiến Kỹ: Chuột Trái 5 đòn liên hoàn kết thúc bằng Nhát Quét Rộng; Chuột Phải phóng Kiếm Khí Chém Dọc tầm xa.',
   ];

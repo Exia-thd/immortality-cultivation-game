@@ -655,8 +655,8 @@ describe('Thanh Van Bi Canh 3D - Core RPG Engine & Transforming Hengdao', () => 
     expect(clamped.position.y).toBeGreaterThanOrEqual(groundAtCam + 0.57);
   });
 
-  it('generates 6 distinct 6 km Open Zones with compass-symmetric portals, separated Boss plateaus, dual Male/Female Elders & 6 walkable sky islands', () => {
-    expect(OPEN_WORLD_REGIONS.length).toBe(6);
+  it('generates 18 distinct 6 km Open Zones with compass-symmetric portals, separated Boss plateaus, dual Male/Female Elders & walkable sky islands', { timeout: 30_000 }, () => {
+    expect(OPEN_WORLD_REGIONS.length).toBe(18);
     expect(OPEN_ZONE_HALF_SIZE).toBeGreaterThanOrEqual(1000);
 
     const allEnemyKindsAcrossWorld = new Set<string>();
@@ -734,8 +734,8 @@ describe('Thanh Van Bi Canh 3D - Core RPG Engine & Transforming Hengdao', () => 
     expect(sancBp.elders.some((e) => e.gender === 'male')).toBe(true);
     // Every regional plateau has a unique name
     expect(allPlateauNames.size).toBe(totalPlateaus);
-    // All 5 adventure zones have a dedicated World Boss and all 12 monster kinds appear across the 6 zones!
-    expect(totalBosses).toBe(5);
+    // Every zone but the sect's own has a World Boss, and all 12 monster kinds appear across the world.
+    expect(totalBosses).toBe(17);
     expect(allEnemyKindsAcrossWorld.size).toBe(12);
   });
 
@@ -1991,7 +1991,8 @@ describe('Thanh Van Bi Canh 3D - Core RPG Engine & Transforming Hengdao', () => 
         }
       }
 
-      if (region.liquidStyle === 'water') {
+      // The desert's few oases are too small for a school.
+      if (region.liquidStyle === 'water' && region.id !== 'desert_sea') {
         const fishSys = createAquaticFishSchools({
           seed: bp.seed,
           bridges: bp.bridges,
@@ -1999,7 +2000,7 @@ describe('Thanh Van Bi Canh 3D - Core RPG Engine & Transforming Hengdao', () => 
           waterLevel: WATER_LEVEL,
           targetCount: 40,
         });
-        expect(fishSys.fishCount).toBeGreaterThan(20);
+        expect(fishSys.fishCount, region.id).toBeGreaterThan(20);
         expect(() => fishSys.update(0.03, 1.0, new THREE.Vector3(118, WATER_LEVEL, 20))).not.toThrow();
         for (const child of fishSys.group.children) {
           expect(child.position.y).toBeLessThan(WATER_LEVEL);

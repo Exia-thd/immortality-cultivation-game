@@ -3,7 +3,7 @@ import { GameEventBus } from '../src/core/quest/eventBus';
 import { DialogueRunner, validateDialogueGraph } from '../src/core/quest/dialogue';
 import { createQuestJournal, createInventory, handleQuestEvent, startQuest } from '../src/core/quest/questEngine';
 import type { GameEvent, QuestContext, QuestDef, QuestObjective } from '../src/core/quest/questTypes';
-import { getWildPaths } from '../src/core/wilds';
+import { getWildPaths, getZoneVillages } from '../src/core/wilds';
 import { getZoneResidents } from '../src/data/quests/village/residents';
 import { getZoneTerrainHeight, OPEN_WORLD_REGIONS, OPEN_ZONE_PLAYABLE_RADIUS, WATER_LEVEL } from '../src/core/openWorldGenerator';
 import { createNewGameProgress, sanitizeQuestProgress } from '../src/core/saveSystem';
@@ -67,7 +67,7 @@ describe('village quests', () => {
     expect(ids.size).toBe(VILLAGE_QUEST_COUNT);
   }, 60_000);
 
-  it('never tells the same chain of chapters twice in a zone, nor more than twice in the world', () => {
+  it('never tells the same chain of chapters twice in a zone, nor more than six times in the world', () => {
     const chains = new Set<string>();
     const tellers = new Map<string, number>();
     for (const npc of villagers) {
@@ -82,12 +82,12 @@ describe('village quests', () => {
       expect(themes.size).toBe(STORY_THEMES.length);
     }
     expect(chains.size).toBe(villagers.length * STORY_THEMES.length);
-    expect(Math.max(...tellers.values())).toBeLessThanOrEqual(2);
+    expect(Math.max(...tellers.values())).toBeLessThanOrEqual(6);
     expect(new Set(villagers.map((v) => v.name.vi)).size).toBe(villagers.length);
   });
 
   it('knows only the ids the game writes itself', () => {
-    for (const id of ['vq:0.0.0:70', 'vq:0.0.0:07', 'vq:9.0.0:1', 'vq:0.0.3:1', 'vq:x', 'constructor', '__proto__']) expect(QUEST_DEFS[id], id).toBeUndefined();
+    for (const id of ['vq:0.0.0:70', 'vq:0.0.0:07', 'vq:18.0.0:1', 'vq:0.0.3:1', 'vq:x', 'constructor', '__proto__']) expect(QUEST_DEFS[id], id).toBeUndefined();
     expect(getVillageQuest('vq:0.0.0:7')?.id).toBe('vq:0.0.0:7');
   });
 
@@ -122,7 +122,7 @@ describe('village quests', () => {
       startQuest(p.journal, villageQuestId(npc, 12), ctx(), QUEST_DEFS);
     }
     const raw = JSON.stringify(p);
-    expect(raw.length).toBeLessThan(60_000);
+    expect(raw.length).toBeLessThan(140_000);
     expect(sanitizeQuestProgress(JSON.parse(raw))).toEqual(p);
     p.journal.numbers[progressKey(villagers[0])] = 20;
     expect(sanitizeQuestProgress(JSON.parse(JSON.stringify(p))).journal.quests[villageQuestId(villagers[0], 12)]).toBeUndefined();
@@ -130,6 +130,25 @@ describe('village quests', () => {
 });
 
 describe('settlements', () => {
+  it('of the first six zones keep their places, people and ids, which saved games refer to', async () => {
+    // Fingerprints taken before the far zones were added (commit 8ef9a14).
+    const digest = async (x: unknown): Promise<string> => {
+      const bytes = await crypto.subtle.digest('SHA-1', new TextEncoder().encode(JSON.stringify(x)));
+      return Array.from(new Uint8Array(bytes), (b) => b.toString(16).padStart(2, '0')).join('').slice(0, 12);
+    };
+    const now = await Promise.all(
+      OPEN_WORLD_REGIONS.slice(0, 6).map(async (r) => [r.id, await digest(getZoneVillages(r.id)), await digest(getZoneVillagers(r.id))]),
+    );
+    expect(now).toEqual([
+      ['sanctuary', 'f90839a53376', '1cf9326f3efb'],
+      ['bamboo_forest', 'bbc4d0b67710', 'afc8759a0bd5'],
+      ['peach_valley', '2b6badda7fa4', 'c97e4628bb99'],
+      ['snow_peaks', 'caebafa0e646', 'dea23be2bcc5'],
+      ['volcanic_basin', '3b19de7005d3', '1989c3af522f'],
+      ['thunder_ruins', '1b81cfa84042', '12e6e1cdab9c'],
+    ]);
+  });
+
   it('put people with work in front of every arriving player, and residents around them', () => {
     for (const r of OPEN_WORLD_REGIONS) {
       const camp = getZoneVillagers(r.id).filter((v) => v.villageIndex === CAMP_INDEX);
@@ -162,8 +181,8 @@ describe('settlements', () => {
 });
 
 describe('main story', () => {
-  it('is one unbroken yellow chain of 36 chapters with people and places that exist', () => {
-    expect(MAIN_STORY).toHaveLength(36);
+  it('is one unbroken yellow chain of 72 chapters with people and places that exist', () => {
+    expect(MAIN_STORY).toHaveLength(72);
     MAIN_STORY.forEach((def, i) => {
       expect(def.type).toBe('main');
       expect(def.rewards.startQuest).toBe(MAIN_STORY[i + 1]?.id);
@@ -188,6 +207,7 @@ describe('main story', () => {
       expect(j.quests[def.id].status, def.id).toBe('completed');
     }
     expect(j.flags).toContain('kiem_da_xong');
+    expect(j.flags).toContain('muoi_hai_mui_khau');
   });
 
   it('points through the portals when the next step is in another zone', () => {
@@ -211,6 +231,16 @@ describe('quest orchestrator', () => {
     for (const id of ['main_nhap_mon', 'main_thu_luyen']) p.journal.quests[id] = { questId: id, status: 'completed', objectiveIndex: QUEST_DEFS[id].objectives.length, progress: {}, startedAt: 0, pinned: false };
     quests.load(p);
     expect(quests.isActive('ms_1_1')).toBe(true);
+  });
+
+  it('opens Book Two for players who had finished Book One', () => {
+    const { quests } = setup();
+    const p = createNewGameProgress();
+    for (const id of ['main_nhap_mon', 'main_thu_luyen', ...MAIN_STORY.slice(0, 36).map((d) => d.id)]) {
+      p.journal.quests[id] = { questId: id, status: 'completed', objectiveIndex: QUEST_DEFS[id].objectives.length, progress: {}, startedAt: 0, pinned: false };
+    }
+    quests.load(p);
+    expect(quests.isActive('ms_7_1')).toBe(true);
   });
 
   it('marks main quests yellow and village quests blue, and says goodbye before the next request', () => {

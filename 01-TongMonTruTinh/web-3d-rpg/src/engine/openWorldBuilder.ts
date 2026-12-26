@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { farZone } from '../data/zones/far';
 import { buildLandmark } from './world/landmarks';
 import { BAMBOO_CLUMP_KEYS, getBambooClump, isBambooClumpKey } from './world/bamboo';
 import { createRidgeRing } from './world/ridgeRing';
@@ -69,7 +70,10 @@ function getRegionFlora(regionId: OpenWorldRegionId): {
   rocks: NatureModelKey[];
   hasFlowers: boolean;
   sakuraChance: number;
+  density?: number;
 } {
+  const far = farZone(regionId);
+  if (far) return far.flora;
   switch (regionId) {
     case 'sanctuary':
       return {
@@ -121,7 +125,7 @@ function getRegionFlora(regionId: OpenWorldRegionId): {
         hasFlowers: false,
         sakuraChance: 0,
       };
-    case 'thunder_ruins':
+    default:
       return {
         trees: ['CommonTree_Dead_1'],
         studioTrees: ['PhFirTree', 'PhQuiverTree'],
@@ -542,7 +546,7 @@ export function buildOpenZone(
       shore = createShoreWindow(getGroundHeight, WATER_LEVEL, streaming);
       disposables.push(shore);
     }
-    const liquid = createAnimatedLiquidMaterial(zone.liquidStyle, shore ?? undefined);
+    const liquid = createAnimatedLiquidMaterial(zone.liquidStyle, shore ?? undefined, zone.liquidTint);
     const waterMesh = new THREE.Mesh(waterGeo, liquid.material);
     waterMesh.position.y = WATER_LEVEL;
     worldGroup.add(waterMesh);
@@ -735,11 +739,12 @@ export function buildOpenZone(
       });
     }
     const skyTreeKey: SceneryModelKey =
-      zoneId === 'volcanic_basin'
+      farZone(zoneId)?.skyTree ??
+      (zoneId === 'volcanic_basin'
         ? 'PhQuiverTree'
         : zoneId === 'snow_peaks' || zoneId === 'thunder_ruins'
           ? 'PhFirTree'
-          : 'PhForestTree';
+          : 'PhForestTree');
     const skyTree =
       assets.cloneScenery(skyTreeKey, 8.8, true) ??
       assets.cloneNature('PineTree_1', true);
@@ -935,7 +940,7 @@ export function buildOpenZone(
     }
     campGeo.computeVertexNormals();
     const campMat = new THREE.MeshStandardMaterial({
-      color: zoneId === 'volcanic_basin' ? 0x6b4b3e : zoneId === 'snow_peaks' ? 0x8d9bab : 0xdccbb2,
+      color: farZone(zoneId)?.paving ?? (zoneId === 'volcanic_basin' ? 0x6b4b3e : zoneId === 'snow_peaks' ? 0x8d9bab : 0xdccbb2),
       map: cobblePbr?.map ?? null,
       normalMap: cobblePbr?.normalMap ?? null,
       roughnessMap: cobblePbr?.roughnessMap ?? null,
@@ -1599,6 +1604,7 @@ export function buildOpenZone(
     const rad = 35 + rng() * 148;
     const fx = Math.cos(angle) * rad;
     const fz = Math.sin(angle) * rad;
+    if (flora.density !== undefined && rng() > flora.density) continue;
     if (isNearLandmark(fx, fz)) continue;
     if (zone.bossPos && Math.hypot(fx - zone.bossPos.x, fz - zone.bossPos.z) < 24) continue;
     const fy = getGroundHeight(fx, fz);
@@ -1647,6 +1653,7 @@ export function buildOpenZone(
 
   // Biome-Clustered Realistic Photogrammetry Flora (cards beyond the near ring keep this cheap)
   const growPlant = (fx: number, fz: number, spots: typeof clearSpots, rng: () => number, out: FloraPlacement[]): void => {
+    if (flora.density !== undefined && rng() > flora.density) return;
     if (isNearLandmark(fx, fz, spots)) return;
     const fy = getGroundHeight(fx, fz);
     if (zone.liquidStyle !== 'none' && fy < WATER_LEVEL + 0.6) return;

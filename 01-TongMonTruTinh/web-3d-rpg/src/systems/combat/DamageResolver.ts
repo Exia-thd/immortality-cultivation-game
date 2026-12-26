@@ -265,6 +265,7 @@ export class DamageResolver {
 
   onEnemyKilled(enemy: EnemyEntity): void {
     this.app.player.defeatedEnemies += 1;
+    this.app.mechanics.onEnemyKilled(enemy);
     gainBladeSpirit(this.app.player, enemy.eliteAffix ? 28 : 18);
 
     // Venom Parasite (Cổ Độc Ma Nhân) triggers a telegraphed toxic death explosion!

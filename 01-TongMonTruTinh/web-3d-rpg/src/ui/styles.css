@@ -2573,6 +2573,9 @@ body,
   display: flex;
   flex-direction: column;
   gap: 5px;
+  max-height: 330px;
+  overflow-y: auto;
+  padding-right: 4px;
 }
 
 .bns-wp-item,

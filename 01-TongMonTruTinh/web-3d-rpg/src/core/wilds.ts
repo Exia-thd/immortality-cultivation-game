@@ -1,4 +1,7 @@
 import { mulberry32 } from './prng';
+import { farRelief } from './farRelief';
+import { fbm, hash2, mixBed, noise, riverBank, smooth, step } from './landNoise';
+import { isFarZone, ZONE_IDS } from '../data/zones/far';
 import type { L10n } from './quest/questTypes';
 import type { PathSpec } from '../data/zones/types';
 import { VILLAGE_NAMES } from '../data/zones/villages';
@@ -7,16 +10,11 @@ import type { OpenWorldRegionId } from './openWorldGenerator';
 /** The hand-made heart of a zone ends here; beyond WILD_FULL the land is the zone's own wilds. */
 export const WILD_START = 850;
 export const WILD_FULL = 1040;
-const WATER = -1.2;
 
-const ZONE_INDEX: Record<OpenWorldRegionId, number> = {
-  sanctuary: 0,
-  bamboo_forest: 1,
-  peach_valley: 2,
-  snow_peaks: 3,
-  volcanic_basin: 4,
-  thunder_ruins: 5,
-};
+export { hash2 };
+
+/** Position in the world order; land, roads and saved ids are seeded by it, so it never changes. */
+export const zoneIndexOf = (zoneId: OpenWorldRegionId): number => ZONE_IDS.indexOf(zoneId);
 
 export interface VillageSpec {
   id: string;
@@ -27,47 +25,10 @@ export interface VillageSpec {
   y: number;
 }
 
-const smooth = (t: number): number => {
-  const c = t < 0 ? 0 : t > 1 ? 1 : t;
-  return c * c * (3 - 2 * c);
-};
-const step = (a: number, b: number, v: number): number => smooth((v - a) / (b - a));
-
-export function hash2(ix: number, iz: number, seed: number): number {
-  let h = Math.imul(ix, 374761393) ^ Math.imul(iz, 668265263) ^ Math.imul(seed, 1274126177);
-  h = Math.imul(h ^ (h >>> 13), 1103515245);
-  h = Math.imul(h ^ (h >>> 16), 2246822519);
-  return ((h ^ (h >>> 15)) >>> 0) / 4294967296;
-}
-
-/** Value noise in -1..1. */
-function noise(x: number, z: number, seed: number): number {
-  const ix = Math.floor(x);
-  const iz = Math.floor(z);
-  const fx = x - ix;
-  const fz = z - iz;
-  const u = fx * fx * fx * (fx * (fx * 6 - 15) + 10);
-  const w = fz * fz * fz * (fz * (fz * 6 - 15) + 10);
-  const a = hash2(ix, iz, seed);
-  const b = hash2(ix + 1, iz, seed);
-  const c = hash2(ix, iz + 1, seed);
-  const d = hash2(ix + 1, iz + 1, seed);
-  return (a + (b - a) * u + (c - a) * w + (a - b - c + d) * u * w) * 2 - 1;
-}
-
-function fbm(x: number, z: number, seed: number): number {
-  return noise(x, z, seed) * 0.62 + noise(x * 2.07 + 13.1, z * 2.07 - 7.7, seed + 1) * 0.27 + noise(x * 4.13 - 3.3, z * 4.13 + 9.2, seed + 2) * 0.11;
-}
-
-/** Carves winding valleys along the zero line of a noise field. Returns 0 on the river bed, 1 away from it. */
-function riverBank(x: number, z: number, seed: number, size: number, width: number): number {
-  const n = Math.abs(noise(x / size, z / size, seed) + noise(x / 170, z / 170, seed + 5) * 0.12);
-  return step(width * 0.3, width, n);
-}
-
 /** Every zone has its own landform, so no two of them share a silhouette. */
 function wildRelief(zoneId: OpenWorldRegionId, x: number, z: number): number {
-  const seed = 1000 + ZONE_INDEX[zoneId] * 97;
+  const seed = 1000 + zoneIndexOf(zoneId) * 97;
+  if (isFarZone(zoneId)) return farRelief(zoneId, x, z, seed);
   switch (zoneId) {
     case 'sanctuary': {
       // Broad green downs with a few solitary mountains.
@@ -121,10 +82,6 @@ function wildRelief(zoneId: OpenWorldRegionId, x: number, z: number): number {
   }
 }
 
-function mixBed(h: number, bank: number): number {
-  return h * bank + (WATER - 2.6) * (1 - bank);
-}
-
 interface RoadSegment {
   ax: number;
   az: number;
@@ -149,7 +106,13 @@ const bucketKey = (ix: number, iz: number): number => (ix + 512) * 1024 + iz + 5
 const cache = new Map<OpenWorldRegionId, WildRoads>();
 
 /** `gates` are the compass portals; the roads of the wilds start there. */
-let gatesOf: (zoneId: OpenWorldRegionId) => ReadonlyArray<{ x: number; z: number }> = () => [];
+interface WildGate {
+  x: number;
+  z: number;
+  /** Opened after the zone was laid out: its road comes last, so that everything older stays where it was. */
+  late: boolean;
+}
+let gatesOf: (zoneId: OpenWorldRegionId) => readonly WildGate[] = () => [];
 export function setWildGates(fn: typeof gatesOf): void {
   gatesOf = fn;
 }
@@ -157,7 +120,7 @@ export function setWildGates(fn: typeof gatesOf): void {
 function roads(zoneId: OpenWorldRegionId): WildRoads {
   const hit = cache.get(zoneId);
   if (hit) return hit;
-  const zi = ZONE_INDEX[zoneId];
+  const zi = zoneIndexOf(zoneId);
   const rng = mulberry32(52001 + zi * 613);
   const phase = 0.35 + zi * 0.41;
   // Even indices sit on the inner ring, odd ones on the frontier, so the ring road zigzags between them.
@@ -207,12 +170,14 @@ function roads(zoneId: OpenWorldRegionId): WildRoads {
     paths.push(pts.map((p) => [Math.round(p.x * 10) / 10, Math.round(p.z * 10) / 10] as const));
   };
   for (let i = 0; i < villages.length; i++) lay(villages[i], villages[(i + 1) % villages.length]);
-  for (const g of gatesOf(zoneId)) {
+  const layGate = (g: WildGate): void => {
     const inner = villages.filter((_, i) => i % 2 === 0);
     const nearest = inner.reduce((best, w) => (Math.hypot(w.x - g.x, w.z - g.z) < Math.hypot(best.x - g.x, best.z - g.z) ? w : best));
     const r = Math.hypot(g.x, g.z);
     lay({ x: (g.x / r) * 845, z: (g.z / r) * 845, y: 0.8 }, nearest);
-  }
+  };
+  const gates = gatesOf(zoneId);
+  for (const g of gates) if (!g.late) layGate(g);
 
   // The far country: eight more settlements on a third and fourth ring, joined to the frontier. They come after
   // everything else so that the land laid out above stays where it was.
@@ -229,6 +194,8 @@ function roads(zoneId: OpenWorldRegionId): WildRoads {
     lay(v, outer[(i + 1) % 8]);
     if (i % 2 === 0) lay(v, inland.reduce((best, w) => (Math.hypot(w.x - v.x, w.z - v.z) < Math.hypot(best.x - v.x, best.z - v.z) ? w : best)));
   });
+
+  for (const g of gates) if (g.late) layGate(g);
 
   const buckets = new Map<number, RoadSegment[]>();
   for (const s of segments) {

@@ -1,6 +1,7 @@
 import type { ConditionRule, L10n } from '../../core/quest/questTypes';
 import type { OpenWorldRegionId } from '../../core/openWorldGenerator';
 import type { HeroModelKey } from '../../core/types';
+import { FAR_ZONES } from '../zones/far';
 
 export interface NpcPlacementSpec {
   id: string;
@@ -132,6 +133,14 @@ export const NPCS: readonly NpcPlacementSpec[] = [
     dialogueId: 'disciple_ming_snow', modelKey: 'VrmJkBob', height: 1.55,
     when: [{ key: 'realm', operator: 'GreaterOrEqual', expectedValue: '3' }],
   },
+  ...FAR_ZONES.map(({ id, guide }): NpcPlacementSpec => ({
+    id: `guide_${id}`,
+    name: guide.name,
+    title: guide.title,
+    zoneId: id,
+    x: 7, z: 28, rotY: -2.8,
+    dialogueId: `guide_${id}`, modelKey: guide.model, height: guide.height,
+  })),
 ];
 
 export function getZoneNpcs(zoneId: OpenWorldRegionId): NpcPlacementSpec[] {

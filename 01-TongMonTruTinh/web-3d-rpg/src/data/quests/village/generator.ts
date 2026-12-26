@@ -1,9 +1,9 @@
-import { findDrySpot, getWildLandmarks, getWildSites, getZoneTerrainHeight, OPEN_WORLD_REGIONS, OPEN_ZONE_PLAYABLE_RADIUS } from '../../../core/openWorldGenerator';
+import { findDrySpot, getOpenWorldRegion, getWildLandmarks, getWildSites, getZoneTerrainHeight, OPEN_ZONE_PLAYABLE_RADIUS } from '../../../core/openWorldGenerator';
 import type { L10n, QuestDef, QuestObjective, QuestReward } from '../../../core/quest/questTypes';
 import { hash2, WILD_START } from '../../../core/wilds';
 import { isBuildable } from '../../../core/wildSites';
 import { CHAPTERS_PER_STORY, STORY_THEMES, VILLAIN_NAMES, type StoryBeat } from './stories';
-import { CAMP_INDEX, findVillager, getZoneVillagers, NAME_COUNT, personName, VILLAGER_COUNT, villagerId, type VillagerSpec } from './villagers';
+import { CAMP_INDEX, findVillager, getZoneVillagers, HOME_VILLAGER_COUNT, NAME_COUNT, personName, VILLAGER_COUNT, villagerId, type VillagerSpec } from './villagers';
 
 /**
  * Blue side quests. Every villager tells each of the 14 stories once, five chapters long, and no two villagers of a
@@ -61,7 +61,7 @@ function castOf(npc: VillagerSpec, story: number): Cast {
   cast = {
     K: VILLAIN_NAMES[Math.floor(roll(2) * VILLAIN_NAMES.length)],
     // The first names belong to the villagers themselves.
-    P: personName(VILLAGER_COUNT + Math.floor(roll(3) * (NAME_COUNT - VILLAGER_COUNT))),
+    P: personName(HOME_VILLAGER_COUNT + Math.floor(roll(3) * (NAME_COUNT - HOME_VILLAGER_COUNT))),
     L: { vi: landmark.name.vi, en: `the ${landmark.name.en}` },
     V: neighbour.village,
     N: neighbour.name,
@@ -169,7 +169,8 @@ function mainObjective(id: string, beat: StoryBeat, npc: VillagerSpec, number: n
   }
 }
 
-const TIER_XP = [70, 110, 170, 240, 320, 420];
+/** By strength of the zone; the far country goes on up to 10. */
+const TIER_XP = [70, 110, 170, 240, 320, 420, 560, 740, 960, 1240];
 /** How much a chapter asks of the player. */
 const KIND_WORTH: Record<StoryBeat['kind'], number> = { s: 0.9, r: 1, v: 1.2, h: 1.1, g: 1, d: 1.6 };
 
@@ -181,7 +182,7 @@ function buildQuest(npc: VillagerSpec, number: number): QuestDef {
   const theme = STORY_THEMES[themeIndex];
   const beat = theme.chapters[chapter][beatChoice(npc, themeIndex)[chapter]];
   const cast = castOf(npc, story);
-  const tier = OPEN_WORLD_REGIONS.findIndex((r) => r.id === npc.zoneId);
+  const tier = getOpenWorldRegion(npc.zoneId).tierLevel - 1;
   const last = chapter === CHAPTERS_PER_STORY - 1;
   const worth = KIND_WORTH[beat.kind] * (last ? 1.8 : 1);
   const rewards: QuestReward = {
@@ -218,7 +219,7 @@ function buildQuest(npc: VillagerSpec, number: number): QuestDef {
   };
 }
 
-const ID = /^vq:(\d)\.(\d{1,2})\.(\d):(\d{1,2})$/;
+const ID = /^vq:(\d{1,2})\.(\d{1,2})\.(\d):(\d{1,2})$/;
 const questCache = new Map<string, QuestDef>();
 
 export function isVillageQuestId(id: string): boolean {

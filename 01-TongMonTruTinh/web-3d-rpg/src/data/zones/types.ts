@@ -34,7 +34,30 @@ export type LandmarkPrefabId =
   | 'broken_gate'
   | 'thunder_pillar'
   | 'storm_pagoda'
-  | 'fallen_sword';
+  | 'fallen_sword'
+  | 'giant_lotus'
+  | 'great_maple'
+  | 'autumn_pagoda'
+  | 'giant_mushroom'
+  | 'jungle_temple'
+  | 'sand_ziggurat'
+  | 'stone_colossus'
+  | 'ship_wreck'
+  | 'sea_pagoda'
+  | 'beacon_tower'
+  | 'coral_tower'
+  | 'giant_shell'
+  | 'blood_moon'
+  | 'bone_gate'
+  | 'soul_lantern'
+  | 'nether_pagoda'
+  | 'crystal_crown'
+  | 'prism_gate'
+  | 'cloud_stairs'
+  | 'star_orrery'
+  | 'fallen_star'
+  | 'heaven_gate'
+  | 'heaven_pagoda';
 
 export interface LandmarkSpec {
   id: string;

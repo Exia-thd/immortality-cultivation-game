@@ -176,7 +176,7 @@ export class TitleScreen {
         ? '🆕 Chơi Mới Từ Đầu (Về Sơn Môn)'
         : getLanguage() === 'en'
           ? '🌍 Explore Azure Cloud Continent'
-          : '🌍 Khám Phá 6 Đại Vùng Thanh Vân';
+          : '🌍 Khám Phá 18 Đại Vùng Thanh Vân';
     }
     if (contBtn) {
       contBtn.classList.toggle('hidden', inGameSwitch || !hasSave);

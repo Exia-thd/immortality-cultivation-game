@@ -24,6 +24,9 @@ export interface ZoneMechanic {
   outgoingMult?(enemy: EnemyEntity, element: ElementType): number;
   incomingMult?(attacker?: EnemyEntity): number;
   rewardMult?(): number;
+  onEnemyKilled?(enemy: EnemyEntity): void;
+  /** Share of normal gravity while airborne. */
+  gravityScale?: number;
   /** Replaces the plain aggro-radius check while a sentry is on patrol. */
   detect?(enemy: EnemyEntity, dist: number): boolean;
   isHidden?(): boolean;

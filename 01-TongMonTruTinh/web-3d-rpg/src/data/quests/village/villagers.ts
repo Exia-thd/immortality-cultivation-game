@@ -1,16 +1,20 @@
 import type { L10n } from '../../../core/quest/questTypes';
 import { OPEN_WORLD_REGIONS, type OpenWorldRegionId } from '../../../core/openWorldGenerator';
 import { getZoneVillages, villagerSpots } from '../../../core/wilds';
+import { HOME_ZONE_COUNT, perFarZone } from '../../zones/far';
 import type { HeroModelKey } from '../../../core/types';
 import type { NpcPlacementSpec } from '../npcs';
-import { FAMILY_NAMES, GIVEN_NAMES } from './stories';
+import { FAMILY_NAMES, FAR_GIVEN_NAMES, GIVEN_NAMES } from './stories';
 
 /** Settlements 0-7 lie around the heart, 8 is the camp in the middle of the zone, 9-16 are in the far country. */
 export const CAMP_INDEX = 8;
 const NEAR_VILLAGES = 8;
 export const SETTLEMENTS_PER_ZONE = 17;
 export const VILLAGERS_PER_VILLAGE = 3;
-export const VILLAGER_COUNT = OPEN_WORLD_REGIONS.length * SETTLEMENTS_PER_ZONE * VILLAGERS_PER_VILLAGE;
+const VILLAGERS_PER_ZONE = SETTLEMENTS_PER_ZONE * VILLAGERS_PER_VILLAGE;
+/** People of the first six zones. Their numbers, names and stories are in saved games and stay as they are. */
+export const HOME_VILLAGER_COUNT = HOME_ZONE_COUNT * VILLAGERS_PER_ZONE;
+export const VILLAGER_COUNT = OPEN_WORLD_REGIONS.length * VILLAGERS_PER_ZONE;
 
 export interface VillagerSpec extends NpcPlacementSpec {
   /** 0..VILLAGER_COUNT-1, stable: quest ids and saved progress depend on it. */
@@ -41,6 +45,7 @@ const CAMP_NAMES: Record<OpenWorldRegionId, L10n> = {
   snow_peaks: t('Trại Tuyết Lĩnh', 'Snow Ridge Camp'),
   volcanic_basin: t('Trại Hỏa Cốc', 'Fire Valley Camp'),
   thunder_ruins: t('Trại Lôi Đỉnh', 'Thunder Peak Camp'),
+  ...perFarZone((z) => z.camp),
 };
 
 /** In front of anyone arriving in a zone, clear of its elders, fire and gates. */
@@ -66,14 +71,15 @@ export function getZoneSettlements(zoneId: OpenWorldRegionId): readonly Settleme
 
 /**
  * Stable number of a villager; it picks their names and how their stories go. There are 162 ways through a story, so
- * the far country repeats them, but always for somebody three zones away.
+ * outer settlements repeat them, but always for somebody in another zone.
  */
 function villagerIndex(zone: number, settlement: number, slot: number): number {
+  if (zone >= HOME_ZONE_COUNT) return HOME_VILLAGER_COUNT + ((zone - HOME_ZONE_COUNT) * SETTLEMENTS_PER_ZONE + settlement) * VILLAGERS_PER_VILLAGE + slot;
   if (settlement < CAMP_INDEX) return (zone * NEAR_VILLAGES + settlement) * VILLAGERS_PER_VILLAGE + slot;
-  const camps = OPEN_WORLD_REGIONS.length * NEAR_VILLAGES * VILLAGERS_PER_VILLAGE;
+  const camps = HOME_ZONE_COUNT * NEAR_VILLAGES * VILLAGERS_PER_VILLAGE;
   if (settlement === CAMP_INDEX) return camps + zone * VILLAGERS_PER_VILLAGE + slot;
-  const far = camps + OPEN_WORLD_REGIONS.length * VILLAGERS_PER_VILLAGE;
-  return far + (((zone + 3) % OPEN_WORLD_REGIONS.length) * NEAR_VILLAGES + settlement - CAMP_INDEX - 1) * VILLAGERS_PER_VILLAGE + slot;
+  const far = camps + HOME_ZONE_COUNT * VILLAGERS_PER_VILLAGE;
+  return far + (((zone + 3) % HOME_ZONE_COUNT) * NEAR_VILLAGES + settlement - CAMP_INDEX - 1) * VILLAGERS_PER_VILLAGE + slot;
 }
 
 /** Slot 0 leads the village; the other two are drawn from the trades. */
@@ -100,9 +106,21 @@ export const ZONE_MODELS: Record<OpenWorldRegionId, readonly [HeroModelKey, Hero
   snow_peaks: ['VrmXianYi', 'VrmElderFemale', 'VrmFlowerGirl'],
   volcanic_basin: ['VrmChina', 'VrmXianYi', 'VrmElderFemale'],
   thunder_ruins: ['VrmElderFemale', 'VrmXianYi', 'VrmChina'],
+  ...perFarZone((z) => z.bodies),
 };
 
-/** 20 family and 23 given names share no divisor, so the first 460 numbers all give different full names. */
+/**
+ * 20 family and 23 given names share no divisor, so the first 460 numbers all give different full names.
+ * People of the far zones have given names of their own (31, so 620 more).
+ */
+function villagerName(index: number): L10n {
+  if (index < HOME_VILLAGER_COUNT) return personName(index);
+  const n = index - HOME_VILLAGER_COUNT;
+  const family = FAMILY_NAMES[(n * 7 + 5) % FAMILY_NAMES.length];
+  const given = FAR_GIVEN_NAMES[(n * 11 + 2) % FAR_GIVEN_NAMES.length];
+  return { vi: `${family.vi} ${given.vi}`, en: `${family.en} ${given.en}` };
+}
+
 export function personName(n: number): L10n {
   const family = FAMILY_NAMES[(n * 7 + 3) % FAMILY_NAMES.length];
   const given = GIVEN_NAMES[(n * 5 + 1) % GIVEN_NAMES.length];
@@ -131,7 +149,7 @@ export function getZoneVillagers(zoneId: OpenWorldRegionId): readonly VillagerSp
         id,
         index,
         key: `${zoneIndex}.${vi}.${slot}`,
-        name: personName(index),
+        name: villagerName(index),
         title: role.title,
         greeting: role.greeting,
         village: village.name,
@@ -149,7 +167,7 @@ export function getZoneVillagers(zoneId: OpenWorldRegionId): readonly VillagerSp
 }
 
 export function findVillager(id: string): VillagerSpec | undefined {
-  const m = /^vl_(\d)_\d{1,2}_\d$/.exec(id);
+  const m = /^vl_(\d{1,2})_\d{1,2}_\d$/.exec(id);
   const zone = m ? OPEN_WORLD_REGIONS[Number(m[1])] : undefined;
   return zone && getZoneVillagers(zone.id).find((n) => n.id === id);
 }

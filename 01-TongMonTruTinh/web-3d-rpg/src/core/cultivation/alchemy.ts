@@ -33,7 +33,7 @@ export const ITEM_SOURCE: Readonly<Record<ItemId, L10n>> = {
   thiet_khoang: text('Yêu binh, chiến binh rơi · thưởng nhiệm vụ phụ', 'Goblins and warriors · side quests'),
   yeu_dan_ha: text('Hầu hết yêu ma rơi', 'Most demons'),
   huyet_tinh: text('Tiểu boss, Boss, dị thú rơi', 'Lieutenants, bosses, mutants'),
-  bia_da_manh: text('Boss rơi · bia đá cổ trong 6 vùng', 'Bosses · old steles in the six zones'),
+  bia_da_manh: text('Boss rơi · bia đá cổ trong 18 vùng', 'Bosses · old steles in the eighteen zones'),
   tien_thao: text('Vườn tiên thảo · nhiệm vụ phụ · nhật khóa', 'Immortal gardens · side quests · daily work'),
 };
 

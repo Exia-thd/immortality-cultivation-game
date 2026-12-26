@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { OpenWorldRegionId, WATER_LEVEL } from '../core/openWorldGenerator';
 import { atmosphereUniforms } from './atmosphere';
+import { perFarZone } from '../data/zones/far';
 import { ZONE_PALETTES } from '../data/zones/palettes';
 import { sharedStyleUniforms } from './stylizedShaders';
 import { GraphicsQualityPreset } from './worldTypes';
@@ -19,6 +20,7 @@ const BLADE_HEIGHT: Record<OpenWorldRegionId, number> = {
   snow_peaks: 0.32,
   volcanic_basin: 0.34,
   thunder_ruins: 0.44,
+  ...perFarZone((z) => z.bladeHeight),
 };
 
 export function getZoneGrassPalette(zoneId: OpenWorldRegionId): GrassPalette {

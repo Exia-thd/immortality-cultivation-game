@@ -1,3 +1,5 @@
+import { FAR_ZONES } from '../data/zones/far';
+
 export type GameLanguage = 'vi' | 'en';
 
 const LANG_STORAGE_KEY = 'thanh-van-lang-v1';
@@ -61,6 +63,7 @@ export const REGION_NAMES_EN: Record<string, string> = {
   snow_peaks: 'Frostwind Snow Peaks',
   volcanic_basin: 'Crimson Volcanic Basin',
   thunder_ruins: 'Nine-Heavens Thunder Ruins',
+  ...Object.fromEntries(FAR_ZONES.map((z) => [z.id, z.name.en])),
 };
 
 export const DIFFICULTY_LABELS_EN: Record<string, string> = {
@@ -79,4 +82,9 @@ export function getRegionLabel(regionId: string, viName: string): string {
 
 export function getDifficultyLabel(diffId: string, viLabel: string): string {
   return currentLang === 'en' ? (DIFFICULTY_LABELS_EN[diffId] ?? viLabel) : viLabel;
+}
+
+/** The text of a bilingual pair in the chosen language. */
+export function L(text: { vi: string; en: string }): string {
+  return tr(text.vi, text.en);
 }

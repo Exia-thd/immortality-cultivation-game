@@ -1,5 +1,6 @@
-import { getOpenWorldRegion, OPEN_WORLD_REGIONS, OPEN_ZONE_PLAYABLE_RADIUS, type OpenWorldRegionId } from '../core/openWorldGenerator';
+import { getOpenWorldRegion, OPEN_WORLD_REGIONS, OPEN_ZONE_PLAYABLE_RADIUS, type OpenWorldRegionId, ZONE_PORTALS } from '../core/openWorldGenerator';
 import { getZoneVillages } from '../core/wilds';
+import { FAR_ZONES } from '../data/zones/far';
 import type { MapHitTarget } from './worldMapRenderer';
 
 const RAD = Math.PI / 180;
@@ -16,7 +17,7 @@ interface Territory {
   high: readonly [number, number, number];
 }
 
-/** Where the six zones lie on the globe. Neighbours follow the portals: west to east, south to north. */
+/** Where the zones lie on the globe, in the order of OPEN_WORLD_REGIONS. Neighbours follow the portals: west to east, south to north. */
 export const TERRITORIES: readonly Territory[] = [
   { id: 'sanctuary', icon: '🏯', lon: -41, lat: -11, stroke: '#34d399', low: [0.22, 0.46, 0.25], high: [0.5, 0.56, 0.4] },
   { id: 'bamboo_forest', icon: '🎋', lon: -3, lat: -19, stroke: '#4ade80', low: [0.1, 0.36, 0.17], high: [0.32, 0.5, 0.26] },
@@ -24,44 +25,38 @@ export const TERRITORIES: readonly Territory[] = [
   { id: 'snow_peaks', icon: '❄️', lon: 1, lat: 31, stroke: '#7dd3fc', low: [0.62, 0.7, 0.75], high: [0.94, 0.97, 1] },
   { id: 'volcanic_basin', icon: '🌋', lon: 35, lat: -15, stroke: '#fb923c', low: [0.34, 0.2, 0.15], high: [0.62, 0.27, 0.12] },
   { id: 'thunder_ruins', icon: '⚡', lon: 39, lat: 23, stroke: '#c084fc', low: [0.34, 0.3, 0.46], high: [0.56, 0.5, 0.7] },
+  ...FAR_ZONES.map(({ id, globe }) => ({ id, ...globe })),
 ];
 
-/** Lands beyond the six zones: scenery with names, nothing to enter yet. */
+/** Lands beyond the zones: scenery with names, nothing to enter yet. */
 export const FAR_LANDS: ReadonlyArray<{ name: string; lon: number; lat: number; size: number }> = [
   { name: 'BẮC MINH BĂNG NGUYÊN', lon: 60, lat: 74, size: 21 },
   { name: 'TÂY MẠC HOANG THỔ', lon: -98, lat: 14, size: 23 },
-  { name: 'NAM CƯƠNG VẠN YÊU', lon: -78, lat: -46, size: 19 },
-  { name: 'ĐÔNG HẢI TIÊN CHÂU', lon: 92, lat: 4, size: 12 },
-  { name: 'THƯƠNG LAN CỔ LỤC', lon: 152, lat: 30, size: 25 },
-  { name: 'HẮC UYÊN CHI ĐỊA', lon: 158, lat: -32, size: 21 },
-  { name: 'NAM CỰC HUYỀN BĂNG', lon: 20, lat: -80, size: 20 },
-  { name: 'BỒNG LAI ĐẢO', lon: 73, lat: -34, size: 6 },
+  { name: 'VẠN YÊU SƠN MẠCH', lon: -100, lat: -42, size: 19 },
+  { name: 'THƯƠNG LAN CỔ LỤC', lon: -150, lat: 20, size: 20 },
+  { name: 'HẮC UYÊN CHI ĐỊA', lon: -150, lat: -25, size: 16 },
+  { name: 'NAM CỰC HUYỀN BĂNG', lon: 20, lat: -84, size: 15 },
 ];
 
 const SEAS: ReadonlyArray<{ name: string; lon: number; lat: number }> = [
-  { name: 'Đông Hải', lon: 66, lat: 3 },
-  { name: 'Nam Minh', lon: 6, lat: -48 },
+  { name: 'Đông Hải', lon: 98, lat: 5 },
+  { name: 'Nam Minh', lon: -80, lat: -68 },
   { name: 'Tây Hải', lon: -69, lat: 6 },
   { name: 'Bắc Hải', lon: -30, lat: 56 },
 ];
 
-const LINKS: ReadonlyArray<readonly [OpenWorldRegionId, OpenWorldRegionId]> = [
-  ['sanctuary', 'peach_valley'],
-  ['sanctuary', 'bamboo_forest'],
-  ['peach_valley', 'snow_peaks'],
-  ['bamboo_forest', 'snow_peaks'],
-  ['bamboo_forest', 'volcanic_basin'],
-  ['snow_peaks', 'thunder_ruins'],
-  ['volcanic_basin', 'thunder_ruins'],
-];
+/** Every pair of zones joined by gates, once. */
+const LINKS: ReadonlyArray<readonly [OpenWorldRegionId, OpenWorldRegionId]> = OPEN_WORLD_REGIONS.flatMap(({ id }, i) =>
+  ZONE_PORTALS[id].filter((p) => OPEN_WORLD_REGIONS.findIndex((r) => r.id === p.toZone) > i).map((p) => [id, p.toZone] as const)
+);
 
 type Vec3 = readonly [number, number, number];
 const direction = (lon: number, lat: number): Vec3 => [Math.cos(lat * RAD) * Math.sin(lon * RAD), Math.sin(lat * RAD), Math.cos(lat * RAD) * Math.cos(lon * RAD)];
 
 const FRAGMENT = `#version 300 es
 precision highp float;
-uniform vec2 uSize, uView; uniform float uRadius, uTime; uniform vec3 uPickA, uPickB, uHoverA, uHoverB;
-uniform sampler2D uColor, uBumpE, uBumpN, uLand, uCloud, uNoise, uZonesA, uZonesB;
+uniform vec2 uSize, uView; uniform float uRadius, uTime; uniform int uPick, uHover;
+uniform sampler2D uColor, uBumpE, uBumpN, uLand, uCloud, uNoise, uZones;
 out vec4 outColor;
 float hash(vec2 p){ vec3 q=fract(p.xyx*.1031); q+=dot(q,q.yzx+33.33); return fract((q.x+q.y)*q.z); }
 void main(){
@@ -94,7 +89,10 @@ void main(){
   if(fwidth(uv.x)>fwidth(other)){ gx.x=dFdx(other); gy.x=dFdy(other); }
   float land=textureGrad(uLand,uv,gx,gy).r;
   vec2 g=(vec2(textureGrad(uBumpE,uv,gx,gy).r,textureGrad(uBumpN,uv,gx,gy).r)-.502)/.6;
-  vec3 zonesA=textureGrad(uZonesA,uv,gx,gy).rgb, zonesB=textureGrad(uZonesB,uv,gx,gy).rgb;
+  /* Red names the zone, green is .6 inside it and rises to 1 along its border. */
+  float zone=textureGrad(uZones,uv,gx,gy).g;
+  ivec2 grain0=textureSize(uZones,0);
+  int own=int(texelFetch(uZones,min(ivec2(uv*vec2(grain0)),grain0-1),0).r*255./12.+.5);
   vec3 east=normalize(cross(vec3(0,1,0),p)+1e-5), north=cross(p,east);
   vec3 tilt=east*g.x+north*g.y;
   float light=max(0.,dot(normalize(p-tilt),lp));
@@ -104,7 +102,7 @@ void main(){
   float grain=textureGrad(uNoise,uv*vec2(12.,6.),gx*12.,gy*6.).r-.5;
   col*=1.+grain*.45*close*land;
   col+=vec3(.05,.1,.11)*smoothstep(.62,.94,textureGrad(uNoise,uv+vec2(uTime*.0006,0.),gx,gy).r)*(1.-land);
-  float pick=dot(zonesA,uPickA)+dot(zonesB,uPickB), hov=dot(zonesA,uHoverA)+dot(zonesB,uHoverB);
+  float pick=own==uPick?zone:0., hov=own==uHover?zone:0.;
   col+=col*(min(1.,pick/.6)*.28+min(1.,hov/.6)*.2)+vec3(.25,.18,.05)*max(0.,pick-.6)*2.5;
   col*=.26+.98*light;
   vec2 grid=abs(fract(vec2(lon,la)/.2618+.5)-.5)*.2618; grid.x*=cos(la);
@@ -112,8 +110,8 @@ void main(){
   col+=vec3(.5,.42,.22)*.12*(1.-smoothstep(px*.5,px*1.4,min(grid.x,grid.y)));
   float shine=pow(max(0.,dot(reflect(-lp,normalize(p-tilt*1.6)),normalize(vec3(-sx*cy,sy,cx*cy)))),38.);
   col+=vec3(1.,.93,.75)*shine*.35*(1.-land);
-  /* Two layers of cloud drift past each other, thinner over the six zones so they stay readable. */
-  float over=min(1.,dot(zonesA+zonesB,vec3(1.))/.6);
+  /* Two layers of cloud drift past each other, thinner over the zones so they stay readable. */
+  float over=min(1.,zone/.6);
   float puff=textureGrad(uCloud,uv+vec2(uTime*.0011,0.),gx,gy).r+(textureGrad(uCloud,uv+vec2(.37-uTime*.0007,0.),gx,gy).r-.5)*.4;
   float cloud=smoothstep(.56,.98,puff)*mix(.85,.22,over);
   cloud*=1.-smoothstep(2.,5.,uRadius/uSize.y*2.2)*.75;
@@ -132,8 +130,7 @@ const GLOBE_TEXTURES: ReadonlyArray<{ file: string; uniform: string; gray: boole
   { file: 'land', uniform: 'uLand', gray: true },
   { file: 'cloud', uniform: 'uCloud', gray: true },
   { file: 'noise', uniform: 'uNoise', gray: true },
-  { file: 'zones-a', uniform: 'uZonesA', gray: false },
-  { file: 'zones-b', uniform: 'uZonesB', gray: false },
+  { file: 'zones', uniform: 'uZones', gray: false },
 ];
 
 interface GlobeGl {
@@ -209,11 +206,7 @@ async function build(): Promise<void> {
   gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
   const at = (name: string): WebGLUniformLocation | null => gl.getUniformLocation(program, name);
   GLOBE_TEXTURES.forEach((t, unit) => gl.uniform1i(at(t.uniform), unit));
-  const [size, view, radius, time, pickA, pickB, hoverA, hoverB] = ['uSize', 'uView', 'uRadius', 'uTime', 'uPickA', 'uPickB', 'uHoverA', 'uHoverB'].map(at);
-  const choose = (a: WebGLUniformLocation | null, b: WebGLUniformLocation | null, zone: number): void => {
-    gl.uniform3f(a, +(zone === 0), +(zone === 1), +(zone === 2));
-    gl.uniform3f(b, +(zone === 3), +(zone === 4), +(zone === 5));
-  };
+  const [size, view, radius, time, picked, hovered] = ['uSize', 'uView', 'uRadius', 'uTime', 'uPick', 'uHover'].map(at);
   // After a lost context the plain disc takes over until the game restarts.
   canvas.addEventListener('webglcontextlost', () => (shared = null));
   const draw: GlobeGl['draw'] = (w, h, v, r, tm, pick, hover) => {
@@ -226,8 +219,8 @@ async function build(): Promise<void> {
     gl.uniform2f(view, v.lon * RAD, v.lat * RAD);
     gl.uniform1f(radius, r);
     gl.uniform1f(time, tm);
-    choose(pickA, pickB, pick);
-    choose(hoverA, hoverB, hover);
+    gl.uniform1i(picked, pick);
+    gl.uniform1i(hovered, hover);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
   };
   // The first draw does the driver's last work; better here than when the window opens.
@@ -244,6 +237,9 @@ export interface GlobeView {
 export function globeRadius(height: number, zoom: number): number {
   return height * 0.46 * zoom;
 }
+
+/** The interface font: it has every Vietnamese capital, which the serif fallbacks lack. */
+const LABEL_FONT = "'Be Vietnam Pro', 'Segoe UI', sans-serif";
 
 /** Screen offset from the middle of the globe, or null on its far side. */
 export function projectOnGlobe(lon: number, lat: number, view: GlobeView, radius: number): { x: number; y: number; depth: number } | null {
@@ -316,18 +312,47 @@ export function renderWorldGlobe(canvas: HTMLCanvasElement, o: GlobeOptions): Ma
   ctx.lineJoin = 'round';
 
   const grow = Math.min(1.7, Math.sqrt(Math.max(1, o.zoom)));
+  // Names never cover one another: each takes its room, and one that finds none is left out.
+  const taken: { x0: number; y0: number; x1: number; y1: number }[] = [];
+  const claim = (s: string, x: number, top: number, bottom: number, font: string): boolean => {
+    ctx.font = font;
+    const half = ctx.measureText(s).width / 2 + 3;
+    const box = { x0: x - half, y0: top, x1: x + half, y1: bottom };
+    if (taken.some((b) => box.x0 < b.x1 && box.x1 > b.x0 && box.y0 < b.y1 && box.y1 > b.y0)) return false;
+    taken.push(box);
+    return true;
+  };
+  const nameFont = `800 ${Math.round(14 * grow)}px ${LABEL_FONT}`;
+  const shown = TERRITORIES.flatMap((t) => {
+    const p = at(t.lon, t.lat);
+    return p ? [{ t, p }] : [];
+  });
+  for (const { p } of shown) taken.push({ x0: p.x - 12 * grow, y0: p.y - 30 * grow, x1: p.x + 12 * grow, y1: p.y - 2 * grow });
+  /** Baseline of each zone's name; zones without room keep only their icon. */
+  const nameY = new Map<string, number>();
+  const rank = (id: string, depth: number): number =>
+    (o.selectedZoneId === id ? 8 : 0) + (o.hoveredId === id ? 4 : 0) + (o.isOpenWorld && o.currentZoneId === id ? 2 : 0) + depth;
+  for (const { t, p } of [...shown].sort((a, b) => rank(b.t.id, b.p.depth) - rank(a.t.id, a.p.depth))) {
+    const name = getOpenWorldRegion(t.id).name;
+    const y = [p.y + 12 * grow, p.y - 50 * grow, p.y + 26 * grow].find((v) => claim(name, p.x, v - 13 * grow, v + 19 * grow, nameFont));
+    if (y !== undefined) nameY.set(t.id, y);
+  }
   for (const l of FAR_LANDS) {
     const p = at(l.lon, l.lat);
     if (!p) continue;
+    const landFont = `700 ${Math.round(12 * grow)}px ${LABEL_FONT}`;
+    if (!claim(l.name, p.x, p.y - 12 * grow, p.y + 18 * grow, landFont)) continue;
     ctx.globalAlpha = Math.min(1, p.depth * 1.8) * 0.8;
-    text(l.name, p.x, p.y, `700 ${Math.round(12 * grow)}px 'Noto Serif', Georgia, serif`, '#f3e3b8');
-    text('chưa khai mở', p.x, p.y + 15 * grow, `italic 500 ${Math.round(10 * grow)}px sans-serif`, '#cbd5e1');
+    text(l.name, p.x, p.y, landFont, '#f3e3b8');
+    text('chưa khai mở', p.x, p.y + 15 * grow, `italic 500 ${Math.round(10 * grow)}px ${LABEL_FONT}`, '#cbd5e1');
   }
   for (const s of SEAS) {
     const p = at(s.lon, s.lat);
     if (!p) continue;
+    const seaFont = `italic 600 ${Math.round(13 * grow)}px ${LABEL_FONT}`;
+    if (!claim(s.name, p.x, p.y - 13 * grow, p.y + 5 * grow, seaFont)) continue;
     ctx.globalAlpha = Math.min(1, p.depth * 1.6) * 0.65;
-    text(s.name, p.x, p.y, `italic 600 ${Math.round(13 * grow)}px 'Noto Serif', Georgia, serif`, '#a5dbe8');
+    text(s.name, p.x, p.y, seaFont, '#a5dbe8');
   }
   ctx.globalAlpha = 1;
 
@@ -350,9 +375,7 @@ export function renderWorldGlobe(canvas: HTMLCanvasElement, o: GlobeOptions): Ma
   }
   ctx.setLineDash([]);
 
-  for (const t of TERRITORIES) {
-    const p = at(t.lon, t.lat);
-    if (!p) continue;
+  for (const { t, p } of shown) {
     const region = OPEN_WORLD_REGIONS.find((r) => r.id === t.id)!;
     const isHere = o.isOpenWorld && o.currentZoneId === t.id;
     const bright = o.hoveredId === t.id || o.selectedZoneId === t.id;
@@ -389,8 +412,11 @@ export function renderWorldGlobe(canvas: HTMLCanvasElement, o: GlobeOptions): Ma
     ctx.font = `${Math.round(24 * grow)}px sans-serif`;
     ctx.fillStyle = '#ffffff';
     ctx.fillText(t.icon, p.x, p.y - 8 * grow);
-    text(getOpenWorldRegion(t.id).name, p.x, p.y + 12 * grow, `800 ${Math.round(14 * grow)}px sans-serif`, bright ? '#fde047' : '#ffffff');
-    text(`T${region.tierLevel} · ${region.recommendedLevel}`, p.x, p.y + 28 * grow, `700 ${Math.round(11 * grow)}px sans-serif`, t.stroke);
+    const labelY = nameY.get(t.id);
+    if (labelY !== undefined) {
+      text(getOpenWorldRegion(t.id).name, p.x, labelY, nameFont, bright ? '#fde047' : '#ffffff');
+      text(`T${region.tierLevel} · ${region.recommendedLevel}`, p.x, labelY + 16 * grow, `700 ${Math.round(11 * grow)}px ${LABEL_FONT}`, t.stroke);
+    }
 
     if (isHere) {
       const here = o.playerPos ? placeOnGlobe(t, o.playerPos.x, o.playerPos.z) : t;

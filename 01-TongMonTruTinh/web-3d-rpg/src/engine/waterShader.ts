@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { LiquidTint } from '../data/zones/far/types';
 import { atmosphereUniforms } from './atmosphere';
 import { sharedStyleUniforms } from './stylizedShaders';
 
@@ -19,24 +20,26 @@ export interface AnimatedLiquidMaterialResult {
 export function createAnimatedLiquidMaterial(
   style: LiquidStyle,
   /** R channel: terrain height above the water plane, 0..1 = -4 m..+4 m. Drives the shoreline foam. */
-  shore?: { map: THREE.Texture; worldSize: number; centre: THREE.Vector2 }
+  shore?: { map: THREE.Texture; worldSize: number; centre: THREE.Vector2 },
+  /** Other colours for the same liquid: a sea of blood, of cloud, of souls. */
+  tint?: LiquidTint
 ): AnimatedLiquidMaterialResult {
   const uniforms = {
     uTime: { value: 0 },
     uSunDir: { value: new THREE.Vector3(0.45, 0.72, 0.35).normalize() },
     uDeepColor: {
       value: new THREE.Color(
-        style === 'lava' ? 0x2b0a04 : style === 'ice' ? 0x4b7fa1 : 0x072633
+        tint?.deep ?? (style === 'lava' ? 0x2b0a04 : style === 'ice' ? 0x4b7fa1 : 0x072633)
       ),
     },
     uShallowColor: {
       value: new THREE.Color(
-        style === 'lava' ? 0xff5a1f : style === 'ice' ? 0xc2e2f5 : 0x166d7a
+        tint?.shallow ?? (style === 'lava' ? 0xff5a1f : style === 'ice' ? 0xc2e2f5 : 0x166d7a)
       ),
     },
     uAccentColor: {
       value: new THREE.Color(
-        style === 'lava' ? 0xffe066 : style === 'ice' ? 0xf2f9ff : 0xe8f6ff
+        tint?.accent ?? (style === 'lava' ? 0xffe066 : style === 'ice' ? 0xf2f9ff : 0xe8f6ff)
       ),
     },
     ...THREE.UniformsUtils.clone(THREE.UniformsLib.fog),

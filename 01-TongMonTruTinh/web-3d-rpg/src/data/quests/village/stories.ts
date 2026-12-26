@@ -362,3 +362,11 @@ export const GIVEN_NAMES: readonly L10n[] = [
   ['Phong', 'Feng'], ['Lan', 'Lan'], ['Khê', 'Xi'], ['Bình', 'Ping'], ['Thanh', 'Qing'], ['Dao', 'Yao'], ['Sơn', 'Shan'], ['Liên', 'Lian'],
   ['Hạc', 'He'], ['Đồng', 'Tong'], ['Nhạn', 'Yan'], ['Trúc', 'Zhu'], ['Hoài', 'Huai'], ['Tịnh', 'Jing'], ['Kha', 'Ke'],
 ].map(([vi, en]) => ({ vi, en }));
+
+/** Names heard only in the far zones. */
+export const FAR_GIVEN_NAMES: readonly L10n[] = [
+  ['Hải', 'Hai'], ['Sa', 'Sha'], ['Tinh', 'Xing'], ['Lộ', 'Lu'], ['Uyên', 'Yuan'], ['Ngọc', 'Yu'], ['Châu', 'Zhu'], ['Thu', 'Qiu'],
+  ['Cầm', 'Qin'], ['Viễn', 'Yuan Shan'], ['Chi', 'Zhi'], ['Kỳ', 'Qi'], ['Mặc', 'Mo'], ['Nhiên', 'Ran'], ['Huyền', 'Xuan'], ['Điệp', 'Die'],
+  ['Hồng', 'Hong'], ['Vũ', 'Yu Sheng'], ['Lương', 'Liang'], ['Anh', 'Ying'], ['Tử', 'Zi'], ['Khang', 'Kang'], ['Quy', 'Gui'], ['Dung', 'Rong'],
+  ['Thiên', 'Tian'], ['Cẩm', 'Jin'], ['Bách', 'Bai'], ['Sương', 'Shuang'], ['Duy', 'Wei'], ['Nghi', 'Yi'], ['Trì', 'Chi'],
+].map(([vi, en]) => ({ vi, en }));

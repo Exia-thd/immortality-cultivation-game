@@ -1,4 +1,6 @@
 import type { QuestDef } from '../../core/quest/questTypes';
+import { FAR_ZONES } from '../zones/far';
+import { ZONE_LAYOUTS } from '../zones';
 import { MAIN_STORY, MAIN_STORY_FIRST } from './mainStory';
 import { getVillageQuest, isVillageQuestId } from './village/generator';
 
@@ -322,6 +324,22 @@ export const QUEST_LIST: readonly QuestDef[] = [
     ],
     rewards: { xp: 800, spiritStones: 560, items: [{ itemId: 'tien_thao', count: 1 }] },
   },
+  ...FAR_ZONES.map(({ id, tier, lesson }): QuestDef => {
+    const at = ZONE_LAYOUTS[id].pois.find((p) => p.kind === 'mechanic')!;
+    return {
+      id: `mech_${id}`,
+      type: 'side',
+      title: lesson.title,
+      summary: lesson.summary,
+      giverNpcId: `guide_${id}`,
+      zoneId: id,
+      prerequisites: [],
+      objectives: [
+        { id: 'learn', text: lesson.goal, spec: { kind: 'signal', key: lesson.signal, count: lesson.count }, marker: { zoneId: id, x: at.x, z: at.z } },
+      ],
+      rewards: { xp: 60 + tier * 140, spiritStones: 60 + tier * 90, items: [{ itemId: 'tien_thao', count: 1 }] },
+    };
+  }),
 ];
 
 /**
