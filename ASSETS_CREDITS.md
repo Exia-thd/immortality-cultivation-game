@@ -1,6 +1,8 @@
 # 2D & 3D Asset Credits & Licenses
 
-Tất cả model 3D và sprite/icon 2D tải từ mạng đều dùng nguồn mở an toàn thương mại:
+> **Lưu ý 2026-12-28:** danh sách này ghi nguồn tải, không bảo đảm quyền dùng thương mại. Nhiều mô hình nhân vật chưa đủ giấy phép để phát hành, xem [docs/10-GIAY-PHEP-TAI-NGUYEN.md](docs/10-GIAY-PHEP-TAI-NGUYEN.md).
+
+Nguồn model 3D và sprite/icon 2D tải từ mạng:
 
 1. **KenneyNL (CC0 1.0 Public Domain)**
    - `KenneyNL/Starter-Kit-3D-Platformer`: `character.glb`, `coin.glb` (trong `04-EventGraphDialogueEngine/Samples/Assets/3D/`)

@@ -5,10 +5,11 @@ import type { GameSettings } from '../../core/settings';
 import type { CameraControlMode, CameraSensitivityPreset } from '../../engine/cameraRig';
 import type { EffectLevel, EffectSettings } from '../../engine/vfx/effectSettings';
 import type { GraphicsQualityPreset } from '../../engine/worldTypes';
+import { CREDITS } from '../../data/credits';
 import type { HudManager } from '../hudManager';
 import { button, el } from './dom';
 
-export type SettingsTab = 'play' | 'keys' | 'pad' | 'picture' | 'sound';
+export type SettingsTab = 'play' | 'keys' | 'pad' | 'picture' | 'sound' | 'credits';
 
 export interface SettingsWindowInput {
   tab: SettingsTab;
@@ -209,12 +210,22 @@ function padTab(): HTMLElement[] {
   ];
 }
 
+function creditsTab(): HTMLElement[] {
+  const out: HTMLElement[] = [el('p', 'book-lead', tr('Cảm ơn những người đã chia sẻ tác phẩm của mình. Một số mô hình, âm thanh đã được chỉnh lại cho hợp với game.', 'Thank you to everyone who shared their work. Some models and sounds were changed to fit the game.'))];
+  for (const group of CREDITS) {
+    out.push(el('h3', '', L(group.name)));
+    for (const [work, author, licence] of group.works) out.push(line(work, author, el('span', 'kbd', licence)));
+  }
+  return out;
+}
+
 const TABS: ReadonlyArray<{ id: SettingsTab; name: L10n; build(i: SettingsWindowInput): HTMLElement[] }> = [
   { id: 'play', name: t('Cách chơi', 'Play'), build: playTab },
   { id: 'keys', name: t('Phím', 'Keys'), build: keysTab },
   { id: 'pad', name: t('Tay cầm', 'Controller'), build: padTab },
   { id: 'picture', name: t('Hình ảnh', 'Picture'), build: pictureTab },
   { id: 'sound', name: t('Âm thanh', 'Sound'), build: soundTab },
+  { id: 'credits', name: t('Ghi công', 'Credits'), build: creditsTab },
 ];
 
 export function openSettingsWindow(hud: HudManager, input: SettingsWindowInput): void {
