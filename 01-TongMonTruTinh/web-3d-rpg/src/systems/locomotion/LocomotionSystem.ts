@@ -510,6 +510,7 @@ export class LocomotionSystem {
         this.app.avatar.attachHengdaoTo('back', true);
       }
     }
+    this.app.hengdao?.setForm(this.app.player.bladeForm);
     this.app.hengdao?.update(dt);
   }
 }

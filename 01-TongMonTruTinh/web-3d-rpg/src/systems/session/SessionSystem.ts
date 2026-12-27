@@ -214,9 +214,8 @@ export class SessionSystem {
     this.app.hudAccumTime = 1;
     this.app.minimapAccumTime = 1;
 
-    this.app.mode = 'playing';
+    this.enterPlay();
     this.app.audio.unlockAndStartBgm();
-    this.app.cameraRig.setAllowPointerLock(true);
     this.app.hud.showInGameHud(this.app.player.classId, this.app.skillForge);
     this.app.hud.showToast(
       `📂 Đã tải Ô Lưu #${saved.slot} · ${HERO_CLASSES[this.app.player.classId].heroName} (${REALMS[this.app.player.realmIndex].name} · Cấp ${this.app.player.level})!`
@@ -253,13 +252,19 @@ export class SessionSystem {
     await this.app.warmup.prepareSquad();
     this.app.hud.hidePreviewLoading();
 
-    this.app.mode = 'playing';
+    this.enterPlay();
     this.app.audio.unlockAndStartBgm();
-    this.app.cameraRig.setAllowPointerLock(true);
     this.app.hud.showInGameHud(classId, this.app.skillForge);
     this.app.quests.load(this.app.quests.progress);
     this.app.cultivation.onLoad();
     this.persistProgress();
+  }
+
+  /** The title screen keeps cycling the blade's forms while the squad loads, so the real one is put back here. */
+  private enterPlay(): void {
+    this.app.hengdao?.setForm(this.app.player.bladeForm, true);
+    this.app.mode = 'playing';
+    this.app.cameraRig.setAllowPointerLock(true);
   }
 
   /** Clears state that lives only for one playthrough, so it cannot leak into another save (B7). */
@@ -341,8 +346,7 @@ export class SessionSystem {
     }
     this.app.cameraRig.snapTo(this.app.playerPos);
 
-    this.app.mode = 'playing';
-    this.app.cameraRig.setAllowPointerLock(true);
+    this.enterPlay();
     this.app.hud.showInGameHud(nextClassId, this.app.skillForge);
     this.app.hudAccumTime = 1;
     this.app.minimapAccumTime = 1;

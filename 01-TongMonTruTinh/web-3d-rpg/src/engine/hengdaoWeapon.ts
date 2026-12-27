@@ -293,8 +293,10 @@ export class HengdaoWeapon {
     );
   }
 
-  setForm(form: BladeForm): void {
+  /** Morphs to `form`; `instant` skips the transition. */
+  setForm(form: BladeForm, instant = false): void {
     this.targetForm = form;
+    if (instant) this.morphLevel = form;
   }
 
   setSheathed(sheathed: boolean): void {
