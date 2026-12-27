@@ -80,10 +80,9 @@ export class FoxNightMechanic implements ZoneMechanic {
         distance,
         action: () => {
           const d = DIFFICULTIES[app.player.difficulty];
-          const lv = 1 + app.player.level * 0.12;
           for (let i = 0; i < 3; i++) {
             const t = (i / 3) * Math.PI * 2;
-            const fox = app.enemies.spawnQuickSummon(`fox-${Math.round(app.elapsed * 1000)}-${i}`, 'mage', a.pos.x + Math.cos(t) * 7, a.pos.z + Math.sin(t) * 7, d.hpMult * lv, d.atkMult * lv * 0.8);
+            const fox = app.enemies.spawnQuickSummon(`fox-${Math.round(app.elapsed * 1000)}-${i}`, 'mage', a.pos.x + Math.cos(t) * 7, a.pos.z + Math.sin(t) * 7, d.hpMult, d.atkMult * 0.8);
             fox.displayName = tr('Dạ Hồ Tinh', 'Night Fox');
             a.foxes.push(fox);
           }

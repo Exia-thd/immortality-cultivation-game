@@ -4,8 +4,8 @@ import { pairs, t, type FarZoneSpec } from './types';
 export const AZURE_ISLES: FarZoneSpec = {
   id: 'azure_isles',
   name: t('Bích Hải Quần Đảo', 'Azure Sea Isles'),
-  subtitle: 'Nam Hải · Cấp 16–20 · Nghìn hòn đảo · Vòi Rồng nâng người',
-  level: 'Cấp 16–20',
+  subtitle: 'Nam Hải · Cấp 16–25 · Nghìn hòn đảo · Vòi Rồng nâng người',
+  levels: [16, 25],
   realm: 'Nguyên Anh → Hóa Thần',
   gridCol: 4,
   gridRow: 2,

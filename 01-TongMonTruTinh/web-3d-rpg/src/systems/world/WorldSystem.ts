@@ -4,6 +4,7 @@ import { modifierPicks } from '../../core/dungeonModifiers';
 import {
   generateOpenZoneBlueprint,
   getOpenWorldRegion,
+  levelLabel,
   OpenWorldRegionId,
 } from '../../core/openWorldGenerator';
 import { createInitialQinggongState } from '../../core/qinggongPhysics';
@@ -23,6 +24,7 @@ import { buildDungeonWorld } from '../../engine/worldBuilder';
 import { TimeOfDayMode, WaypointInstance, ZonePortalInstance } from '../../engine/worldTypes';
 import { getZoneNpcModelKeys } from '../../game/questWorld';
 import { enemyModelKeys } from '../render/WarmupSystem';
+import type { WorldMapViewLevel } from '../../ui/worldMapRenderer';
 import type { GameApp } from '../../game/gameApp';
 import { requestRegionTerrain } from '../../ui/regionTerrain';
 import { loadGlobe } from '../../ui/worldGlobe';
@@ -218,7 +220,7 @@ export class WorldSystem {
     this.app.vfx.spawnShockwave(this.app.playerPos, 4.5, 0x34d399, 0.6);
     this.app.audio.playGateOpen();
     const zInfo = getOpenWorldRegion(zoneId);
-    this.app.hud.showToast(`🌍 ${zInfo.name} · ${zInfo.recommendedLevel}`);
+    this.app.hud.showToast(`🌍 ${zInfo.name} · ${levelLabel(zInfo)}`);
     this.app.session.persistProgress();
   }
 
@@ -477,7 +479,7 @@ export class WorldSystem {
     this.app.session.persistProgress();
   }
 
-  openMapCompass(): void {
+  openMapCompass(tab: WorldMapViewLevel = 'world'): void {
     if (!this.app.world || this.app.isZoneLoading) return;
     this.app.cameraRig.exitLock();
     this.app.hud.openMapCompassModal(
@@ -494,7 +496,8 @@ export class WorldSystem {
         elders: this.app.world.elders,
         questMarkers: this.app.world.isOpenWorld ? this.app.questWorld.getMapMarkers() : [],
       },
-      this.app.quests.progress.dungeon
+      this.app.quests.progress.dungeon,
+      tab
     );
   }
 }

@@ -13,6 +13,7 @@ import {
   EnemyKind,
 } from '../core/types';
 import { ENEMY_ARCHETYPES } from '../data/enemies';
+import { enemyStats, levelInBand, type LevelBand } from '../core/enemyScaling';
 import {
   applyPostureDamage,
   createInitialPostureState,
@@ -33,6 +34,8 @@ export interface EnemyEntity {
   id: string;
   /** Set on open-world enemies that go back to the pending list when the player leaves. */
   streamedFrom?: EnemySpawnBlueprint;
+  blueprint: EnemySpawnBlueprint;
+  level: number;
   zone: 'corridor' | 'hall' | 'boss';
   archetype: EnemyArchetype;
   displayName: string;
@@ -98,6 +101,9 @@ export interface EnemyUpdateCallbacks {
   onSkillCallout: (pos: THREE.Vector3, text: string, colorCss: string) => void;
 }
 
+/** Placed for one quest step only: gone for good once beaten or left behind. */
+const isPassing = (id: string): boolean => id.startsWith('wave:') || id.startsWith('nemesis:');
+
 /** Metres from its camp at which a streamed enemy is taken out of the scene again. */
 const RELEASE_RADIUS = 260;
 
@@ -113,6 +119,7 @@ export class EnemyManager {
   detect: ((enemy: EnemyEntity, dist: number) => boolean) | null = null;
   /** While true, chasing enemies that are not right next to the player lose track of them. */
   playerHidden = false;
+  playerLevel = 1;
 
   constructor(
     readonly scene: THREE.Scene,
@@ -200,6 +207,31 @@ export class EnemyManager {
     }
   }
 
+  private strengthOf(sp: EnemySpawnBlueprint): Pick<EnemyEntity, 'level' | 'maxHp' | 'attack' | 'defense' | 'xpReward'> {
+    const affix = sp.eliteAffix ? ELITE_AFFIXES[sp.eliteAffix] : undefined;
+    const level = levelInBand(sp.band, this.playerLevel);
+    const s = enemyStats(ENEMY_ARCHETYPES[sp.kind], level);
+    return {
+      level,
+      maxHp: Math.round(s.hp * sp.hpScale * (affix?.hpMult ?? 1)),
+      attack: Math.round(s.attack * sp.atkScale * (affix?.atkMult ?? 1)),
+      defense: Math.round(s.defense),
+      xpReward: Math.round(s.xp * (sp.xpScale ?? 1) * (affix ? 1.45 : 1)),
+    };
+  }
+
+  /** Foes still untouched grow along with the player; a fight already begun stays as it is. */
+  setPlayerLevel(level: number): void {
+    if (level === this.playerLevel) return;
+    this.playerLevel = level;
+    for (const e of this.enemies) {
+      if (e.isHeartDemon || (e.state !== 'dead' && e.hp < e.maxHp)) continue;
+      const alive = e.state !== 'dead';
+      Object.assign(e, this.strengthOf(e.blueprint));
+      if (alive) e.hp = e.maxHp;
+    }
+  }
+
   spawnFromBlueprint(sp: EnemySpawnBlueprint): EnemyEntity {
     const archetype = ENEMY_ARCHETYPES[sp.kind];
     const affixCfg = sp.eliteAffix ? ELITE_AFFIXES[sp.eliteAffix] : undefined;
@@ -215,8 +247,7 @@ export class EnemyManager {
     const auraMesh = createContactShadowMesh(shadowRadius, archetype.isBoss ? 0.68 : 0.56);
     cloned.root.add(auraMesh);
 
-    const maxHp = Math.round(archetype.maxHp * sp.hpScale * (affixCfg?.hpMult ?? 1));
-    const attack = Math.round(archetype.attack * sp.atkScale * (affixCfg?.atkMult ?? 1));
+    const strength = this.strengthOf(sp);
     const moveSpeed = archetype.moveSpeed * sp.speedScale * (affixCfg?.speedMult ?? 1);
     const attackCooldown = Math.max(0.55, archetype.attackCooldown * sp.cooldownScale);
     const windupTime = Math.max(0.24, archetype.windupTime * Math.max(0.7, sp.cooldownScale));
@@ -237,14 +268,12 @@ export class EnemyManager {
       position: new THREE.Vector3(sp.x, spawnY, sp.z),
       homePos: new THREE.Vector3(sp.x, spawnY, sp.z),
       yaw: 0,
-      hp: maxHp,
-      maxHp,
-      attack,
-      defense: Math.round(archetype.defense * (1 + (sp.hpScale - 1) * 0.25)),
+      blueprint: sp,
+      hp: strength.maxHp,
+      ...strength,
       moveSpeed,
       attackCooldown,
       windupTime,
-      xpReward: Math.round(archetype.xpReward * sp.rewardScale * (affixCfg ? 1.45 : 1)),
       stoneReward: Math.round(archetype.stoneReward * sp.rewardScale * (affixCfg ? 1.5 : 1)),
       lifesteal: affixCfg?.lifesteal ?? 0,
       flankSign: Math.random() > 0.5 ? 1 : -1,
@@ -291,7 +320,8 @@ export class EnemyManager {
     x: number,
     z: number,
     hpScale: number,
-    atkScale: number
+    atkScale: number,
+    band: LevelBand = [1, 99]
   ): EnemyEntity {
     return this.spawnFromBlueprint({
       id,
@@ -299,11 +329,13 @@ export class EnemyManager {
       zone: 'boss',
       x,
       z,
+      band,
       hpScale: hpScale * 0.72,
       atkScale: atkScale * 0.85,
       speedScale: 1.12,
       cooldownScale: 0.9,
       rewardScale: 0.6,
+      xpScale: 0.5,
     });
   }
 
@@ -314,6 +346,7 @@ export class EnemyManager {
     playerModelKey: CharacterModelKey,
     playerMaxHp: number,
     playerAttack: number,
+    playerDefense: number,
     targetRealmName: string
   ): EnemyEntity {
     const entity = this.spawnFromBlueprint({
@@ -322,8 +355,9 @@ export class EnemyManager {
       zone: 'boss',
       x,
       z,
-      hpScale: Math.max(1.4, (playerMaxHp * 4.2) / ENEMY_ARCHETYPES.ninja.maxHp),
-      atkScale: Math.max(1.0, (playerAttack * 0.72) / ENEMY_ARCHETYPES.ninja.attack),
+      band: [this.playerLevel, this.playerLevel],
+      hpScale: 1,
+      atkScale: 1,
       speedScale: 1.15,
       cooldownScale: 0.85,
       rewardScale: 1.8,
@@ -333,7 +367,10 @@ export class EnemyManager {
     });
     entity.isHeartDemon = true;
     entity.posture = createInitialPostureState(entity.archetype, true);
-    entity.posture.maxPosture = 90;
+    entity.posture.maxPosture = 420;
+    // The mirror is measured against this very hero, not an average one.
+    entity.maxHp = entity.hp = Math.round(playerAttack * 45);
+    entity.attack = Math.round(playerMaxHp * 0.11 + playerDefense * 0.55);
     entity.state = 'chase';
     this.vfx.spawnShockwave(entity.position, 4.8, 0xa855f7, 0.7);
     return entity;
@@ -464,13 +501,14 @@ export class EnemyManager {
     const i = this.enemies.findIndex(
       (e) =>
         e.streamedFrom !== undefined &&
-        (e.state !== 'dead' || e.deadTimer > 45) &&
-        Math.hypot(e.homePos.x - playerPos.x, e.homePos.z - playerPos.z) > RELEASE_RADIUS
+        (isPassing(e.id) && e.state === 'dead'
+          ? e.deadTimer > 4
+          : (e.state !== 'dead' || e.deadTimer > 45) && Math.hypot(e.homePos.x - playerPos.x, e.homePos.z - playerPos.z) > RELEASE_RADIUS)
     );
     if (i < 0) return;
     const [enemy] = this.enemies.splice(i, 1);
     this.discard(enemy);
-    this.pendingSpawns.push(enemy.streamedFrom!);
+    if (!isPassing(enemy.id)) this.pendingSpawns.push(enemy.streamedFrom!);
   }
 
   private discard(e: EnemyEntity): void {
@@ -515,6 +553,7 @@ export class EnemyManager {
         if (enemy.deadTimer > 3.5) {
           enemy.root.visible = false;
         }
+        if (isPassing(enemy.id)) continue;
         // In Open World, World Bosses & wilderness camps respawn cleanly after 45s (never respawn Tribulation Heart Demons!)
         if (isOpenWorld && !enemy.isHeartDemon && enemy.deadTimer > 45 && horizDistSq > 26 * 26) {
           enemy.hp = enemy.maxHp;

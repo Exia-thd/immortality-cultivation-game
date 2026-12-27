@@ -308,6 +308,8 @@ export type AttackSignalKind = 'blue' | 'red';
 export type DefenseResolutionKind = 'parried' | 'guard_broken' | 'perfect_dodge' | 'hit';
 
 export const PARRY_WINDOW_SECONDS = 0.45;
+/** With parry assist switched on in the settings. */
+export const PARRY_WINDOW_ASSISTED = 0.8;
 export const PARRY_WHIFF_COOLDOWN = 0.72;
 export const PARRY_GUARD_BREAK_COOLDOWN = 0.95;
 export const PARRY_STUN_DURATION = 1.85;

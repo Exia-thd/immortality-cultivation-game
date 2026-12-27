@@ -1,13 +1,13 @@
 import { hasAnySavedProgress } from '../core/saveSystem';
-import type { EffectSettings } from '../engine/vfx/effectSettings';
+import { relabelKey } from '../core/keybinds';
 import { loadRosterMode, RosterMode } from '../data/heroes/styles';
 import { type InputGroup } from '../core/quest/questTypes';
-import { GameLanguage, getLanguage, tr } from '../core/i18n';
+import { GameLanguage, getLanguage } from '../core/i18n';
 import { OutfitWardrobeState } from '../core/outfitCatalog';
 import { FusionIngredientRef, ImmortalScrollId, SkillForgeState, SkillSlotKey } from '../core/skillForge';
 import { DifficultyId, HeroClassId, PlayerState, SaveSlotId } from '../core/types';
-import { CameraControlMode, CameraSensitivityPreset } from '../engine/cameraRig';
-import { GraphicsQualityPreset, TimeOfDayMode } from '../engine/worldTypes';
+import { CameraControlMode } from '../engine/cameraRig';
+import { TimeOfDayMode } from '../engine/worldTypes';
 import { TitleScreen } from './panels/TitleScreen';
 import { CombatHud } from './panels/CombatHud';
 import { Minimap } from './panels/Minimap';
@@ -33,8 +33,7 @@ export interface HudCallbacks {
   onTransformBlade: () => void;
   onTriggerParry: () => void;
   onTriggerPill: () => void;
-  onToggleMute: () => boolean;
-  onToggleBgm: () => boolean;
+  onOpenSettings: () => void;
   onOpenElderModal: () => void;
   onOpenMapCompass: () => void;
   onOpenSquadModal: () => void;
@@ -45,7 +44,6 @@ export interface HudCallbacks {
   onOpenWardrobeModal: () => void;
   onEquipOutfit: (outfitId: string | null) => void;
   onUnlockAllOutfits: () => void;
-  onToggleLanguage: () => void;
   onSetLanguage: (lang: GameLanguage) => void;
   onOpenSaveModal: () => void;
   onUpgradeHeroSkill: (heroId: HeroClassId, slot: SkillSlotKey) => void;
@@ -64,11 +62,6 @@ export interface HudCallbacks {
   onEnterOpenWorld: (difficulty: DifficultyId) => void;
   onFastTravelWaypoint: (wpId: string, difficulty: DifficultyId) => void;
   onCycleTimeOfDay: () => TimeOfDayMode;
-  onCycleSensitivity: () => CameraSensitivityPreset;
-  onToggleCameraControlMode: () => CameraControlMode;
-  onToggleGraphicsQuality: () => GraphicsQualityPreset;
-  onCycleEffectLevel: () => void;
-  onToggleCalmEffects: () => void;
   onElderBreakthrough: () => void;
   onElderBuyPill: () => void;
   onElderSwitchClass: (id: HeroClassId) => void;
@@ -262,6 +255,7 @@ export class HudManager {
             <p id="title-sub">18 đại vùng · 9.999 bí cảnh · 53 nhân vật</p>
           </div>
           <div style="display:flex;gap:8px;align-items:center">
+            <button id="btn-title-settings" class="lang-pill">⚙️ Cài Đặt</button>
             <button id="btn-toggle-title-guide" class="lang-pill" title="Ẩn/Hiện bảng phím tắt">❓ Phím Tắt</button>
             <div id="title-lang-switch" class="lang-pill-group">
               <button id="btn-lang-vi" class="lang-pill active">🇻🇳 Tiếng Việt</button>
@@ -315,6 +309,7 @@ export class HudManager {
           <span id="map-diff-badge" style="color:#f97316">[Tu La]</span>
         </div>
 
+        <div class="hud-left-column">
         <div class="hud-top-left interactive">
           <div class="hero-row">
             <span id="hud-hero-name" class="hero-name">Bạch Tuyết Nhi</span>
@@ -348,13 +343,13 @@ export class HudManager {
           </div>
           <div id="hud-dao-strip" class="dao-strip hidden"></div>
         </div>
+        <div id="quest-box" class="quest-box"></div>
+        </div>
 
         <div id="tribulation-banner" class="tribulation-banner hidden">
           <div id="trib-title" class="trib-title">⚡ THIÊN KIẾP GIÁNG LÂM · ĐỘ KIẾP TRÚC CƠ</div>
           <div id="trib-sub" class="trib-sub">Né/Đỡ Thiên Lôi (0/3) &amp; Trảm Tâm Ma Phân Thân!</div>
         </div>
-
-        <div id="quest-box" class="quest-box"></div>
 
         <div id="boss-bar-wrap" class="boss-bar-wrap hidden">
           <div class="boss-name">
@@ -382,21 +377,14 @@ export class HudManager {
               <button id="btn-wardrobe" class="icon-btn icon-btn-pink" data-key="O" title="Tủ Đồ 200 Outfit Sexy & Tiên Hiệp (Phím O)">👗</button>
               <button id="btn-skill-forge" class="icon-btn icon-btn-accent" data-key="K" title="Nâng Cấp Skill · 8 Bí Kíp · Lò Ghép Chiêu (Phím K)">✨</button>
               <button id="btn-title-select" class="icon-btn icon-btn-gold" title="Màn Hình Chính · Chọn Nhân Vật">🏠</button>
-              <button id="btn-menu-drawer" class="icon-btn" title="Mở Menu Cài Đặt & Lưu Game">☰</button>
+              <button id="btn-menu-drawer" class="icon-btn" title="Cài đặt, lưu game">☰</button>
             </div>
             <div id="hud-menu-drawer" class="hud-menu-drawer hidden">
+              <button id="btn-settings" class="drawer-btn">⚙️ Cài Đặt</button>
               <button id="btn-return-title-drawer" class="drawer-btn" title="Quay về Màn Hình Chính chọn 53 Nhân Vật">🏠 Chọn Nhân Vật (Màn Chính)</button>
               <button id="btn-save-mgr" class="drawer-btn" title="Lưu / Tải 3 Ô Tiến Trình & Xuất JSON (Phím P)">💾 Lưu Game (P)</button>
               <button id="btn-elder-shortcut" class="drawer-btn" title="Đột Phá Cảnh Giới & Cửa Hàng (Phím B)">⚡ Đột Phá (B)</button>
-              <button id="btn-lang-toggle" class="drawer-btn" title="Switch Language: Tiếng Việt / English">🌐 Ngôn Ngữ: VI</button>
-              <button id="btn-cam-mode" class="drawer-btn" title="Chuyển chế độ Chuột: Tự Khóa 360° hoặc Chuột Tự Do cho 2 Màn Hình">🖱️ Tự Khóa 360°</button>
-              <button id="btn-cam-sens" class="drawer-btn" title="Đổi độ nhạy xoay chuột Camera">🎯 Chuột: Vừa</button>
               <button id="btn-time-cycle" class="drawer-btn" title="Đổi bầu trời Ngày / Hoàng Hôn / Đêm (Phím T)">☀️ Bầu Trời (T)</button>
-              <button id="btn-gfx-quality" class="drawer-btn" title="Đổi mức đồ họa & khử răng cưa">✨ Cân Bằng</button>
-              <button id="btn-fx-level" class="drawer-btn" title="Lượng hiệu ứng chiêu: Đầy Đủ / Vừa / Ít">🎆 Hiệu Ứng: Đầy Đủ</button>
-              <button id="btn-fx-calm" class="drawer-btn" title="Giảm rung màn hình và chớp sáng">🌙 Giảm Rung & Chớp: Tắt</button>
-              <button id="btn-bgm" class="drawer-btn" title="Bật/Tắt nhạc nền">🎵 Nhạc: Bật</button>
-              <button id="btn-mute" class="drawer-btn" title="Tắt/Bật toàn bộ âm thanh">🔊 Âm Thanh</button>
               <button id="btn-toggle-hud" class="drawer-btn" title="Ẩn/Hiện toàn bộ giao diện (Phím H)">👁️ Ẩn HUD (H)</button>
               <div id="perf-badge" class="perf-badge">60 FPS · -- DC</div>
             </div>
@@ -511,12 +499,11 @@ export class HudManager {
     this.root.querySelector('#btn-lang-en')!.addEventListener('click', () => {
       this.cb.onSetLanguage('en');
     });
-    this.root.querySelector('#btn-lang-toggle')!.addEventListener('click', () => {
-      this.cb.onToggleLanguage();
+    this.root.querySelector('#btn-settings')!.addEventListener('click', () => {
+      this.menuDrawerEl.classList.add('hidden');
+      this.cb.onOpenSettings();
     });
-    this.root.querySelector('#btn-cam-mode')!.addEventListener('click', () => {
-      this.cb.onToggleCameraControlMode();
-    });
+    this.root.querySelector('#btn-title-settings')!.addEventListener('click', () => this.cb.onOpenSettings());
     this.root.querySelector('#btn-menu-drawer')!.addEventListener('click', (e) => {
       e.stopPropagation();
       this.menuDrawerEl.classList.toggle('hidden');
@@ -524,14 +511,6 @@ export class HudManager {
     this.root.querySelector('#btn-save-mgr')!.addEventListener('click', () => {
       this.menuDrawerEl.classList.add('hidden');
       this.cb.onOpenSaveModal();
-    });
-    this.root.querySelector('#btn-mute')!.addEventListener('click', (e) => {
-      const muted = this.cb.onToggleMute();
-      (e.currentTarget as HTMLButtonElement).textContent = muted ? '🔇 Đang Tắt' : '🔊 Âm Thanh';
-    });
-    this.root.querySelector('#btn-bgm')!.addEventListener('click', (e) => {
-      const bgmOff = this.cb.onToggleBgm();
-      (e.currentTarget as HTMLButtonElement).textContent = bgmOff ? '🎵 Nhạc: Tắt' : '🎵 Nhạc: Bật';
     });
     this.root.querySelector('#btn-elder-shortcut')!.addEventListener('click', () => {
       this.menuDrawerEl.classList.add('hidden');
@@ -556,14 +535,6 @@ export class HudManager {
     this.root.querySelector('#btn-time-cycle')!.addEventListener('click', () => {
       this.cb.onCycleTimeOfDay();
     });
-    this.root.querySelector('#btn-cam-sens')!.addEventListener('click', () => {
-      this.cb.onCycleSensitivity();
-    });
-    this.root.querySelector('#btn-gfx-quality')!.addEventListener('click', () => {
-      this.cb.onToggleGraphicsQuality();
-    });
-    this.root.querySelector('#btn-fx-level')!.addEventListener('click', () => this.cb.onCycleEffectLevel());
-    this.root.querySelector('#btn-fx-calm')!.addEventListener('click', () => this.cb.onToggleCalmEffects());
     this.root.querySelector('#btn-toggle-hud')!.addEventListener('click', () => {
       this.menuDrawerEl.classList.add('hidden');
       const hidden = this.toggleHudVisibility();
@@ -583,21 +554,9 @@ export class HudManager {
     }
   }
 
-  setCameraControlModeLabel(mode: CameraControlMode): void {
-    const btn = this.root.querySelector('#btn-cam-mode');
-    if (!btn) return;
-    btn.textContent =
-      mode === 'rmb_orbit'
-        ? tr('🖱️ Tự Do (2 Màn)', '🖱️ Free Mouse (2-Mon)')
-        : tr('🖱️ Tự Khóa 360°', '🖱️ Auto-Lock 360°');
-  }
-
   refreshLanguage(
     activeClassId?: HeroClassId,
-    skillForge?: SkillForgeState,
-    sens: CameraSensitivityPreset = 'medium',
-    camMode: CameraControlMode = 'auto_lock',
-    gfx: GraphicsQualityPreset = 'balanced'
+    skillForge?: SkillForgeState
   ): void {
     const lang = getLanguage();
     const isEn = lang === 'en';
@@ -625,8 +584,8 @@ export class HudManager {
     const savesBtn = this.root.querySelector('#btn-title-saves');
     if (savesBtn) savesBtn.textContent = isEn ? '💾 Save Slots (3)' : '💾 Quản Lý 3 Ô Lưu';
 
-    const langBtn = this.root.querySelector('#btn-lang-toggle');
-    if (langBtn) langBtn.textContent = isEn ? '🌐 Language: EN' : '🌐 Ngôn Ngữ: VI';
+    for (const id of ['#btn-settings', '#btn-title-settings']) this.root.querySelector(id)!.textContent = isEn ? '⚙️ Settings' : '⚙️ Cài Đặt';
+    this.root.querySelector('#btn-return-title-drawer')!.textContent = isEn ? '🏠 Choose hero (main screen)' : '🏠 Chọn Nhân Vật (Màn Chính)';
     const saveMgrBtn = this.root.querySelector('#btn-save-mgr');
     if (saveMgrBtn) saveMgrBtn.textContent = isEn ? '💾 Save / Load (P)' : '💾 Lưu Game (P)';
     const elderBtn = this.root.querySelector('#btn-elder-shortcut');
@@ -638,51 +597,22 @@ export class HudManager {
       ? '🖱️ Click the screen to take control · <strong>[Tab]</strong> Not sure what to do? Open the Cultivation Book'
       : '🖱️ Nhấp vào màn hình để điều khiển · <strong>[Tab]</strong> Không biết làm gì? Mở Sổ Tu Luyện';
 
-    this.setSensitivityLabel(sens);
-    this.setCameraControlModeLabel(camMode);
-    this.setGraphicsQualityLabel(gfx);
-    this.setEffectLabels(this.effectSettings);
     this.title.renderTitleDifficulties();
     this.title.renderClassCards();
+    this.root.querySelectorAll<HTMLElement>('.icon-btn[data-key]').forEach((b) => {
+      b.dataset.base ??= b.dataset.key;
+      b.dataset.key = relabelKey(b.dataset.base ?? '');
+    });
     this.lastPartyKey = '';
     if (activeClassId) {
       this.combatHud.rebuildHotbar(activeClassId, skillForge);
     }
   }
 
-  setSensitivityLabel(preset: CameraSensitivityPreset): void {
-    const btn = this.root.querySelector('#btn-cam-sens');
-    if (!btn) return;
-    const map: Record<CameraSensitivityPreset, string> = {
-      low: '🎯 Chuột: Thấp',
-      medium: '🎯 Chuột: Vừa',
-      high: '🎯 Chuột: Cao',
-    };
-    btn.textContent = map[preset];
-  }
-
   toggleHudVisibility(): boolean {
     this.hudMinimalHidden = !this.hudMinimalHidden;
     this.hudWrap.classList.toggle('hud-minimal-hidden', this.hudMinimalHidden);
     return this.hudMinimalHidden;
-  }
-
-  setGraphicsQualityLabel(quality: GraphicsQualityPreset): void {
-    const btn = this.root.querySelector('#btn-gfx-quality');
-    if (!btn) return;
-    btn.textContent =
-      quality === 'ultra' ? '💎 Siêu Nét' : quality === 'balanced' ? '✨ Cân Bằng' : '⚡ Mượt';
-  }
-
-  private effectSettings: EffectSettings = { level: 'full', calm: false };
-
-  setEffectLabels(settings: EffectSettings): void {
-    this.effectSettings = settings;
-    const level = this.root.querySelector('#btn-fx-level');
-    const calm = this.root.querySelector('#btn-fx-calm');
-    const names = { full: tr('Đầy Đủ', 'Full'), medium: tr('Vừa', 'Medium'), low: tr('Ít', 'Low') };
-    if (level) level.textContent = `🎆 ${tr('Hiệu Ứng', 'Effects')}: ${names[settings.level]}`;
-    if (calm) calm.textContent = `🌙 ${tr('Giảm Rung & Chớp', 'Less Shake & Flash')}: ${settings.calm ? tr('Bật', 'On') : tr('Tắt', 'Off')}`;
   }
 
   updatePerfBadge(fps: number, drawCalls: number): void {

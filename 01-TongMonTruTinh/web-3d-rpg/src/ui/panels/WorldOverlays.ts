@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { ELEMENT_BADGES } from '../../core/genshinMechanics';
 import { EnemyEntity } from '../../game/enemyController';
+import { relabelKeys } from '../../core/keybinds';
 import type { HudManager } from '../hudManager';
 import { FloatingTexts } from './FloatingTexts';
 
@@ -15,6 +16,8 @@ function screenTransform(proj: THREE.Vector3, w: number, h: number, lift: string
 export class WorldOverlays {
   readonly activeToasts: Array<{ key: string; el: HTMLDivElement; timer: number }> = [];
   readonly floatingTexts = new FloatingTexts();
+  /** Plain numbers of ordinary hits. */
+  damageNumbers = true;
   readonly enemyBarMap = new Map<
     string,
     {
@@ -35,6 +38,7 @@ export class WorldOverlays {
   constructor(private readonly hud: HudManager) {}
 
   spawnFloatingNumber(worldPos: THREE.Vector3, text: string, color = '#ffffff', size = 18): void {
+    if (!this.damageNumbers && /^\d+$/.test(text)) return;
     if (!this.floatingTexts.canvas.isConnected) this.hud.worldLayer.append(this.floatingTexts.canvas);
     this.floatingTexts.add(worldPos, text, color, size);
   }
@@ -219,7 +223,8 @@ export class WorldOverlays {
     }
   }
 
-  showToast(message: string): void {
+  showToast(raw: string): void {
+    const message = relabelKeys(raw);
     const dedupKey = message.replace(/[\d.,]+/g, '#').trim().slice(0, 40);
     const existingIdx = this.activeToasts.findIndex((t) => t.key === dedupKey);
     const removeToast = (entry: { key: string; el: HTMLDivElement; timer: number }) => {

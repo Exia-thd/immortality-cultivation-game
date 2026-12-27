@@ -1,3 +1,4 @@
+import type { LevelBand } from './enemyScaling';
 import {
   AltarBuffKind,
   BoxCollider2D,
@@ -102,11 +103,16 @@ export interface EnemySpawnBlueprint {
   eliteAffix?: EliteAffix;
   customName?: string;
   modelKeyOverride?: MonsterModelKey;
+  /** Level range this foe follows the player through; both ends equal for a fixed level. */
+  band: LevelBand;
+  /** On top of what `enemyStats` gives at that level. */
   hpScale: number;
   atkScale: number;
   speedScale: number;
   cooldownScale: number;
+  /** Spirit stones only. */
   rewardScale: number;
+  xpScale?: number;
 }
 
 export interface DungeonBlueprint {

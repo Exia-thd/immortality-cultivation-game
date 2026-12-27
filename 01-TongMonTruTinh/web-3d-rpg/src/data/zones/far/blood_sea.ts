@@ -4,8 +4,8 @@ import { pairs, t, type FarZoneSpec } from './types';
 export const BLOOD_SEA: FarZoneSpec = {
   id: 'blood_sea',
   name: t('Cửu U Huyết Hải', 'Sea of Blood'),
-  subtitle: 'Cực Đông · Cấp 20–24 · Biển đỏ, răng đá · Huyết Tế đổi máu lấy sức',
-  level: 'Cấp 20–24',
+  subtitle: 'Cực Đông · Cấp 20–27 · Biển đỏ, răng đá · Huyết Tế đổi máu lấy sức',
+  levels: [20, 27],
   realm: 'Luyện Hư',
   gridCol: 5,
   gridRow: 1,

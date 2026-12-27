@@ -146,10 +146,10 @@ export interface PostureState {
 }
 
 export function computeMaxPosture(archetype: EnemyArchetype, isElite: boolean): number {
-  if (archetype.isBoss) return 120;
-  if (archetype.isMiniBoss) return 85;
-  if (isElite) return 60;
-  return 38;
+  if (archetype.isBoss) return 900;
+  if (archetype.isMiniBoss) return 420;
+  if (isElite) return 260;
+  return 170;
 }
 
 export function createInitialPostureState(archetype: EnemyArchetype, isElite: boolean): PostureState {
@@ -221,7 +221,7 @@ export function resolveExecutionFinisher(params: {
   bonusMult?: number;
 }): ExecutionOutcome {
   const mult = params.bonusMult ?? 1.0;
-  const pctChunk = params.isBoss ? 0.26 : params.isMiniBoss ? 0.45 : 0.85;
+  const pctChunk = params.isBoss ? 0.1 : params.isMiniBoss ? 0.22 : 0.85;
   const rawDamage = Math.max(params.playerAttack * 5.2, params.targetMaxHp * pctChunk) * mult;
   const damage = Math.max(1, Math.round(rawDamage));
   const isLethal = damage >= params.targetHp;
@@ -271,7 +271,7 @@ export function evaluateParryAssist(params: {
   return {
     triggered: true,
     counterDamage: Math.round(params.playerAttack * 2.45),
-    postureDamage: Math.round(52 * pMult),
+    postureDamage: Math.round(130 * pMult),
     slowMoDuration: 0.42,
     healSquadPct: params.incomingArchetype.assistGrantsShield ? 0.14 : 0.05,
     grantShieldSeconds: params.incomingArchetype.assistGrantsShield ? 4.2 : 0,

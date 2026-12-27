@@ -10,7 +10,7 @@ import { setAtmosphereDirectOutput } from '../../engine/atmosphere';
 import { createColorGradePass, createInkEdgePass, GodRaysPass } from '../../engine/postEffects';
 import { sharedStyleUniforms } from '../../engine/stylizedShaders';
 import { updateCharacterVisibility } from '../../engine/toonCharacter';
-import { EFFECT_LEVELS, loadEffectSettings, saveEffectSettings } from '../../engine/vfx/effectSettings';
+import { loadEffectSettings, saveEffectSettings, type EffectLevel } from '../../engine/vfx/effectSettings';
 import { viewDistance } from '../../engine/vfx/stroke/strokeMaterials';
 import { GraphicsQualityPreset, TimeOfDayMode } from '../../engine/worldTypes';
 import type { GameApp } from '../../game/gameApp';
@@ -44,7 +44,7 @@ function limitAoToSolids(pass: GTAOPass, scene: THREE.Scene): void {
 
 /** Post-processing chain, quality presets, HDRI sky and resizing. */
 export class RenderSystem {
-  private readonly effects = loadEffectSettings();
+  readonly effects = loadEffectSettings();
   composer: EffectComposer | null = null;
   gtaoPass: GTAOPass | null = null;
   bloomPass: UnrealBloomPass | null = null;
@@ -142,7 +142,7 @@ export class RenderSystem {
     await ready;
   }
 
-  applyGraphicsQuality(showToast: boolean): void {
+  applyGraphicsQuality(): void {
     const rawDpr = window.devicePixelRatio || 1;
     const targetDpr =
       this.app.graphicsQuality === 'ultra'
@@ -160,26 +160,15 @@ export class RenderSystem {
     }
     this.handleResize();
     this.app.world?.setGraphicsQuality?.(this.app.graphicsQuality);
-    this.app.hud.setGraphicsQualityLabel(this.app.graphicsQuality);
-
-    if (showToast) {
-      const msg: Record<GraphicsQualityPreset, string> = {
-        fast: '⚡ Đồ họa: Mượt',
-        balanced: '✨ Đồ họa: Cân bằng',
-        ultra: '💎 Đồ họa: Cực đẹp (cần GPU rời)',
-      };
-      this.app.hud.showToast(msg[this.app.graphicsQuality]);
-    }
   }
 
   private applyEffectSettings(): void {
     this.app.vfx.configure(this.effects, this.app.graphicsQuality === 'fast' ? 0.6 : 1);
     this.app.cameraRig.shakeScale = this.effects.calm ? 0.2 : 1;
-    this.app.hud.setEffectLabels(this.effects);
   }
 
-  cycleEffectLevel(): void {
-    this.effects.level = EFFECT_LEVELS[(EFFECT_LEVELS.indexOf(this.effects.level) + 1) % EFFECT_LEVELS.length];
+  setEffectLevel(level: EffectLevel): void {
+    this.effects.level = level;
     saveEffectSettings(this.effects);
     this.applyEffectSettings();
   }
@@ -190,16 +179,14 @@ export class RenderSystem {
     this.applyEffectSettings();
   }
 
-  toggleGraphicsQuality(): GraphicsQualityPreset {
-    const order: GraphicsQualityPreset[] = ['balanced', 'ultra', 'fast'];
-    this.app.graphicsQuality = order[(order.indexOf(this.app.graphicsQuality) + 1) % order.length];
-    this.applyGraphicsQuality(true);
+  setGraphicsQuality(quality: GraphicsQualityPreset): void {
+    this.app.graphicsQuality = quality;
+    this.applyGraphicsQuality();
     try {
       localStorage.setItem('thanh-van-gfx-v2', this.app.graphicsQuality);
     } catch {
       // Ignore
     }
-    return this.app.graphicsQuality;
   }
 
   async applyHdriSky(timeOfDay: TimeOfDayMode): Promise<void> {

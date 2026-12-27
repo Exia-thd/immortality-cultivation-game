@@ -4,8 +4,8 @@ import { pairs, t, type FarZoneSpec } from './types';
 export const NETHER_LAND: FarZoneSpec = {
   id: 'nether_land',
   name: t('U Minh Quỷ Vực', 'Netherworld Domain'),
-  subtitle: 'Đông Lục · Cấp 18–22 · Sông Vong Xuyên · Âm Khí và Hồn Đăng',
-  level: 'Cấp 18–22',
+  subtitle: 'Đông Lục · Cấp 18–28 · Sông Vong Xuyên · Âm Khí và Hồn Đăng',
+  levels: [18, 28],
   realm: 'Hóa Thần → Luyện Hư',
   gridCol: 4,
   gridRow: 1,

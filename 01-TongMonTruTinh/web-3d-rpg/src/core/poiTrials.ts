@@ -33,7 +33,7 @@ export function ringPath(): Array<{ x: number; y: number; z: number; yaw: number
 }
 
 /** A repeat run still pays, but only a quarter. */
-export function trialReward(tier: number, firstClear: boolean): { stones: number; xp: number; skillPoints: number } {
+export function trialReward(tier: number, firstClear: boolean, xp = 70 * tier): { stones: number; xp: number; skillPoints: number } {
   const k = firstClear ? 1 : 0.25;
-  return { stones: Math.round(130 * tier * k), xp: Math.round(70 * tier * k), skillPoints: firstClear ? 1 : 0 };
+  return { stones: Math.round(130 * tier * k), xp: Math.round(xp * k), skillPoints: firstClear ? 1 : 0 };
 }

@@ -255,6 +255,12 @@ export class ThirdPersonCameraRig {
     this.cinematicDistDelta = distDelta;
   }
 
+  /** Turns the view by angles in radians: right and down are positive. */
+  turn(right: number, down: number): void {
+    this.yaw -= right;
+    this.pitch = THREE.MathUtils.clamp(this.pitch + down * (this.invertY ? -1 : 1), -0.35, 1.18);
+  }
+
   setAllowPointerLock(allow: boolean): void {
     this.allowLock = allow;
     if (!allow) {
@@ -277,12 +283,6 @@ export class ThirdPersonCameraRig {
       this.userManuallyUnlocked = false;
       this.pendingRelock = true;
     }
-  }
-
-  toggleControlMode(): CameraControlMode {
-    const next: CameraControlMode = this.controlMode === 'auto_lock' ? 'rmb_orbit' : 'auto_lock';
-    this.setControlMode(next);
-    return next;
   }
 
   isPendingRelock(): boolean {
@@ -351,12 +351,6 @@ export class ThirdPersonCameraRig {
 
   setSensitivity(preset: CameraSensitivityPreset): void {
     this.sensitivity = preset;
-  }
-
-  cycleSensitivity(): CameraSensitivityPreset {
-    const order: CameraSensitivityPreset[] = ['low', 'medium', 'high'];
-    this.sensitivity = order[(order.indexOf(this.sensitivity) + 1) % order.length];
-    return this.sensitivity;
   }
 
   setGroundHeightFn(fn: (x: number, z: number) => number): void {

@@ -7,6 +7,7 @@ import { ATTR_IDS, ELIXIR_IDS, type AttrId, type CultivationState, type ElixirId
 import type { GearBonuses } from '../../core/equipment';
 import { getRealmLabel, L, tr } from '../../core/i18n';
 import type { InventoryState, ItemId, L10n } from '../../core/quest/questTypes';
+import { relabelKey } from '../../core/keybinds';
 import type { PlayerState } from '../../core/types';
 import { HANDBOOK } from '../../data/handbook';
 import { HERO_CLASSES } from '../../data/heroes/index';
@@ -243,7 +244,7 @@ function helpTab(i: CultivationWindowInput): HTMLElement[] {
     for (const line of page.lines) {
       const p = el('div', 'book-line');
       const keys = el('div', 'book-keys');
-      for (const k of line.keys ?? []) keys.append(el('span', 'kbd', k === 'Chuột trái' ? tr('Chuột trái', 'Left click') : k === 'Chuột phải' ? tr('Chuột phải', 'Right click') : k));
+      for (const k of line.keys ?? []) keys.append(el('span', 'kbd', k === 'Chuột trái' ? tr('Chuột trái', 'Left click') : k === 'Chuột phải' ? tr('Chuột phải', 'Right click') : relabelKey(k)));
       p.append(keys, el('span', '', L(line.text)));
       box.append(p);
     }

@@ -2,7 +2,8 @@ import * as THREE from 'three';
 import { DistanceCuller } from '../../engine/world/distanceCuller';
 import { mergeRigidParts } from '../../engine/world/staticBatcher';
 import { tr } from '../../core/i18n';
-import { getOpenWorldRegion, OpenWorldRegionId, OpenZoneBlueprint, PoiBlueprint } from '../../core/openWorldGenerator';
+import { getOpenWorldRegion, OPEN_WORLD_REGIONS, OpenWorldRegionId, OpenZoneBlueprint, PoiBlueprint } from '../../core/openWorldGenerator';
+import { sideXp } from '../../core/enemyScaling';
 import {
   HERB_COOLDOWN,
   LAMP_COUNT,
@@ -314,7 +315,7 @@ export class PoiSystem {
       return;
     }
     const first = !this.app.quests.hasFlag(run.poi.spec.id);
-    const r = trialReward(getOpenWorldRegion(this.zoneId).tierLevel, first);
+    const r = trialReward(getOpenWorldRegion(this.zoneId).tierLevel, first, sideXp(OPEN_WORLD_REGIONS.findIndex((z) => z.id === this.zoneId)));
     setFlag(this.journal(), run.poi.spec.id);
     this.app.skillForge.skillPoints += r.skillPoints;
     this.app.story.grantQuestBasics({ xp: r.xp, spiritStones: r.stones, pills: first ? 1 : 0 });

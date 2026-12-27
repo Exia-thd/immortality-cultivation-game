@@ -9,6 +9,7 @@ import { syncPartyStatsToProgression } from '../../core/genshinMechanics';
 import {
   buyPillFromElder,
   computePlayerAttack,
+  computePlayerDefense,
   grantXp,
   performBreakthrough,
   switchHeroClass,
@@ -25,6 +26,9 @@ import type { GameApp } from '../../game/gameApp';
 
 /** XP, breakthrough tribulation, Dao fruits, elders and pills. */
 export class ProgressionSystem {
+  /** Dao fruits earned while another window was open; offered as soon as it closes. */
+  private readonly fruitsOwed: string[] = [];
+
   constructor(private readonly app: GameApp) {}
 
   grantPlayerXp(amount: number): void {
@@ -113,7 +117,11 @@ export class ProgressionSystem {
 
   /** Opens Hades-II style 3-Card Roguelite Dao Fruit Selection Modal & applies chosen build perk! */
   promptDaoFruitChoice(sourceTitle: string): void {
-    if (this.app.mode !== 'playing' || this.app.player.hp <= 0 || this.app.hud.isModalOpen()) return;
+    if (this.app.mode !== 'playing') return;
+    if (this.app.player.hp <= 0 || this.app.isZoneLoading || this.app.hud.isModalOpen()) {
+      this.fruitsOwed.push(sourceTitle);
+      return;
+    }
     const choices = rollDaoFruitChoices(this.app.ownedDaoFruits, 3);
     if (choices.length === 0) return;
     this.app.cameraRig.exitLock();
@@ -125,6 +133,16 @@ export class ProgressionSystem {
       this.app.hud.showToast(`🍑 Đã lĩnh ngộ Đạo Quả: ${picked.icon} ${picked.name}!`);
       this.app.cameraControl.closeModalAndResume(true);
     });
+  }
+
+  forgetOwedFruits(): void {
+    this.fruitsOwed.length = 0;
+  }
+
+  payOwedFruits(): void {
+    const { hud, player, isZoneLoading, combatFocusTimer } = this.app;
+    if (this.fruitsOwed.length === 0 || player.hp <= 0 || isZoneLoading || combatFocusTimer > 0 || hud.isModalOpen()) return;
+    this.promptDaoFruitChoice(this.fruitsOwed.shift()!);
   }
 
   handleBuyPill(): void {
@@ -189,6 +207,7 @@ export class ProgressionSystem {
           HERO_CLASSES[this.app.player.classId].modelKey,
           this.app.player.maxHp,
           computePlayerAttack(this.app.player),
+          computePlayerDefense(this.app.player),
           this.app.tribulation.targetRealmName
         );
         this.app.hud.showToast('👁️ Tâm Ma xuất hiện!');

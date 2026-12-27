@@ -1,3 +1,4 @@
+import type { LevelBand } from '../../../core/enemyScaling';
 import type { L10n } from '../../../core/quest/questTypes';
 import type { PlateauSpec } from '../../../core/openWorldGenerator';
 import type { EnemyKind, HazardKind, HeroGender, HeroModelKey, MonsterModelKey } from '../../../core/types';
@@ -52,7 +53,8 @@ export interface FarZoneSpec {
   id: FarZoneId;
   name: L10n;
   subtitle: string;
-  level: string;
+  /** Demons follow the player's level between these two. */
+  levels: LevelBand;
   realm: string;
   gridCol: number;
   gridRow: number;

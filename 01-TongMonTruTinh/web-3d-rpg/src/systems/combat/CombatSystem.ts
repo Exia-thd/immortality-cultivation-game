@@ -13,6 +13,7 @@ import {
   cycleBladeForm,
   gainBladeSpirit,
   PARRY_WHIFF_COOLDOWN,
+  PARRY_WINDOW_ASSISTED,
   PARRY_WINDOW_SECONDS,
   tickBladeSpirit,
 } from '../../core/combatMath';
@@ -90,12 +91,13 @@ export class CombatSystem {
     this.app.dashTimer = 0;
 
     this.app.avatar.drawWeaponToHand(2.6);
-    this.app.cds.parryWindow = PARRY_WINDOW_SECONDS;
-    this.app.cds.parry = PARRY_WHIFF_COOLDOWN;
+    const window = this.app.settings.parryAssist ? PARRY_WINDOW_ASSISTED : PARRY_WINDOW_SECONDS;
+    this.app.cds.parryWindow = window;
+    this.app.cds.parry = Math.max(PARRY_WHIFF_COOLDOWN, window + 0.2);
 
     this.app.playerAnimator?.playOnce('castRaise', 0.36, 1.85, 0.04);
     this.app.audio.playParryRaise();
-    this.app.vfx.spawnParryBarrier(this.app.playerPos, this.app.playerYaw, PARRY_WINDOW_SECONDS);
+    this.app.vfx.spawnParryBarrier(this.app.playerPos, this.app.playerYaw, window);
   }
 
   queueOrBasicAttack(): void {

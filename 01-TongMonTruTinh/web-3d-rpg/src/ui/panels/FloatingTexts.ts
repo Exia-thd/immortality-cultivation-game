@@ -6,6 +6,18 @@ interface FloatingText {
   size: number;
   worldPos: THREE.Vector3;
   age: number;
+  /** Pixels it was moved to stay clear of the others. */
+  shiftX: number;
+  shiftY: number;
+  /** Where it was drawn last. */
+  box: Box | null;
+}
+
+interface Box {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
 }
 
 interface TextImage {
@@ -19,6 +31,8 @@ const SECONDS = 0.9;
 /** New images per frame: a blow on a whole group brings dozens of texts at once. */
 const IMAGES_PER_FRAME = 3;
 const CACHED_IMAGES = 160;
+/** More than this at once cannot be read: the oldest go first. */
+const MAX_TEXTS = 14;
 const MARGIN = 4;
 const FONT = "'Be Vietnam Pro', 'Segoe UI', system-ui, sans-serif";
 
@@ -40,7 +54,25 @@ export class FloatingTexts {
   }
 
   add(worldPos: THREE.Vector3, text: string, color: string, size: number): void {
-    this.texts.push({ text, color, size, worldPos: worldPos.clone(), age: 0 });
+    this.texts.push({ text, color, size, worldPos: worldPos.clone(), age: 0, shiftX: 0, shiftY: 0, box: null });
+    if (this.texts.length > MAX_TEXTS) this.texts.shift();
+  }
+
+  /** Puts a new text beside or above those already showing, as near as it can. */
+  private makeRoom(t: FloatingText, b: Box): void {
+    for (let row = 0; row < 4; row++) {
+      for (const side of [0, 1, -1]) {
+        const x = b.x + side * (b.w * 0.5 + 60);
+        const y = b.y - row * b.h * 0.8;
+        const taken = this.texts.some((o) => o !== t && o.box && Math.abs(o.box.x - x) * 2 < o.box.w + b.w && Math.abs(o.box.y - y) * 2 < (o.box.h + b.h) * 0.75);
+        if (taken) continue;
+        t.shiftX = x - b.x;
+        t.shiftY = y - b.y;
+        b.x = x;
+        b.y = y;
+        return;
+      }
+    }
   }
 
   private image(t: Pick<FloatingText, 'text' | 'color' | 'size'>): TextImage {
@@ -114,7 +146,10 @@ export class FloatingTexts {
       if (this.proj.z > 1) continue;
       const image = this.image(t);
       this.ctx.globalAlpha = 1 - t.age / SECONDS;
-      this.ctx.drawImage(image.canvas, (this.proj.x * 0.5 + 0.5) * w - image.width / 2, (-this.proj.y * 0.5 + 0.5) * h - image.height / 2, image.width, image.height);
+      const box = { x: (this.proj.x * 0.5 + 0.5) * w + t.shiftX, y: (-this.proj.y * 0.5 + 0.5) * h + t.shiftY, w: image.width, h: image.height };
+      if (!t.box) this.makeRoom(t, box);
+      t.box = box;
+      this.ctx.drawImage(image.canvas, box.x - image.width / 2, box.y - image.height / 2, image.width, image.height);
     }
     this.texts.length = kept;
   }

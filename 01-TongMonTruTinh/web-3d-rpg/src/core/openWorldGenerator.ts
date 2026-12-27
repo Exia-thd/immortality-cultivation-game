@@ -1,5 +1,8 @@
 import { ZONE_PALETTES, type ZonePalette } from '../data/zones/palettes';
 import { getMapScaling, mulberry32 } from './dungeonGenerator';
+import { DIFFICULTIES } from '../data/difficulties';
+import type { LevelBand } from './enemyScaling';
+import { tr } from './i18n';
 import { ZONE_LAYOUTS } from '../data/zones';
 import { FAR_ZONES, farZone, isFarZone } from '../data/zones/far';
 import type { FarZoneId, LiquidTint } from '../data/zones/far/types';
@@ -118,7 +121,8 @@ export interface OpenWorldRegion {
   id: OpenWorldRegionId;
   name: string;
   subtitle: string;
-  recommendedLevel: string;
+  /** Demons here follow the player's level between these two. */
+  levelBand: LevelBand;
   recommendedRealm: string;
   /** Place in the world, west to east and north to south. Neighbours are joined by gates. */
   gridCol: number;
@@ -177,8 +181,8 @@ export const OPEN_WORLD_REGIONS: readonly OpenWorldRegion[] = [
     id: 'sanctuary',
     palette: ZONE_PALETTES.sanctuary,
     name: 'Thanh Vân Sơn Môn',
-    subtitle: 'Thánh Địa Trung Tâm · Cấp 1–3 · Song Trưởng Lão Nam & Nữ · Cổng 9,999 Bí Cảnh',
-    recommendedLevel: 'Cấp 1–3',
+    subtitle: 'Thánh Địa Trung Tâm · Cấp 1–8 · Song Trưởng Lão Nam & Nữ · Cổng 9,999 Bí Cảnh',
+    levelBand: [1, 8],
     recommendedRealm: 'Luyện Khí',
     gridCol: 0,
     gridRow: 1,
@@ -195,8 +199,8 @@ export const OPEN_WORLD_REGIONS: readonly OpenWorldRegion[] = [
     id: 'bamboo_forest',
     palette: ZONE_PALETTES.bamboo_forest,
     name: 'Thúy Trúc Tiên Lâm',
-    subtitle: 'Trung Nam Trúc Hải · Cấp 2–5 · Kiếm Sư Kimono · Trúc Lâm Ma Tướng',
-    recommendedLevel: 'Cấp 2–5',
+    subtitle: 'Trung Nam Trúc Hải · Cấp 2–10 · Kiếm Sư Kimono · Trúc Lâm Ma Tướng',
+    levelBand: [2, 10],
     recommendedRealm: 'Luyện Khí → Trúc Cơ',
     gridCol: 1,
     gridRow: 1,
@@ -216,8 +220,8 @@ export const OPEN_WORLD_REGIONS: readonly OpenWorldRegion[] = [
     id: 'peach_valley',
     palette: ZONE_PALETTES.peach_valley,
     name: 'Đào Hoa Tiên Cốc',
-    subtitle: 'Tây Bắc Hoàng Hôn · Cấp 4–8 · Hồ Tiên Cổ Trang · Huyết Hầu Sơn Vương',
-    recommendedLevel: 'Cấp 4–8',
+    subtitle: 'Tây Bắc Hoàng Hôn · Cấp 4–13 · Hồ Tiên Cổ Trang · Huyết Hầu Sơn Vương',
+    levelBand: [4, 13],
     recommendedRealm: 'Trúc Cơ',
     gridCol: 0,
     gridRow: 0,
@@ -237,8 +241,8 @@ export const OPEN_WORLD_REGIONS: readonly OpenWorldRegion[] = [
     id: 'snow_peaks',
     palette: ZONE_PALETTES.snow_peaks,
     name: 'Tuyết Lĩnh Băng Phong',
-    subtitle: 'Trung Bắc Tuyết Sơn · Cấp 8–12 · Băng Tiên Sư · Tuyết Sơn Ma Hoàng',
-    recommendedLevel: 'Cấp 8–12',
+    subtitle: 'Trung Bắc Tuyết Sơn · Cấp 8–16 · Băng Tiên Sư · Tuyết Sơn Ma Hoàng',
+    levelBand: [8, 16],
     recommendedRealm: 'Kim Đan',
     gridCol: 1,
     gridRow: 0,
@@ -258,8 +262,8 @@ export const OPEN_WORLD_REGIONS: readonly OpenWorldRegion[] = [
     id: 'volcanic_basin',
     palette: ZONE_PALETTES.volcanic_basin,
     name: 'Xích Diễm Hỏa Cốc',
-    subtitle: 'Đông Nam Hỏa Ngục · Cấp 12–16 · Hỏa Tông Trưởng Lão · Xích Viêm Ma Đế',
-    recommendedLevel: 'Cấp 12–16',
+    subtitle: 'Đông Nam Hỏa Ngục · Cấp 12–19 · Hỏa Tông Trưởng Lão · Xích Viêm Ma Đế',
+    levelBand: [12, 19],
     recommendedRealm: 'Nguyên Anh',
     gridCol: 2,
     gridRow: 1,
@@ -279,8 +283,8 @@ export const OPEN_WORLD_REGIONS: readonly OpenWorldRegion[] = [
     id: 'thunder_ruins',
     palette: ZONE_PALETTES.thunder_ruins,
     name: 'Thái Cổ Lôi Đỉnh',
-    subtitle: 'Đông Bắc Thánh Đỉnh · Cấp 16+ · Lôi Tiên Trưởng Lão · Khô Mộc Yêu Vương',
-    recommendedLevel: 'Cấp 16+',
+    subtitle: 'Đông Bắc Thánh Đỉnh · Cấp 16–22 · Lôi Tiên Trưởng Lão · Khô Mộc Yêu Vương',
+    levelBand: [16, 22],
     recommendedRealm: 'Hóa Thần → Tiên Đế',
     gridCol: 2,
     gridRow: 0,
@@ -301,7 +305,7 @@ export const OPEN_WORLD_REGIONS: readonly OpenWorldRegion[] = [
     palette: z.palette,
     name: z.name.vi,
     subtitle: z.subtitle,
-    recommendedLevel: z.level,
+    levelBand: z.levels,
     recommendedRealm: z.realm,
     gridCol: z.gridCol,
     gridRow: z.gridRow,
@@ -319,6 +323,10 @@ export const OPEN_WORLD_REGIONS: readonly OpenWorldRegion[] = [
     bossPos: ZONE_LAYOUTS[z.id].bossPos,
   })),
 ];
+
+export function levelLabel(region: OpenWorldRegion): string {
+  return `${tr('Cấp', 'Lv')} ${region.levelBand[0]}–${region.levelBand[1]}`;
+}
 
 export function getOpenWorldRegion(zoneId: OpenWorldRegionId): OpenWorldRegion {
   return OPEN_WORLD_REGIONS.find((r) => r.id === zoneId) ?? OPEN_WORLD_REGIONS[0];
@@ -366,7 +374,7 @@ function makePortal(
     fromZone,
     toZone,
     direction,
-    label: `${c.dirName} → ${dest.name} (${dest.recommendedLevel})`,
+    label: `${c.dirName} → ${dest.name} (${levelLabel(dest)})`,
     x: c.x + here.x,
     z: c.z + here.z,
     rotY: c.rotY,
@@ -500,7 +508,7 @@ export function getZoneElders(zoneId: OpenWorldRegionId): ElderPlacementSpec[] {
           title: 'Chưởng Môn Cổ Phục · La Bàn & Đội Hình',
           gender: 'male',
           modelKey: 'VrmChina',
-          greeting: 'Đệ tử hãy đi cổng Đông sang Thúy Trúc Lâm (Cấp 2–5) hoặc cổng Bắc sang Đào Hoa Cốc (Cấp 4–8) để rèn luyện trước!',
+          greeting: 'Đệ tử hãy đi cổng Đông sang Thúy Trúc Lâm (Cấp 2–10) hoặc cổng Bắc sang Đào Hoa Cốc (Cấp 4–8) để rèn luyện trước!',
           x: 9.5,
           z: -5.5,
           rotY: -0.35,
@@ -984,6 +992,7 @@ export function generateOpenZoneBlueprint(
   const seed = 77001 + (zoneIndexOf(zoneId) + 1) * 9137;
   const rng = mulberry32(seed);
   const scaling = getMapScaling(zone.tierLevel * 2, difficulty);
+  const diff = DIFFICULTIES[difficulty];
 
   const biome: BiomeTheme = {
     id: `zone_${zone.id}`,
@@ -1079,11 +1088,15 @@ export function generateOpenZoneBlueprint(
         zone: 'hall',
         x: dryGuard.x,
         z: dryGuard.z,
-        hpScale: scaling.hpScale * (0.9 + zone.tierLevel * 0.1) * danger.hp,
-        atkScale: scaling.atkScale * (0.9 + zone.tierLevel * 0.08) * danger.atk,
+        band: zone.levelBand,
+
+        hpScale: diff.hpMult * danger.hp,
+        atkScale: diff.atkMult * danger.atk,
         speedScale: scaling.speedScale,
         cooldownScale: scaling.cooldownScale,
         rewardScale: scaling.rewardScale * danger.reward,
+
+        xpScale: diff.rewardMult * danger.reward,
         eliteAffix: isElite ? affixes[(idx + m) % affixes.length] : undefined,
       });
     }
@@ -1125,11 +1138,15 @@ export function generateOpenZoneBlueprint(
       zone: 'hall',
       x: mp.x,
       z: mp.z,
-      hpScale: scaling.hpScale * 1.18,
-      atkScale: scaling.atkScale * 1.08,
+      band: zone.levelBand,
+
+      hpScale: diff.hpMult,
+      atkScale: diff.atkMult,
       speedScale: scaling.speedScale,
       cooldownScale: scaling.cooldownScale,
       rewardScale: scaling.rewardScale * 1.5,
+
+      xpScale: diff.rewardMult,
       customName: `${zone.miniBossName} (${mp.place})`,
       modelKeyOverride: zone.miniBossModel,
     });
@@ -1143,11 +1160,15 @@ export function generateOpenZoneBlueprint(
       zone: 'boss',
       x: zone.bossPos.x,
       z: zone.bossPos.z,
-      hpScale: scaling.hpScale * 1.4,
-      atkScale: scaling.atkScale * 1.18,
+      band: zone.levelBand,
+
+      hpScale: diff.hpMult,
+      atkScale: diff.atkMult,
       speedScale: scaling.speedScale,
       cooldownScale: scaling.cooldownScale,
       rewardScale: scaling.rewardScale * 2.0,
+
+      xpScale: diff.rewardMult,
       customName: zone.bossName,
       modelKeyOverride: zone.bossModel,
     });
@@ -1268,11 +1289,15 @@ export function generateOpenZoneBlueprint(
           zone: 'hall',
           x: spot.x,
           z: spot.z,
-          hpScale: scaling.hpScale * (0.9 + zone.tierLevel * 0.1) * danger.hp,
-          atkScale: scaling.atkScale * (0.9 + zone.tierLevel * 0.08) * danger.atk,
+          band: zone.levelBand,
+
+          hpScale: diff.hpMult * danger.hp,
+          atkScale: diff.atkMult * danger.atk,
           speedScale: scaling.speedScale,
           cooldownScale: scaling.cooldownScale,
           rewardScale: scaling.rewardScale * danger.reward,
+
+          xpScale: diff.rewardMult * danger.reward,
           eliteAffix: g === 0 ? affixes[i % affixes.length] : undefined,
         });
       }
@@ -1295,11 +1320,15 @@ export function generateOpenZoneBlueprint(
       zone: 'hall',
       x,
       z,
-      hpScale: scaling.hpScale * (0.9 + zone.tierLevel * 0.1) * danger.hp,
-      atkScale: scaling.atkScale * (0.9 + zone.tierLevel * 0.08) * danger.atk,
+      band: zone.levelBand,
+
+      hpScale: diff.hpMult * danger.hp,
+      atkScale: diff.atkMult * danger.atk,
       speedScale: scaling.speedScale,
       cooldownScale: scaling.cooldownScale,
       rewardScale: scaling.rewardScale * danger.reward,
+
+      xpScale: diff.rewardMult * danger.reward,
       eliteAffix: elite ? affixes[kindIndex % affixes.length] : undefined,
     });
   };
@@ -1347,11 +1376,15 @@ export function generateOpenZoneBlueprint(
         zone: 'hall',
         x: site.x,
         z: site.z,
-        hpScale: scaling.hpScale * 1.18 * danger.hp,
-        atkScale: scaling.atkScale * 1.08 * danger.atk,
+        band: zone.levelBand,
+
+        hpScale: diff.hpMult * danger.hp,
+        atkScale: diff.atkMult * danger.atk,
         speedScale: scaling.speedScale,
         cooldownScale: scaling.cooldownScale,
         rewardScale: scaling.rewardScale * 1.5 * danger.reward,
+
+        xpScale: diff.rewardMult * danger.reward,
         customName: `${zone.miniBossName} (Hoang Dã)`,
         modelKeyOverride: zone.miniBossModel,
       });
@@ -1401,7 +1434,7 @@ export function generateOpenZoneBlueprint(
     difficulty,
     biome,
     layout: 'grand_expedition',
-    layoutName: `${zone.name} · ${zone.recommendedLevel}`,
+    layoutName: `${zone.name} · ${levelLabel(zone)}`,
     rooms: [],
     wallSegments: [],
     colliders,

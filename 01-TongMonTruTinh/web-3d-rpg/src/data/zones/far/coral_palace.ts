@@ -4,8 +4,8 @@ import { pairs, t, type FarZoneSpec } from './types';
 export const CORAL_PALACE: FarZoneSpec = {
   id: 'coral_palace',
   name: t('Long Cung San Hô', 'Coral Dragon Palace'),
-  subtitle: 'Đáy Nam Hải · Cấp 18–22 · Người nhẹ như bọt · Dưỡng Khí có hạn',
-  level: 'Cấp 18–22',
+  subtitle: 'Đáy Nam Hải · Cấp 18–26 · Người nhẹ như bọt · Dưỡng Khí có hạn',
+  levels: [18, 26],
   realm: 'Hóa Thần',
   gridCol: 5,
   gridRow: 2,

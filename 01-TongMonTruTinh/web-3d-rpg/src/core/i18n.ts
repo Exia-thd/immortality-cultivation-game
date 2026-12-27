@@ -1,4 +1,5 @@
 import { FAR_ZONES } from '../data/zones/far';
+import { relabelKeys } from './keybinds';
 
 export type GameLanguage = 'vi' | 'en';
 
@@ -42,7 +43,7 @@ export function toggleLanguage(): GameLanguage {
 
 /** Concise bilingual helper: returns Vietnamese by default, or English when switched to 'en' */
 export function tr(vi: string, en: string): string {
-  return currentLang === 'en' ? en : vi;
+  return relabelKeys(currentLang === 'en' ? en : vi);
 }
 
 export const REALM_NAMES_EN: readonly string[] = [

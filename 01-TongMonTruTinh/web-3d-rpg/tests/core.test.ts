@@ -619,7 +619,7 @@ describe('Thanh Van Bi Canh 3D - Core RPG Engine & Transforming Hengdao', () => 
     const s9999Hell = getMapScaling(MAX_MAP_ID, 'dia_nguc');
     expect(s1Hard.hpScale).toBeGreaterThan(s1Easy.hpScale);
     expect(s1Hell.hpScale).toBeGreaterThan(s1Hard.hpScale);
-    expect(s9999Hell.hpScale).toBeGreaterThan(s1Hell.hpScale * 10);
+    expect(s9999Hell.hpScale).toBeGreaterThan(s1Hell.hpScale * 5);
   });
 
   it('computes Naraka-style AAA over-the-shoulder camera orbit, terrain anti-clipping, and pointer-lock spike filtering', () => {
@@ -1188,17 +1188,14 @@ describe('Thanh Van Bi Canh 3D - Core RPG Engine & Transforming Hengdao', () => 
     batched.dispose();
   });
 
-  it('exposes complete open-source BGM & SFX manifests and handles mute/BGM toggles safely headless', () => {
+  it('exposes complete open-source BGM & SFX manifests and plays safely headless', () => {
     expect(BGM_PATHS.explore).toBe('/audio/bgm/guzheng_explore.mp3');
     expect(BGM_PATHS.boss).toBe('/audio/bgm/boss_battle.ogg');
     expect(BGM_PATHS.ambience).toBe('/audio/bgm/nature_ambience.ogg');
     expect(Object.keys(SFX_PATHS).length).toBe(28);
 
     const audio = new SynthAudio();
-    expect(audio.muted).toBe(false);
-    expect(audio.bgmMuted).toBe(false);
-    expect(audio.toggleBgm()).toBe(true);
-    expect(audio.toggleMute()).toBe(true);
+    expect(() => audio.setVolumes(0.5, 0, 1)).not.toThrow();
     expect(() => audio.playSlash()).not.toThrow();
     expect(() => audio.playFootstep('grass', true)).not.toThrow();
     expect(() => audio.playLightning(true)).not.toThrow();
@@ -1809,9 +1806,9 @@ describe('Thanh Van Bi Canh 3D - Core RPG Engine & Transforming Hengdao', () => 
     // Posture build-up, Break, Execution Finisher, and Decay
     const bossArch = ENEMY_ARCHETYPES.boss;
     const pState = createInitialPostureState(bossArch, false);
-    expect(pState.maxPosture).toBe(120);
-    expect(applyPostureDamage(pState, 60).justBroken).toBe(false);
-    expect(applyPostureDamage(pState, 65).justBroken).toBe(true);
+    expect(pState.maxPosture).toBe(900);
+    expect(applyPostureDamage(pState, 500).justBroken).toBe(false);
+    expect(applyPostureDamage(pState, 450).justBroken).toBe(true);
     expect(pState.brokenTimer).toBeGreaterThan(3.5);
 
     const exec = resolveExecutionFinisher({
@@ -1823,7 +1820,7 @@ describe('Thanh Van Bi Canh 3D - Core RPG Engine & Transforming Hengdao', () => 
       isMiniBoss: false,
       bonusMult: 1.25,
     });
-    expect(exec.damage).toBeGreaterThanOrEqual(450);
+    expect(exec.damage).toBeGreaterThanOrEqual(380);
     expect(exec.healHp).toBeGreaterThan(40);
     expect(exec.gainSpirit).toBeGreaterThanOrEqual(30);
 

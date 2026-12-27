@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { gainBladeSpirit } from '../../core/combatMath';
+import { tr } from '../../core/i18n';
 import { MAX_MAP_ID } from '../../core/dungeonGenerator';
 import { WaypointInstance, WorldBuildResult } from '../../engine/worldTypes';
 import type { GameApp } from '../../game/gameApp';
@@ -33,8 +34,8 @@ export class InteractionSystem {
     if (this.app.world.nextMapPortal.active && this.app.playerPos.distanceTo(this.app.world.nextMapPortal.position) < 3.6) {
       if (this.app.world.isOpenWorld) {
         return {
-          label: '[E] Cổng Bí Cảnh 9,999 Tầng (Mở La Bàn Truyền Tống)',
-          action: () => this.app.zones.openMapCompass(),
+          label: tr('[E] Cổng Bí Cảnh 9,999 Tầng (Chọn tầng)', '[E] Secret Realm Gate (choose a floor)'),
+          action: () => this.app.zones.openMapCompass('realm'),
         };
       }
       const nextMap = Math.min(MAX_MAP_ID, this.app.player.currentMapId + 1);

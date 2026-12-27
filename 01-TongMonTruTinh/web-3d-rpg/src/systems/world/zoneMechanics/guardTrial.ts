@@ -59,12 +59,11 @@ export class GuardTrialMechanic implements ZoneMechanic {
   private summon(a: Altar): void {
     const { app } = this.ctx;
     const d = DIFFICULTIES[app.player.difficulty];
-    const lv = 1 + app.player.level * 0.12;
     const kinds = WAVES[a.wave];
     a.wave += 1;
     a.guards = kinds.map((kind, i) => {
       const t = (i / kinds.length) * Math.PI * 2;
-      const g = app.enemies.spawnQuickSummon(`guard-${Math.round(app.elapsed * 1000)}-${i}`, kind, a.pos.x + Math.cos(t) * 8, a.pos.z + Math.sin(t) * 8, d.hpMult * lv, d.atkMult * lv * 0.8);
+      const g = app.enemies.spawnQuickSummon(`guard-${Math.round(app.elapsed * 1000)}-${i}`, kind, a.pos.x + Math.cos(t) * 8, a.pos.z + Math.sin(t) * 8, d.hpMult, d.atkMult * 0.8);
       g.displayName = tr('Thiên Binh', 'Heavenly Guard');
       return g;
     });

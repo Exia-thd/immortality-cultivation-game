@@ -321,13 +321,21 @@ body,
   transition: opacity 0.2s ease;
 }
 
-.hud-top-left {
+.hud-left-column {
   position: fixed;
-  top: 16px;
-  left: 18px;
-  width: 232px;
-  background: transparent;
-  padding: 2px 0;
+  top: 14px;
+  left: 14px;
+  width: 250px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  pointer-events: none;
+}
+
+.hud-top-left {
+  padding: 9px 12px 8px;
+  border-radius: 8px;
+  background: linear-gradient(90deg, rgba(8, 15, 28, 0.7), rgba(8, 15, 28, 0.5));
   text-shadow: 0 1px 4px rgba(0, 0, 0, 0.92), 0 0 10px rgba(0, 0, 0, 0.55);
 }
 
@@ -540,11 +548,7 @@ body,
 
 /* Minimalist Quest Tracker (frameless, clean text-shadow + left cyan accent) */
 .quest-box {
-  position: fixed;
-  top: 184px;
-  left: 18px;
-  width: 240px;
-  background: linear-gradient(90deg, rgba(8, 15, 28, 0.62), rgba(8, 15, 28, 0.38) 75%, transparent);
+  background: linear-gradient(90deg, rgba(8, 15, 28, 0.7), rgba(8, 15, 28, 0.5));
   border-left: 2px solid rgba(56, 189, 248, 0.72);
   padding: 7px 12px 7px 10px;
   text-shadow: 0 1px 4px rgba(0, 0, 0, 0.95), 0 0 8px rgba(0, 0, 0, 0.6);
@@ -927,16 +931,16 @@ body,
   overflow-y: auto;
   /* Hanging scroll: silk border, cloud corners, dark paper. */
   background:
-    var(--cloud-tl) left 8px top 8px / 74px no-repeat,
-    var(--cloud-tr) right 8px top 8px / 74px no-repeat,
-    var(--cloud-bl) left 8px bottom 8px / 74px no-repeat,
-    var(--cloud-br) right 8px bottom 8px / 74px no-repeat,
+    var(--cloud-tl) left 6px top 6px / 26px no-repeat,
+    var(--cloud-tr) right 6px top 6px / 26px no-repeat,
+    var(--cloud-bl) left 6px bottom 6px / 26px no-repeat,
+    var(--cloud-br) right 6px bottom 6px / 26px no-repeat,
     linear-gradient(180deg, #17202f 0%, #0f1624 45%, #0c121e 100%);
   border: 1px solid var(--silk);
   border-top-width: 5px;
   border-bottom-width: 5px;
   border-radius: 5px;
-  padding: 24px 26px;
+  padding: 28px 32px;
   box-shadow:
     inset 0 0 0 4px #0c121e,
     inset 0 0 0 5px rgba(214, 178, 106, 0.28),
@@ -3012,14 +3016,15 @@ body,
 
 /* Lessons and the arrow to the objective */
 .lesson-card {
+  /* In the corner: over the hotbar it hid the hero's feet and the marks on the ground. */
   position: fixed;
-  left: 50%;
-  bottom: 128px;
-  transform: translateX(-50%);
+  left: 14px;
+  bottom: 84px;
   display: flex;
   align-items: center;
   gap: 14px;
-  max-width: min(560px, 88vw);
+  width: max-content;
+  max-width: min(360px, 88vw);
   padding: 10px 18px 10px 12px;
   border-radius: 8px;
   border: 1px solid var(--silk);
@@ -3063,7 +3068,7 @@ body,
 @keyframes lessonIn {
   from {
     opacity: 0;
-    transform: translate(-50%, 14px);
+    transform: translateY(14px);
   }
 }
 .goal-pointer {
@@ -3308,6 +3313,7 @@ body,
 /* Below the menu buttons, which reach the middle of a narrower window */
 @media (max-width: 1500px) {
   .toast-stack,
+  .tribulation-banner,
   .boss-bar-wrap {
     top: 68px;
   }
@@ -3316,8 +3322,13 @@ body,
     left: calc((100vw - 282px) / 2);
   }
 }
-#hud-wrap:has(.boss-bar-wrap:not(.hidden)) ~ .toast-stack {
+#hud-wrap:has(.boss-bar-wrap:not(.hidden)) ~ .toast-stack,
+#hud-wrap:has(.tribulation-banner:not(.hidden)) ~ .toast-stack,
+.tribulation-banner:not(.hidden) ~ .boss-bar-wrap {
   top: 142px;
+}
+#hud-wrap:has(.tribulation-banner:not(.hidden)):has(.boss-bar-wrap:not(.hidden)) ~ .toast-stack {
+  top: 222px;
 }
 /* The lesson already says it */
 #hud-wrap:has(.lesson-card:not([hidden]):not(.lesson-away)) .pointer-hint {
@@ -3335,5 +3346,99 @@ body,
 @media (prefers-reduced-motion: reduce) {
   .lesson-card {
     animation: none;
+  }
+}
+
+/* Settings */
+.set-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 24px;
+  padding: 13px 4px;
+  border-top: 1px solid rgba(148, 163, 184, 0.18);
+}
+.set-row:first-child {
+  border-top: 0;
+}
+.set-choice {
+  display: flex;
+  gap: 6px;
+  flex-shrink: 0;
+}
+.set-choice .diff-pill {
+  flex: none;
+  min-width: 78px;
+  font-size: 13px;
+}
+.set-slider {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 300px;
+  flex-shrink: 0;
+}
+.set-slider input {
+  flex: 1;
+  height: 28px;
+  accent-color: #fbbf24;
+  cursor: pointer;
+}
+.set-slider span {
+  width: 44px;
+  text-align: right;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: #f8fafc;
+}
+.set-keys {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 4px 28px;
+}
+.set-key {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-height: 38px;
+  font-size: 13.5px;
+  color: #e2e8f0;
+}
+.set-key .kbd {
+  min-width: 46px;
+  padding: 6px 10px;
+  font-family: inherit;
+  font-size: 13px;
+  text-align: center;
+  white-space: nowrap;
+}
+.set-key button.kbd {
+  cursor: pointer;
+}
+.set-key button.kbd:hover,
+.set-key button.kbd.active {
+  border-color: var(--gold);
+  background: rgba(251, 191, 36, 0.18);
+}
+.set-key .set-moved {
+  color: #fde68a;
+}
+.book-body .btn-secondary {
+  margin-top: 8px;
+}
+/* What the controller has selected */
+.pad-focus {
+  outline: 3px solid #fde68a !important;
+  outline-offset: 2px;
+}
+@media (max-width: 760px) {
+  .set-keys {
+    grid-template-columns: 1fr;
+  }
+  .set-row {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
   }
 }

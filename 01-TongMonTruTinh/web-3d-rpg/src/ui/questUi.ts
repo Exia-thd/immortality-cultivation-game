@@ -1,5 +1,6 @@
 import { REGION_NAMES_EN, tr } from '../core/i18n';
 import type { DialogueRunner } from '../core/quest/dialogue';
+import { boundName } from '../core/keybinds';
 import { getItemCount, getObjectiveTarget, getRemainingTime } from '../core/quest/questEngine';
 import { ALL_INPUT_GROUPS, ItemId, L10n, QuestDef, QuestType } from '../core/quest/questTypes';
 import { getQuestObjective } from '../core/questSystem';
@@ -118,7 +119,7 @@ export class QuestUi {
         });
       } else {
         const b = el('button', 'dialogue-choice dialogue-next');
-        b.append(el('span', 'kbd', 'E'), el('span', '', tr('Tiếp tục', 'Continue')));
+        b.append(el('span', 'kbd', boundName('KeyE')), el('span', '', tr('Tiếp tục', 'Continue')));
         b.addEventListener('click', () => this.advance());
         list.append(b);
       }

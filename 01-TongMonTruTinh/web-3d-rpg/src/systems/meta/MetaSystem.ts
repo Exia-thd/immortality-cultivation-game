@@ -1,4 +1,4 @@
-import { getLanguage, setLanguage, toggleLanguage, tr } from '../../core/i18n';
+import { getLanguage, setLanguage, tr } from '../../core/i18n';
 import { getOutfitById, isOutfitUnlocked, unlockOutfit } from '../../core/outfitCatalog';
 import {
   fuseSkills,
@@ -75,15 +75,9 @@ export class MetaSystem {
     this.app.hud.showToast(tr('🎁 Đã mở khóa toàn bộ 200 bộ Outfit miễn phí!', '🎁 Unlocked all 200 Outfits for free!'));
   }
 
-  handleToggleLanguage(): void {
-    const next = toggleLanguage();
-    this.app.hud.refreshLanguage(this.app.mode === 'playing' ? this.app.player.classId : undefined, this.app.skillForge, this.app.cameraRig.sensitivity, this.app.cameraRig.controlMode, this.app.graphicsQuality);
-    this.app.hud.showToast(next === 'en' ? '🌐 Switched language to English' : '🌐 Đã chuyển ngôn ngữ sang Tiếng Việt');
-  }
-
   handleSetLanguage(lang: 'vi' | 'en'): void {
     setLanguage(lang);
-    this.app.hud.refreshLanguage(this.app.mode === 'playing' ? this.app.player.classId : undefined, this.app.skillForge, this.app.cameraRig.sensitivity, this.app.cameraRig.controlMode, this.app.graphicsQuality);
+    this.app.hud.refreshLanguage(this.app.mode === 'playing' ? this.app.player.classId : undefined, this.app.skillForge);
     this.app.hud.showToast(lang === 'en' ? '🌐 Switched language to English' : '🌐 Đã chuyển ngôn ngữ sang Tiếng Việt');
   }
 

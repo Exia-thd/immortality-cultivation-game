@@ -4,8 +4,8 @@ import { pairs, t, type FarZoneSpec } from './types';
 export const CLOUD_ISLES: FarZoneSpec = {
   id: 'cloud_isles',
   name: t('Bồng Lai Vân Hải', 'Penglai Sea of Clouds'),
-  subtitle: 'Đông Lôi Đỉnh · Cấp 19–23 · Đảo đá trên biển mây · Phong Nhãn đưa bay',
-  level: 'Cấp 19–23',
+  subtitle: 'Đông Lôi Đỉnh · Cấp 19–30 · Đảo đá trên biển mây · Phong Nhãn đưa bay',
+  levels: [19, 30],
   realm: 'Luyện Hư',
   gridCol: 3,
   gridRow: 0,

@@ -1,3 +1,4 @@
+import { floorLevel } from './enemyScaling';
 import {
   AltarBuffKind,
   BoxCollider2D,
@@ -528,11 +529,15 @@ export function generateDungeonBlueprint(
         x: ex,
         z: ez,
         eliteAffix: affix,
+        band: [floorLevel(mapId), floorLevel(mapId)],
+
         hpScale: scale.hpScale,
         atkScale: scale.atkScale,
         speedScale: scale.speedScale,
         cooldownScale: scale.cooldownScale,
         rewardScale: scale.rewardScale,
+
+        xpScale: DIFFICULTIES[difficulty].rewardMult,
       });
     }
   };
@@ -553,11 +558,15 @@ export function generateDungeonBlueprint(
         z: (r.minZ + r.maxZ) * 0.5,
         customName: `Thủ Lĩnh · ${biome.bossTitles[idx % biome.bossTitles.length]} (Ảnh)`,
         modelKeyOverride: biome.miniBossModelKey,
+        band: [floorLevel(mapId), floorLevel(mapId)],
+
         hpScale: scale.hpScale,
         atkScale: scale.atkScale,
         speedScale: scale.speedScale,
         cooldownScale: scale.cooldownScale,
         rewardScale: scale.rewardScale,
+
+        xpScale: DIFFICULTIES[difficulty].rewardMult,
       });
       spawnPackInRoom(r, 2, idx, false);
     } else if (r.role === 'side_treasure') {
@@ -582,11 +591,15 @@ export function generateDungeonBlueprint(
     z: bossMidZ - 1.5,
     customName: `Tầng ${mapId} · ${bossTitle}`,
     modelKeyOverride: biome.bossModelKey,
+    band: [floorLevel(mapId), floorLevel(mapId)],
+
     hpScale: scale.hpScale,
     atkScale: scale.atkScale,
     speedScale: scale.speedScale,
     cooldownScale: scale.cooldownScale,
     rewardScale: scale.rewardScale,
+
+    xpScale: DIFFICULTIES[difficulty].rewardMult,
   });
 
   // Compute overall world bounding box for auto-scaling Minimap

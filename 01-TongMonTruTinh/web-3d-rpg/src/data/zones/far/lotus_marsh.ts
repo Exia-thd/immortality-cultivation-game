@@ -4,8 +4,8 @@ import { pairs, t, type FarZoneSpec } from './types';
 export const LOTUS_MARSH: FarZoneSpec = {
   id: 'lotus_marsh',
   name: t('Liên Hoa Đại Trạch', 'Lotus Marsh'),
-  subtitle: 'Nam Thanh Vân · Cấp 2–6 · Ngàn đầm sen · Liên Đài hộ thể',
-  level: 'Cấp 2–6',
+  subtitle: 'Nam Thanh Vân · Cấp 2–21 · Ngàn đầm sen · Liên Đài hộ thể',
+  levels: [2, 21],
   realm: 'Luyện Khí → Trúc Cơ',
   gridCol: 0,
   gridRow: 2,

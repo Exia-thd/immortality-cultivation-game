@@ -238,6 +238,7 @@ export class WorldTickSystem {
   updateEnemies(dt: number, bossGateLocked: boolean): void {
     if (!this.app.world) return;
     const bp = this.app.world.blueprint;
+    this.app.enemies.setPlayerLevel(this.app.player.level);
     this.app.enemies.update(
       dt,
       this.app.playerPos,
@@ -253,11 +254,11 @@ export class WorldTickSystem {
         onBossSummonMinions: (origin) => {
           const count = this.app.player.difficulty === 'dia_nguc' ? 3 : 2;
           const bossSpawn = bp.enemySpawns.find((s) => s.kind === 'boss');
-          const hs = bossSpawn?.hpScale ?? 1.5;
-          const as = bossSpawn?.atkScale ?? 1.3;
+          const hs = bossSpawn?.hpScale ?? 1;
+          const as = bossSpawn?.atkScale ?? 1;
           for (let i = 0; i < count; i++) {
             const ox = (i - (count - 1) * 0.5) * 3.5;
-            this.app.enemies.spawnQuickSummon(`summon-${i}-${Date.now()}`, i % 2 === 0 ? 'rogue' : 'minion', origin.x + ox, origin.z + 2.5, hs, as);
+            this.app.enemies.spawnQuickSummon(`summon-${i}-${Date.now()}`, i % 2 === 0 ? 'rogue' : 'minion', origin.x + ox, origin.z + 2.5, hs, as, bossSpawn?.band);
           }
         },
         onBossRoarToast: (text) => {

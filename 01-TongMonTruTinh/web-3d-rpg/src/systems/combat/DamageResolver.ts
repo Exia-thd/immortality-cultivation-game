@@ -184,7 +184,8 @@ export class DamageResolver {
     }
     const totalStealRatio = (bladeCfg.lifeStealRatio ?? 0) + dao.lifesteal + (gear?.steal ?? 0);
     if (totalStealRatio > 0) {
-      const steal = Math.max(1, Math.round(res.amount * totalStealRatio));
+      // Tied to the hero's own health, or late attack values would make anyone immortal.
+      const steal = Math.max(1, Math.round(Math.min(res.amount, this.app.player.maxHp * 0.12) * totalStealRatio));
       this.app.player.hp = Math.min(this.app.player.maxHp, this.app.player.hp + steal);
     }
 
@@ -402,7 +403,7 @@ export class DamageResolver {
         this.app.playerYaw = Math.atan2(attacker.position.x - this.app.playerPos.x, attacker.position.z - this.app.playerPos.z);
         const clsNow = HERO_CLASSES[this.app.player.classId];
         const dao = computeDaoFruitBonuses(this.app.ownedDaoFruits);
-        this.app.enemies.applyPostureHit(attacker, 42 * dao.postureMult);
+        this.app.enemies.applyPostureHit(attacker, attacker.posture.maxPosture * 0.12 * dao.postureMult + 40);
         this.dealDamageToEnemy(attacker, 1.65, clsNow.element, 1.0);
         if (dao.parrySummonsSwords) {
           this.app.projectiles.fireParryFlyingSwords(attacker, clsNow.element, ELEMENT_BADGES[clsNow.element].colorHex);
@@ -505,7 +506,7 @@ export class DamageResolver {
       targetHp: enemy.hp,
       targetMaxHp: enemy.maxHp,
       isBoss: Boolean(enemy.archetype.isBoss),
-      isMiniBoss: Boolean(enemy.archetype.isMiniBoss),
+      isMiniBoss: Boolean(enemy.archetype.isMiniBoss || enemy.isHeartDemon),
       bonusMult: dao.executionMult,
     });
 

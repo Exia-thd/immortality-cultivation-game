@@ -1,3 +1,5 @@
+import { sideXp } from '../../core/enemyScaling';
+import { OPEN_WORLD_REGIONS } from '../../core/openWorldGenerator';
 import type { QuestDef } from '../../core/quest/questTypes';
 import { FAR_ZONES } from '../zones/far';
 import { ZONE_LAYOUTS } from '../zones';
@@ -10,6 +12,8 @@ export const ESCORT_QUEST_ID = 'comp_tieu_minh';
 /** The single hero new saves earn through play. Saves made before Phase 1 keep the full roster. */
 export const COMPANION_REWARD_HERO = 'AnhTu' as const;
 export const ESCORT_DESTINATION = { x: -240, z: 470, radius: 34 };
+
+const lessonXp = (zoneId: string): number => Math.round(sideXp(OPEN_WORLD_REGIONS.findIndex((r) => r.id === zoneId)) * 1.4);
 
 export const QUEST_LIST: readonly QuestDef[] = [
   {
@@ -57,7 +61,7 @@ export const QUEST_LIST: readonly QuestDef[] = [
         marker: { zoneId: 'sanctuary', x: 9.5, z: -5.5 },
       },
     ],
-    rewards: { xp: 300, spiritStones: 50, unlockInputs: ['mastery'], setFlags: ['da_nhap_mon'], startQuest: 'main_thu_luyen' },
+    rewards: { xp: 120, spiritStones: 50, unlockInputs: ['mastery'], setFlags: ['da_nhap_mon'], startQuest: 'main_thu_luyen' },
   },
   {
     id: 'main_thu_luyen',
@@ -77,7 +81,7 @@ export const QUEST_LIST: readonly QuestDef[] = [
         marker: { zoneId: 'sanctuary', x: 0, z: -20 },
       },
     ],
-    rewards: { xp: 260, spiritStones: 120, pills: 2, items: [{ itemId: 'huyet_tinh', count: 1 }], startQuest: MAIN_STORY_FIRST },
+    rewards: { xp: 130, spiritStones: 120, pills: 2, items: [{ itemId: 'huyet_tinh', count: 1 }], startQuest: MAIN_STORY_FIRST },
   },
   ...MAIN_STORY,
   {
@@ -232,7 +236,7 @@ export const QUEST_LIST: readonly QuestDef[] = [
         marker: { zoneId: 'sanctuary', x: 46, z: 128 },
       },
     ],
-    rewards: { xp: 120, spiritStones: 100, items: [{ itemId: 'tien_thao', count: 1 }] },
+    rewards: { xp: lessonXp('sanctuary'), spiritStones: 100, items: [{ itemId: 'tien_thao', count: 1 }] },
   },
   {
     id: 'mech_danh_len',
@@ -250,7 +254,7 @@ export const QUEST_LIST: readonly QuestDef[] = [
         marker: { zoneId: 'bamboo_forest', x: 40, z: 74 },
       },
     ],
-    rewards: { xp: 200, spiritStones: 160, items: [{ itemId: 'tien_thao', count: 1 }] },
+    rewards: { xp: lessonXp('bamboo_forest'), spiritStones: 160, items: [{ itemId: 'tien_thao', count: 1 }] },
   },
   {
     id: 'mech_da_ho',
@@ -268,7 +272,7 @@ export const QUEST_LIST: readonly QuestDef[] = [
         marker: { zoneId: 'peach_valley', x: 70, z: 170 },
       },
     ],
-    rewards: { xp: 320, spiritStones: 240, items: [{ itemId: 'tien_thao', count: 1 }] },
+    rewards: { xp: lessonXp('peach_valley'), spiritStones: 240, items: [{ itemId: 'tien_thao', count: 1 }] },
   },
   {
     id: 'mech_suoi_am',
@@ -286,7 +290,7 @@ export const QUEST_LIST: readonly QuestDef[] = [
         marker: { zoneId: 'snow_peaks', x: 60, z: -210 },
       },
     ],
-    rewards: { xp: 460, spiritStones: 320, items: [{ itemId: 'tien_thao', count: 1 }] },
+    rewards: { xp: lessonXp('snow_peaks'), spiritStones: 320, items: [{ itemId: 'tien_thao', count: 1 }] },
   },
   {
     id: 'mech_trieu_rut',
@@ -304,7 +308,7 @@ export const QUEST_LIST: readonly QuestDef[] = [
         marker: { zoneId: 'volcanic_basin', x: -110, z: 150 },
       },
     ],
-    rewards: { xp: 620, spiritStones: 420, items: [{ itemId: 'tien_thao', count: 1 }] },
+    rewards: { xp: lessonXp('volcanic_basin'), spiritStones: 420, items: [{ itemId: 'tien_thao', count: 1 }] },
   },
   {
     id: 'mech_dan_loi',
@@ -322,7 +326,7 @@ export const QUEST_LIST: readonly QuestDef[] = [
         marker: { zoneId: 'thunder_ruins', x: 70, z: -40 },
       },
     ],
-    rewards: { xp: 800, spiritStones: 560, items: [{ itemId: 'tien_thao', count: 1 }] },
+    rewards: { xp: lessonXp('thunder_ruins'), spiritStones: 560, items: [{ itemId: 'tien_thao', count: 1 }] },
   },
   ...FAR_ZONES.map(({ id, tier, lesson }): QuestDef => {
     const at = ZONE_LAYOUTS[id].pois.find((p) => p.kind === 'mechanic')!;
@@ -337,7 +341,7 @@ export const QUEST_LIST: readonly QuestDef[] = [
       objectives: [
         { id: 'learn', text: lesson.goal, spec: { kind: 'signal', key: lesson.signal, count: lesson.count }, marker: { zoneId: id, x: at.x, z: at.z } },
       ],
-      rewards: { xp: 60 + tier * 140, spiritStones: 60 + tier * 90, items: [{ itemId: 'tien_thao', count: 1 }] },
+      rewards: { xp: lessonXp(id), spiritStones: 60 + tier * 90, items: [{ itemId: 'tien_thao', count: 1 }] },
     };
   }),
 ];

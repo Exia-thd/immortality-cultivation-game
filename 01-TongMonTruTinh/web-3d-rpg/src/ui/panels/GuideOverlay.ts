@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { Lesson } from '../../core/cultivation/lessons';
 import { tr } from '../../core/i18n';
+import { boundName, relabelKey } from '../../core/keybinds';
 import { el } from './dom';
 
 export interface PointerTarget {
@@ -9,6 +10,8 @@ export interface PointerTarget {
   z: number;
   color: string;
   label: string;
+  /** Length of the way there when it is not a straight line. */
+  distance?: number;
 }
 
 /** The lesson strip above the hotbar and the arrow that leads to the current objective. */
@@ -37,7 +40,7 @@ export class GuideOverlay {
     this.card.hidden = !l;
     if (!l) return;
     const keys = el('div', 'lesson-keys');
-    for (const k of l.keys) keys.append(el('span', 'kbd', k === 'Chuột trái' ? tr('Chuột trái', 'Left click') : k === 'Giữ 5' ? tr('Giữ 5', 'Hold 5') : k));
+    for (const k of l.keys) keys.append(el('span', 'kbd', k === 'Chuột trái' ? tr('Chuột trái', 'Left click') : k === 'Giữ 5' ? `${tr('Giữ', 'Hold')} ${boundName('Digit5')}` : relabelKey(k)));
     const words = el('div', 'lesson-words');
     words.append(el('strong', '', tr(l.title.vi, l.title.en)), el('span', '', tr(l.body.vi, l.body.en)));
     this.card.classList.remove('lesson-done');
@@ -51,7 +54,7 @@ export class GuideOverlay {
 
   /** Over the target while it is on screen, otherwise at the edge, turned towards it. */
   point(t: PointerTarget | null, camera: THREE.Camera, from: THREE.Vector3): void {
-    const away = t ? Math.hypot(t.x - from.x, t.z - from.z) : 0;
+    const away = t ? (t.distance ?? Math.hypot(t.x - from.x, t.z - from.z)) : 0;
     if (!t || away < 7) {
       this.pointer.hidden = true;
       return;

@@ -4,8 +4,8 @@ import { pairs, t, type FarZoneSpec } from './types';
 export const STARFALL_PLAIN: FarZoneSpec = {
   id: 'starfall_plain',
   name: t('Tinh Hà Nguyên', 'Starfall Plain'),
-  subtitle: 'Đông Bắc · Cấp 22–26 · Hố sao, hồ gương · Lưu Tinh rơi xuống đất',
-  level: 'Cấp 22–26',
+  subtitle: 'Đông Bắc · Cấp 22–31 · Hố sao, hồ gương · Lưu Tinh rơi xuống đất',
+  levels: [22, 31],
   realm: 'Đại Thừa',
   gridCol: 4,
   gridRow: 0,

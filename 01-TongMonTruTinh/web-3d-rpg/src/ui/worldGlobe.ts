@@ -1,4 +1,4 @@
-import { getOpenWorldRegion, OPEN_WORLD_REGIONS, OPEN_ZONE_PLAYABLE_RADIUS, type OpenWorldRegionId, ZONE_PORTALS } from '../core/openWorldGenerator';
+import { getOpenWorldRegion, levelLabel, OPEN_WORLD_REGIONS, OPEN_ZONE_PLAYABLE_RADIUS, type OpenWorldRegionId, ZONE_PORTALS } from '../core/openWorldGenerator';
 import { getZoneVillages } from '../core/wilds';
 import { FAR_ZONES } from '../data/zones/far';
 import type { MapHitTarget } from './worldMapRenderer';
@@ -384,7 +384,7 @@ export function renderWorldGlobe(canvas: HTMLCanvasElement, o: GlobeOptions): Ma
       kind: 'region',
       id: t.id,
       label: region.name,
-      sublabel: `${region.recommendedLevel} · ${region.recommendedRealm} — Nhấp để mở bản đồ vùng · Nhấp đúp để Truyền Tống`,
+      sublabel: `${levelLabel(region)} · ${region.recommendedRealm} — Nhấp để mở bản đồ vùng · Nhấp đúp để Truyền Tống`,
       zoneId: t.id,
       x: p.x,
       y: p.y,
@@ -415,7 +415,7 @@ export function renderWorldGlobe(canvas: HTMLCanvasElement, o: GlobeOptions): Ma
     const labelY = nameY.get(t.id);
     if (labelY !== undefined) {
       text(getOpenWorldRegion(t.id).name, p.x, labelY, nameFont, bright ? '#fde047' : '#ffffff');
-      text(`T${region.tierLevel} · ${region.recommendedLevel}`, p.x, labelY + 16 * grow, `700 ${Math.round(11 * grow)}px ${LABEL_FONT}`, t.stroke);
+      text(`T${region.tierLevel} · ${levelLabel(region)}`, p.x, labelY + 16 * grow, `700 ${Math.round(11 * grow)}px ${LABEL_FONT}`, t.stroke);
     }
 
     if (isHere) {

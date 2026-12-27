@@ -1,7 +1,9 @@
 import * as THREE from 'three';
 import { canAttemptBreakthrough } from '../../core/combatMath';
 import { learnedBy, LESSONS, pickLesson, type Lesson, type LessonContext } from '../../core/cultivation/lessons';
+import { GridMap } from '../../core/gridPath';
 import { tr } from '../../core/i18n';
+import type { WorldBuildResult } from '../../engine/worldTypes';
 import { questColor } from '../../core/quest/questColors';
 import type { GameEvent } from '../../core/quest/questTypes';
 import { GuideOverlay, type PointerTarget } from '../../ui/panels/GuideOverlay';
@@ -130,13 +132,28 @@ export class GuideSystem {
     if (!world) return null;
     if (!world.isOpenWorld) {
       const at = this.dungeonTarget();
-      return at && { x: at.x, y: at.y + 2.2, z: at.z, color: '#facc15', label: '' };
+      if (!at) return null;
+      const way = this.floorMap(world).next(app.playerPos, at);
+      return { x: way.x, y: at.y + 2.2, z: way.z, color: '#facc15', label: '', distance: way.length };
     }
     const markers = app.questWorld.getMarkers();
     // A person the player asked to be led to comes first; that marker carries no quest.
     const m = (app.quests.guideNpcId ? markers.find((k) => k.questId === '') : undefined) ?? markers.find((k) => k.type === 'main') ?? markers[0];
     if (!m) return null;
     return { x: m.x, y: world.getGroundHeight(m.x, m.z) + 2.6, z: m.z, color: m.color || questColor(m.type), label: m.via ? tr('Cổng', 'Gate') : '' };
+  }
+
+  private floorGrid: { world: WorldBuildResult; age: number; map: GridMap } | null = null;
+
+  /** Drawn again now and then: crates break and gates open. */
+  private floorMap(world: WorldBuildResult): GridMap {
+    const known = this.floorGrid;
+    if (known?.world === world && known.age++ < 16) return known.map;
+    const { rooms } = world.blueprint;
+    const edge = (pick: (r: (typeof rooms)[number]) => number, sign: 1 | -1): number => sign * Math.max(...rooms.map((r) => sign * pick(r))) + sign * 2;
+    const map = new GridMap(world.colliders, edge((r) => r.minX, -1), edge((r) => r.minZ, -1), edge((r) => r.maxX, 1), edge((r) => r.maxZ, 1));
+    this.floorGrid = { world, age: 0, map };
+    return map;
   }
 
   private dungeonTarget(): THREE.Vector3 | null {

@@ -4,8 +4,8 @@ import { pairs, t, type FarZoneSpec } from './types';
 export const CRYSTAL_REALM: FarZoneSpec = {
   id: 'crystal_realm',
   name: t('Thủy Tinh Giới', 'Crystal Realm'),
-  subtitle: 'Đông Hỏa Cốc · Cấp 16–20 · Đất cắt như ngọc · Cộng Hưởng dội đòn',
-  level: 'Cấp 16–20',
+  subtitle: 'Đông Hỏa Cốc · Cấp 16–29 · Đất cắt như ngọc · Cộng Hưởng dội đòn',
+  levels: [16, 29],
   realm: 'Nguyên Anh → Hóa Thần',
   gridCol: 3,
   gridRow: 1,

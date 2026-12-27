@@ -31,7 +31,10 @@ import { ESCORT_QUEST_ID } from '../data/quests/quests';
 import { QuestOrchestrator } from './questOrchestrator';
 import { QuestWorld } from './questWorld';
 import { RenderSystem } from '../systems/render/RenderSystem';
+import { GamepadSystem } from '../systems/input/GamepadSystem';
 import { InputSystem } from '../systems/input/InputSystem';
+import { SettingsSystem } from '../systems/meta/SettingsSystem';
+import { loadSettings } from '../core/settings';
 import { LocomotionSystem } from '../systems/locomotion/LocomotionSystem';
 import { CameraSystem } from '../systems/camera/CameraSystem';
 import { WorldSystem } from '../systems/world/WorldSystem';
@@ -165,7 +168,10 @@ export class GameApp {
   pristineDifficulty: DifficultyId = 'pham_nhan';
   activeZoneCharKeys = new Set<CharacterModelKey>();
   readonly render = new RenderSystem(this);
+  readonly settings = loadSettings();
+  readonly settingsMenu = new SettingsSystem(this);
   readonly input = new InputSystem(this);
+  readonly gamepad = new GamepadSystem(this);
   readonly locomotion = new LocomotionSystem(this);
   readonly cameraControl = new CameraSystem(this);
   readonly zones = new WorldSystem(this);
@@ -251,8 +257,7 @@ export class GameApp {
       onTransformBlade: () => this.combat.tryTransformBlade(),
       onTriggerParry: () => this.combat.tryParry(),
       onTriggerPill: () => this.progression.tryUsePill(),
-      onToggleMute: () => this.audio.toggleMute(),
-      onToggleBgm: () => this.audio.toggleBgm(),
+      onOpenSettings: () => this.settingsMenu.open(),
       onOpenElderModal: () => this.progression.openElderDialog(),
       onOpenMapCompass: () => this.zones.openMapCompass(),
       onOpenSquadModal: () => this.meta.openSquadModal(),
@@ -264,7 +269,6 @@ export class GameApp {
         void this.meta.handleEquipOutfit(outfitId);
       },
       onUnlockAllOutfits: () => this.meta.handleUnlockAllOutfits(),
-      onToggleLanguage: () => this.meta.handleToggleLanguage(),
       onSetLanguage: (lang) => this.meta.handleSetLanguage(lang),
       onOpenSaveModal: () => this.session.openSaveModal(),
       onUpgradeHeroSkill: (heroId, slot) => this.meta.handleUpgradeHeroSkill(heroId, slot),
@@ -308,11 +312,6 @@ export class GameApp {
         void this.zones.enterOpenZone(zoneId, diff);
       },
       onCycleTimeOfDay: () => this.zones.cycleTimeOfDay(),
-      onCycleSensitivity: () => this.cameraControl.cycleCameraSensitivity(),
-      onToggleCameraControlMode: () => this.cameraControl.toggleCameraControlMode(),
-      onToggleGraphicsQuality: () => this.render.toggleGraphicsQuality(),
-      onCycleEffectLevel: () => this.render.cycleEffectLevel(),
-      onToggleCalmEffects: () => this.render.toggleCalmEffects(),
       onElderBreakthrough: () => this.progression.handleBreakthrough(),
       onElderBuyPill: () => this.progression.handleBuyPill(),
       onElderSwitchClass: (id) => {
@@ -365,6 +364,7 @@ export class GameApp {
         this.session.persistProgress();
       },
       pendingSpawns: () => this.enemies.pendingSpawns,
+      onReinforcements: () => this.hud.showToast(tr('⚔️ Yêu binh kéo tới tiếp viện!', '⚔️ More demons are coming!')),
       onEscortArrived: () => {
         this.bus.emit({ type: 'signal', key: 'escort:arrived', count: 1 });
         this.session.persistProgress();
@@ -405,10 +405,9 @@ export class GameApp {
     } catch {
       // Ignore storage errors
     }
-    this.render.applyGraphicsQuality(false);
-    this.hud.setSensitivityLabel(this.cameraRig.sensitivity);
-    this.hud.setCameraControlModeLabel(this.cameraRig.controlMode);
-    this.hud.setGraphicsQualityLabel(this.graphicsQuality);
+    this.render.applyGraphicsQuality();
+    this.settingsMenu.apply();
+    this.hud.refreshLanguage();
     this.cameraRig.onPointerLockChange((locked) => {
       this.hud.setPointerLocked(locked, this.cameraRig.controlMode);
     });
@@ -460,6 +459,7 @@ export class GameApp {
     this.elapsed += dt;
     this.renderer.info.reset();
     this.programKeeper.update();
+    this.gamepad.update(dt);
 
     if (this.mode === 'title') {
       this.cameraControl.updateTitleScene(dt);
@@ -490,6 +490,7 @@ export class GameApp {
       }
 
       this.progression.tickTribulation(dt, simDt);
+      this.progression.payOwedFruits();
       this.combat.tickCombat(dt, simDt);
       this.locomotion.updateLocomotion(dt);
 

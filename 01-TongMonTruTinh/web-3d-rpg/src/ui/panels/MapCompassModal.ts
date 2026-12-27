@@ -7,6 +7,7 @@ import { DungeonBlueprint } from '../../core/worldTypes';
 import {
   getOpenWorldRegion,
   getZonePlateaus,
+  levelLabel,
   OPEN_WORLD_REGIONS,
   OpenWorldRegionId,
 } from '../../core/openWorldGenerator';
@@ -35,13 +36,14 @@ export class MapCompassModal {
     currentZoneId: OpenWorldRegionId = 'sanctuary',
     localWaypoints: readonly WaypointInstance[] = [],
     radarData?: WorldMapRadarData,
-    dungeon?: DungeonProgress
+    dungeon?: DungeonProgress,
+    tab: WorldMapViewLevel = 'world'
   ): void {
     let chosenDiff: DifficultyId = player.difficulty;
     const isOpenWorld = blueprint.mapId === 0;
     // Blade & Soul World Map mechanic: default to Full Continent World Map ('world'),
     // Left-Click a region to drill down into Region Detailed Map ('region'), Right-Click anywhere to zoom back out!
-    let viewLevel: WorldMapViewLevel = 'world';
+    let viewLevel: WorldMapViewLevel = tab;
     let inspectedZoneId: OpenWorldRegionId = currentZoneId;
     let zoom = 1.0;
     let panX = 0;
@@ -250,7 +252,7 @@ export class MapCompassModal {
                 <div class="bns-region-name">${regionInfo.name}</div>
                 <div class="bns-region-sub">${regionInfo.subtitle}</div>
                 <div class="bns-region-stats">
-                  <span>⚔️ ${regionInfo.recommendedLevel}</span>
+                  <span>⚔️ ${levelLabel(regionInfo)}</span>
                   <span>✨ ${regionInfo.recommendedRealm}</span>
                   ${regionInfo.bossName ? `<span>☠️ ${regionInfo.bossName}</span>` : ''}
                 </div>
@@ -311,7 +313,7 @@ export class MapCompassModal {
                            (r) =>
                              `<button class="bns-qzone-btn ${r.id === inspectedZoneId ? 'active' : ''}" data-qzone="${r.id}">
                                 <span>T${r.tierLevel} · ${r.name}</span>
-                                <small>${r.recommendedLevel}</small>
+                                <small>${levelLabel(r)}</small>
                               </button>`
                          ).join('')}
                        </div>

@@ -4,8 +4,8 @@ import { pairs, t, type FarZoneSpec } from './types';
 export const MAPLE_HILLS: FarZoneSpec = {
   id: 'maple_hills',
   name: t('Hồng Diệp Thu Sơn', 'Crimson Maple Hills'),
-  subtitle: 'Nam Trúc Lâm · Cấp 5–9 · Mùa thu không dứt · Thu Ý tăng công',
-  level: 'Cấp 5–9',
+  subtitle: 'Nam Trúc Lâm · Cấp 5–22 · Mùa thu không dứt · Thu Ý tăng công',
+  levels: [5, 22],
   realm: 'Trúc Cơ',
   gridCol: 1,
   gridRow: 2,

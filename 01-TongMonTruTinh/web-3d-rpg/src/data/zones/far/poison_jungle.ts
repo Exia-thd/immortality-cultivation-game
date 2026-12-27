@@ -4,8 +4,8 @@ import { pairs, t, type FarZoneSpec } from './types';
 export const POISON_JUNGLE: FarZoneSpec = {
   id: 'poison_jungle',
   name: t('Nam Cương Độc Lâm', 'Southern Poison Jungle'),
-  subtitle: 'Nam Hỏa Cốc · Cấp 9–13 · Chướng khí ngấm dần · Giải Độc Tuyền',
-  level: 'Cấp 9–13',
+  subtitle: 'Nam Hỏa Cốc · Cấp 9–23 · Chướng khí ngấm dần · Giải Độc Tuyền',
+  levels: [9, 23],
   realm: 'Kim Đan',
   gridCol: 2,
   gridRow: 2,

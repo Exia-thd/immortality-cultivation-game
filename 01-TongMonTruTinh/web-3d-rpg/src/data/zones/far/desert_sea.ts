@@ -4,8 +4,8 @@ import { pairs, t, type FarZoneSpec } from './types';
 export const DESERT_SEA: FarZoneSpec = {
   id: 'desert_sea',
   name: t('Hãn Hải Sa Mạc', 'Sea of Sand'),
-  subtitle: 'Đông Nam Hoang Mạc · Cấp 14–18 · Biển cát, ốc đảo · Nắng Thiêu ban ngày',
-  level: 'Cấp 14–18',
+  subtitle: 'Đông Nam Hoang Mạc · Cấp 14–24 · Biển cát, ốc đảo · Nắng Thiêu ban ngày',
+  levels: [14, 24],
   realm: 'Nguyên Anh',
   gridCol: 3,
   gridRow: 2,

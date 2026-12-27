@@ -4,8 +4,8 @@ import { pairs, t, type FarZoneSpec } from './types';
 export const HEAVEN_COURT: FarZoneSpec = {
   id: 'heaven_court',
   name: t('Thiên Đình Phế Tích', 'Ruins of the Heavenly Court'),
-  subtitle: 'Tận Cùng Đông Bắc · Cấp 25+ · Ngai trống trên trời · Thiên Binh Khảo',
-  level: 'Cấp 25+',
+  subtitle: 'Tận Cùng Đông Bắc · Cấp 25–36 · Ngai trống trên trời · Thiên Binh Khảo',
+  levels: [25, 36],
   realm: 'Tiên Đế',
   gridCol: 5,
   gridRow: 0,

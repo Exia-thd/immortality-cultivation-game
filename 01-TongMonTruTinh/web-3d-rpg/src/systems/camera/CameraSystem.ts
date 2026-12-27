@@ -7,34 +7,23 @@ import type { GameApp } from '../../game/gameApp';
 export class CameraSystem {
   constructor(private readonly app: GameApp) {}
 
-  cycleCameraSensitivity(): CameraSensitivityPreset {
-    const preset = this.app.cameraRig.cycleSensitivity();
-    this.app.hud.setSensitivityLabel(preset);
+  setSensitivity(preset: CameraSensitivityPreset): void {
+    this.app.cameraRig.setSensitivity(preset);
     try {
       localStorage.setItem('thanh-van-cam-sens-v1', preset);
     } catch {
       // Ignore storage errors
     }
-    const vn: Record<CameraSensitivityPreset, string> = { low: 'Thấp', medium: 'Vừa', high: 'Cao' };
-    this.app.hud.showToast(`🎯 Độ nhạy chuột Camera: ${vn[preset]}`);
-    return preset;
   }
 
-  toggleCameraControlMode(): CameraControlMode {
-    const mode = this.app.cameraRig.toggleControlMode();
-    this.app.hud.setCameraControlModeLabel(mode);
+  setControlMode(mode: CameraControlMode): void {
+    this.app.cameraRig.setControlMode(mode);
     this.app.hud.setPointerLocked(this.app.cameraRig.isLocked(), mode);
     try {
       localStorage.setItem('thanh-van-cam-mode-v1', mode);
     } catch {
       // Ignore storage errors
     }
-    this.app.hud.showToast(
-      mode === 'rmb_orbit'
-        ? '🖱️ Chuột tự do: giữ chuột phải để xoay'
-        : '🖱️ Tự khóa chuột 360°'
-    );
-    return mode;
   }
 
   closeModalAndResume(relock = true): void {

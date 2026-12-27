@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { MAIN_COLOR, questColor, SIDE_COLOR } from '../core/quest/questColors';
-import type { QuestType } from '../core/quest/questTypes';
-import type { EliteAffix } from '../core/types';
+import type { ObjectiveSpec, QuestType } from '../core/quest/questTypes';
+import type { EliteAffix, EnemyKind } from '../core/types';
 import type { EnemySpawnBlueprint } from '../core/worldTypes';
 import { getZoneVillagers } from '../data/quests/village/villagers';
 import { disposeSkeletons } from '../engine/disposal';
@@ -71,6 +71,7 @@ export interface QuestWorldCallbacks {
   onExamine: (targetId: string, kind: 'clue' | 'incense', pos: THREE.Vector3) => void;
   /** Enemies waiting to be streamed in; named foes are added here. */
   pendingSpawns: () => EnemySpawnBlueprint[];
+  onReinforcements: () => void;
   onEscortArrived: () => void;
   onEscortLost: () => void;
 }
@@ -78,6 +79,18 @@ export interface QuestWorldCallbacks {
 export function getZoneNpcModelKeys(zoneId: OpenWorldRegionId): CharacterModelKey[] {
   const keys = [...NPCS.filter((n) => n.zoneId === zoneId), ...getZoneVillagers(zoneId)].flatMap((n) => n.modelKey ?? []);
   return [...new Set<CharacterModelKey>(keys)];
+}
+
+const HUNT_RADIUS = 48;
+const WAVE_SIZE = 4;
+/** Seconds a cleared camp stays quiet before the next pack. */
+const WAVE_REST = 4;
+
+/** How many more demons an objective needs, or 0 when it is not about fighting whoever is there. */
+export function foesWanted(spec: ObjectiveSpec, done: number): number {
+  if (spec.kind === 'kill') return spec.tag ? 0 : spec.count - done;
+  if (spec.kind === 'collect') return spec.itemId === 'yeu_dan_ha' ? spec.count : 0;
+  return spec.kind === 'signal' && (spec.key === 'skill:hit' || spec.key === 'parry' || spec.key === 'execute') ? spec.count - done : 0;
 }
 
 const NEMESIS_AFFIXES: readonly EliteAffix[] = ['cuong_bao', 'thiet_giap', 'toc_hanh', 'huyet_thuc'];
@@ -114,6 +127,8 @@ export class QuestWorld {
   private badgeTimer = 0;
   private hour: 'day' | 'sunset' | 'night' | null = null;
   private markers: ObjectiveMarker[] = [];
+  private waveRest = 0;
+  private waveCount = 0;
   private nearestGiver: { name: string; x: number; z: number } | null = null;
   private readonly residents: ResidentCrowd;
   escortHp = ESCORT_MAX_HP;
@@ -247,9 +262,10 @@ export class QuestWorld {
     if (this.badgeTimer <= 0) {
       this.badgeTimer = 0.4;
       this.streamVillagers(playerPos);
-      this.refreshBadgesAndMarkers(enemies, playerPos);
+      this.refreshBadgesAndMarkers(playerPos);
       this.refreshProps();
       this.refreshNemeses(enemies);
+      this.reinforceHunts(playerPos, enemies);
     }
     for (let i = 0; i < this.beams.length; i++) {
       const m = this.markers[i];
@@ -324,14 +340,7 @@ export class QuestWorld {
       wanted.add(id);
       if (pending.some((sp) => sp.id === id) || enemies.some((e) => e.id === id && e.state !== 'dead')) continue;
       const { x, z } = obj.marker;
-      // As strong as the demons living around there, only more so.
-      let base: EnemySpawnBlueprint | null = null;
-      let baseDist = Infinity;
-      for (const sp of this.world!.blueprint.enemySpawns) {
-        if (sp.kind === 'boss' || sp.kind === 'miniboss' || sp.eliteAffix) continue;
-        const d = Math.hypot(sp.x - x, sp.z - z);
-        if (d < baseDist) [base, baseDist] = [sp, d];
-      }
+      const base = this.localDemon(x, z);
       if (!base) continue;
       const foe = obj.spec.foe;
       pending.push({
@@ -339,9 +348,10 @@ export class QuestWorld {
         id,
         x,
         z,
-        hpScale: base.hpScale * (def.type === 'main' ? 3 : 2.2),
+        hpScale: base.hpScale * (def.type === 'main' ? 4 : 2.6),
         atkScale: base.atkScale * 1.15,
         rewardScale: base.rewardScale * 2,
+        xpScale: (base.xpScale ?? 1) * 2,
         eliteAffix: NEMESIS_AFFIXES[id.length % NEMESIS_AFFIXES.length],
         customName: foe ? tr(foe.vi, foe.en) : undefined,
       });
@@ -351,25 +361,48 @@ export class QuestWorld {
     }
   }
 
-  /** A hunt whose camp is already empty points at the nearest demons left instead. */
-  private redirectHunts(enemies: readonly EnemyEntity[]): void {
+  /** What usually lives around a spot; new foes there are made in its image. */
+  private localDemon(x: number, z: number, kind?: EnemyKind): EnemySpawnBlueprint | null {
+    let base: EnemySpawnBlueprint | null = null;
+    let baseDist = Infinity;
+    for (const sp of this.world!.blueprint.enemySpawns) {
+      if (sp.kind === 'boss' || sp.kind === 'miniboss' || sp.eliteAffix) continue;
+      const d = Math.hypot(sp.x - x, sp.z - z);
+      if (d < baseDist) [base, baseDist] = [sp, d];
+    }
+    return base && kind ? { ...base, kind, modelKeyOverride: undefined } : base;
+  }
+
+  /** While a hunt is on, its camp never stays empty: the next pack walks in from the edge. */
+  private reinforceHunts(playerPos: THREE.Vector3, enemies: readonly EnemyEntity[]): void {
     const pending = this.cb.pendingSpawns();
-    for (const m of this.markers) {
-      const spec = m.questId ? this.quests.currentObjective(m.questId)?.spec : undefined;
-      if (m.via || !spec || !(spec.kind === 'collect' && spec.itemId === 'yeu_dan_ha') && !(spec.kind === 'kill' && !spec.tag && !spec.enemyKind)) continue;
-      let best: { x: number; z: number } | null = null;
-      let bestDist = Infinity;
-      const consider = (x: number, z: number): void => {
-        const d = Math.hypot(x - m.x, z - m.z);
-        if (d < bestDist) [best, bestDist] = [{ x, z }, d];
-      };
-      for (const sp of pending) consider(sp.x, sp.z);
-      for (const e of enemies) if (e.state !== 'dead') consider(e.position.x, e.position.z);
-      if (best && bestDist > 40) Object.assign(m, best);
+    this.waveRest = Math.max(0, this.waveRest - 0.4);
+    if (this.waveRest > 0) return;
+    for (const def of this.quests.activeQuests()) {
+      const obj = this.quests.currentObjective(def.id);
+      if (!obj?.marker || obj.marker.zoneId !== this.zoneId) continue;
+      const left = foesWanted(obj.spec, this.quests.progress.journal.quests[def.id].progress[obj.id] ?? 0);
+      const { x, z } = obj.marker;
+      if (left <= 0 || Math.hypot(playerPos.x - x, playerPos.z - z) > HUNT_RADIUS) continue;
+      const near = (p: { x: number; z: number }): boolean => Math.hypot(p.x - x, p.z - z) < HUNT_RADIUS;
+      if (pending.some(near) || enemies.some((e) => e.state !== 'dead' && near(e.position))) continue;
+      const base = this.localDemon(x, z, obj.spec.kind === 'kill' ? obj.spec.enemyKind : undefined);
+      if (!base) continue;
+      this.waveRest = WAVE_REST;
+      const size = Math.min(WAVE_SIZE, Math.max(2, left));
+      const turn = Math.random() * Math.PI * 2;
+      for (let i = 0; i < size; i++) {
+        const a = turn + (i / size) * 1.8;
+        let d = 17;
+        while (d > 1 && getZoneTerrainHeight(this.zoneId, x + Math.cos(a) * d, z + Math.sin(a) * d) < WATER_LEVEL + 0.7) d -= 2;
+        pending.push({ ...base, id: `wave:${def.id}:${this.waveCount++}`, x: x + Math.cos(a) * d, z: z + Math.sin(a) * d });
+      }
+      this.cb.onReinforcements();
+      return;
     }
   }
 
-  private refreshBadgesAndMarkers(enemies: readonly EnemyEntity[], playerPos: THREE.Vector3): void {
+  private refreshBadgesAndMarkers(playerPos: THREE.Vector3): void {
     for (const n of this.npcs) {
       const badge: QuestBadge | null = n.spec.id === ENCOUNTER_NPC_ID ? { kind: '!', type: 'encounter' } : this.quests.npcBadge(n.spec.id);
       const look = badge ? badge.kind + questColor(badge.type) : '';
@@ -386,7 +419,6 @@ export class QuestWorld {
     if (!guide && near && Math.hypot(near.x - playerPos.x, near.z - playerPos.z) < GIVER_BEAM_RADIUS) {
       this.markers.push({ questId: '', zoneId: this.zoneId, x: near.x, z: near.z, type: 'side', color: SIDE_COLOR });
     }
-    this.redirectHunts(enemies);
     this.giverTimer -= 0.4;
     if (this.giverTimer <= 0) {
       this.giverTimer = 2;

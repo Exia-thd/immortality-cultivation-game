@@ -1,4 +1,5 @@
 import { OPEN_WORLD_REGIONS, type OpenWorldRegionId } from '../../core/openWorldGenerator';
+import { storyXp } from '../../core/enemyScaling';
 import type { QuestDef } from '../../core/quest/questTypes';
 import { HOME_ZONE_COUNT } from '../zones/far';
 import { FAR_BOOKS } from './farStory';
@@ -444,15 +445,16 @@ const BOOKS: Readonly<Record<OpenWorldRegionId, readonly Chapter[]>> = {
   ...FAR_BOOKS,
 };
 
-/** Per zone in story order; the far lands go on from where the first six end. */
-const mainXp = (zone: number): number => [180, 320, 520, 780, 1100, 1500][zone] ?? 1500 + (zone - HOME_ZONE_COUNT + 1) * 180;
+/** The chapter of a zone that ends in its great fight pays more. */
+const chapterWorth = (zone: number, chapter: number): number => (chapter === (zone < HOME_ZONE_COUNT ? 4 : 2) ? 1.6 : 1);
 
 export const MAIN_STORY: readonly QuestDef[] = OPEN_WORLD_REGIONS.flatMap(({ id: zoneId }, zone) =>
   BOOKS[zoneId].map((c, i): QuestDef => {
     const id = `ms_${zone + 1}_${i + 1}`;
     const last = i === BOOKS[zoneId].length - 1;
     const next = last ? (zone < OPEN_WORLD_REGIONS.length - 1 ? `ms_${zone + 2}_1` : undefined) : `ms_${zone + 1}_${i + 2}`;
-    const fight = i === (zone < HOME_ZONE_COUNT ? 4 : 2) ? 1.6 : 1;
+    const fight = chapterWorth(zone, i);
+    const shares = BOOKS[zoneId].reduce((sum, _, n) => sum + chapterWorth(zone, n), 0);
     return {
       id,
       type: 'main',
@@ -462,7 +464,7 @@ export const MAIN_STORY: readonly QuestDef[] = OPEN_WORLD_REGIONS.flatMap(({ id:
       prerequisites: [],
       objectives: c.steps.map((step, n) => step(id, n)),
       rewards: {
-        xp: Math.round(mainXp(zone) * fight),
+        xp: Math.round((storyXp(zone) * fight) / shares),
         spiritStones: Math.round((90 + Math.min(zone, HOME_ZONE_COUNT) * 90 + Math.max(0, zone - HOME_ZONE_COUNT) * 40) * fight),
         ...c.bonus,
         startQuest: next,

@@ -154,6 +154,7 @@ export class SessionSystem {
     this.resetRunState();
     this.app.quests.load(saved.progress);
     this.app.ownedDaoFruits = [...saved.progress.daoFruits];
+    this.app.progression.forgetOwedFruits();
     this.app.hud.updateDaoFruitStrip(this.app.ownedDaoFruits);
     this.app.player.gear = totalBonuses(computeGearBonuses(saved.progress.equipment), saved.progress.cultivation);
     this.app.quest = { ...saved.quest };
@@ -270,6 +271,7 @@ export class SessionSystem {
   /** Clears state that lives only for one playthrough, so it cannot leak into another save (B7). */
   resetRunState(): void {
     this.app.ownedDaoFruits = [];
+    this.app.progression.forgetOwedFruits();
     this.app.tribulation = null;
     this.app.hud.updateDaoFruitStrip(this.app.ownedDaoFruits);
     this.app.hud.updateTribulationBanner(null);

@@ -1,3 +1,4 @@
+import { xpForLevel } from '../enemyScaling';
 import type { InventoryState, ItemId, L10n } from '../quest/questTypes';
 import { text, type CultivationState, type ElixirId } from './state';
 
@@ -53,8 +54,8 @@ export function batchesToNextRank(xp: number): number | null {
 
 export const doubleChance = (rank: number): number => (rank - 1) * 0.1;
 export const elixirSeconds = (rank: number): number => Math.round(ELIXIR_SECONDS * (1 + (rank - 1) * 0.15));
-/** Flat, so that brewing helps but never replaces playing. */
-export const spiritPillXp = (level: number): number => 40 + level * 20;
+/** A small share of a level: brewing helps but never replaces playing. */
+export const spiritPillXp = (level: number): number => Math.round(30 + xpForLevel(level) * 0.03);
 
 export function canBrew(r: Recipe, inv: InventoryState, xp: number): boolean {
   return alchemyRank(xp) >= r.minRank && r.cost.every((c) => (inv.items[c.itemId] ?? 0) >= c.count);

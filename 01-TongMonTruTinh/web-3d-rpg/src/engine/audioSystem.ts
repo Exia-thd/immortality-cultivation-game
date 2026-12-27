@@ -89,11 +89,27 @@ export class SynthAudio {
   private bossVol = 0;
   private ambienceVol = 0;
 
-  muted = false;
-  bgmMuted = false;
+  private sfxBus: GainNode | null = null;
+  private sfxVolume = 1;
+  private musicVolume = 1;
+
+  /** Volumes from 0 to 1. */
+  setVolumes(master: number, sfx: number, music: number): void {
+    this.sfxVolume = master * sfx;
+    this.musicVolume = master * music;
+    if (this.sfxBus) this.sfxBus.gain.value = this.sfxVolume;
+  }
+
+  private output(ctx: AudioContext): AudioNode {
+    if (!this.sfxBus) {
+      this.sfxBus = ctx.createGain();
+      this.sfxBus.gain.value = this.sfxVolume;
+      this.sfxBus.connect(ctx.destination);
+    }
+    return this.sfxBus;
+  }
 
   private ensureContext(): AudioContext | null {
-    if (this.muted) return null;
     if (!this.ctx && typeof window !== 'undefined' && window.AudioContext) {
       this.ctx = new AudioContext();
       this.preloadSfxBuffers();
@@ -148,7 +164,7 @@ export class SynthAudio {
   unlockAndStartBgm(): void {
     this.ensureContext();
     this.ensureBgmElements();
-    if (this.bgmStarted || this.muted || this.bgmMuted) return;
+    if (this.bgmStarted) return;
     this.bgmStarted = true;
 
     for (const track of [this.exploreAudio, this.bossAudio, this.ambienceAudio]) {
@@ -163,7 +179,7 @@ export class SynthAudio {
   /** Smoothly crossfades Guzheng Exploration + Nature Ambience <-> Epic Boss Battle BGM every frame */
   updateBgm(dt: number, inBossBattle: boolean, isOpenWorld: boolean): void {
     if (!this.bgmInitialized) return;
-    const silent = this.muted || this.bgmMuted || !this.bgmStarted;
+    const silent = !this.bgmStarted;
     const targetExplore = silent ? 0 : inBossBattle ? 0 : 0.28;
     const targetBoss = silent ? 0 : inBossBattle ? 0.3 : 0;
     const targetAmbience = silent ? 0 : isOpenWorld ? (inBossBattle ? 0.06 : 0.16) : 0.05;
@@ -173,33 +189,9 @@ export class SynthAudio {
     this.bossVol += (targetBoss - this.bossVol) * k;
     this.ambienceVol += (targetAmbience - this.ambienceVol) * k;
 
-    if (this.exploreAudio) this.exploreAudio.volume = Math.max(0, Math.min(1, this.exploreVol));
-    if (this.bossAudio) this.bossAudio.volume = Math.max(0, Math.min(1, this.bossVol));
-    if (this.ambienceAudio) this.ambienceAudio.volume = Math.max(0, Math.min(1, this.ambienceVol));
-  }
-
-  toggleMute(): boolean {
-    this.muted = !this.muted;
-    if (this.muted) {
-      if (this.exploreAudio) this.exploreAudio.volume = 0;
-      if (this.bossAudio) this.bossAudio.volume = 0;
-      if (this.ambienceAudio) this.ambienceAudio.volume = 0;
-    } else if (!this.bgmMuted) {
-      this.unlockAndStartBgm();
-    }
-    return this.muted;
-  }
-
-  toggleBgm(): boolean {
-    this.bgmMuted = !this.bgmMuted;
-    if (this.bgmMuted) {
-      if (this.exploreAudio) this.exploreAudio.volume = 0;
-      if (this.bossAudio) this.bossAudio.volume = 0;
-      if (this.ambienceAudio) this.ambienceAudio.volume = 0;
-    } else if (!this.muted) {
-      this.unlockAndStartBgm();
-    }
-    return this.bgmMuted;
+    if (this.exploreAudio) this.exploreAudio.volume = Math.max(0, Math.min(1, this.exploreVol * this.musicVolume));
+    if (this.bossAudio) this.bossAudio.volume = Math.max(0, Math.min(1, this.bossVol * this.musicVolume));
+    if (this.ambienceAudio) this.ambienceAudio.volume = Math.max(0, Math.min(1, this.ambienceVol * this.musicVolume));
   }
 
   private playSample(
@@ -231,7 +223,7 @@ export class SynthAudio {
     }
 
     src.connect(gain);
-    gain.connect(ctx.destination);
+    gain.connect(this.output(ctx));
     src.start(now, 0, maxDuration);
     return true;
   }
@@ -273,7 +265,7 @@ export class SynthAudio {
     gain.gain.exponentialRampToValueAtTime(0.001, now + opts.duration);
 
     osc.connect(gain);
-    gain.connect(ctx.destination);
+    gain.connect(this.output(ctx));
     osc.start(now);
     osc.stop(now + opts.duration + 0.02);
   }
@@ -303,7 +295,7 @@ export class SynthAudio {
 
     src.connect(filter);
     filter.connect(gain);
-    gain.connect(ctx.destination);
+    gain.connect(this.output(ctx));
     src.start(now);
     src.stop(now + opts.duration + 0.04);
   }

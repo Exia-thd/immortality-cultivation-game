@@ -1,5 +1,6 @@
-import { findDrySpot, getOpenWorldRegion, getWildLandmarks, getWildSites, getZoneTerrainHeight, OPEN_ZONE_PLAYABLE_RADIUS } from '../../../core/openWorldGenerator';
+import { findDrySpot, getOpenWorldRegion, OPEN_WORLD_REGIONS, getWildLandmarks, getWildSites, getZoneTerrainHeight, OPEN_ZONE_PLAYABLE_RADIUS } from '../../../core/openWorldGenerator';
 import type { L10n, QuestDef, QuestObjective, QuestReward } from '../../../core/quest/questTypes';
+import { sideXp } from '../../../core/enemyScaling';
 import { hash2, WILD_START } from '../../../core/wilds';
 import { isBuildable } from '../../../core/wildSites';
 import { CHAPTERS_PER_STORY, STORY_THEMES, VILLAIN_NAMES, type StoryBeat } from './stories';
@@ -169,8 +170,6 @@ function mainObjective(id: string, beat: StoryBeat, npc: VillagerSpec, number: n
   }
 }
 
-/** By strength of the zone; the far country goes on up to 10. */
-const TIER_XP = [70, 110, 170, 240, 320, 420, 560, 740, 960, 1240];
 /** How much a chapter asks of the player. */
 const KIND_WORTH: Record<StoryBeat['kind'], number> = { s: 0.9, r: 1, v: 1.2, h: 1.1, g: 1, d: 1.6 };
 
@@ -186,7 +185,7 @@ function buildQuest(npc: VillagerSpec, number: number): QuestDef {
   const last = chapter === CHAPTERS_PER_STORY - 1;
   const worth = KIND_WORTH[beat.kind] * (last ? 1.8 : 1);
   const rewards: QuestReward = {
-    xp: Math.round(TIER_XP[tier] * worth),
+    xp: Math.round(sideXp(OPEN_WORLD_REGIONS.findIndex((r) => r.id === npc.zoneId)) * worth),
     spiritStones: Math.round(35 * (tier + 1) * worth),
     addNumbers: [{ key: progressKey(npc), by: 1 }],
   };
