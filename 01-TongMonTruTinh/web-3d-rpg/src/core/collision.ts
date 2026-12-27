@@ -24,9 +24,11 @@ function getSpatialGrid(colliders: readonly BoxCollider2D[]): SpatialGridCache |
   let cache = spatialCache.get(colliders);
   if (cache && cache.len === colliders.length) return cache;
 
-  const cells = new Map<number, BoxCollider2D[]>();
+  // Streaming only ever appends, so a longer list keeps its grid and adds the new boxes to it.
+  const grown = cache !== undefined && cache.len < colliders.length;
+  const cells = grown ? cache!.cells : new Map<number, BoxCollider2D[]>();
   const cs = GRID_CELL_SIZE;
-  for (let i = 0; i < colliders.length; i++) {
+  for (let i = grown ? cache!.len : 0; i < colliders.length; i++) {
     const box = colliders[i];
     const minCx = Math.floor(box.minX / cs);
     const maxCx = Math.floor(box.maxX / cs);

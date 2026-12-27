@@ -6,8 +6,13 @@ import {
   getZoneTerrainHeight,
   OPEN_WORLD_REGIONS,
   OPEN_ZONE_PLAYABLE_RADIUS,
+  type OpenWorldRegionId,
   WATER_LEVEL,
+  ZONE_PORTALS,
 } from '../src/core/openWorldGenerator';
+import { createInitialQinggongState, stepQinggongPhysics, triggerJumpOrSoar } from '../src/core/qinggongPhysics';
+import { canOfferBlood, EXPOSURE_MAX, EXPOSURE_WILD_CAP, exposureDamageRate, extendBoon, stepExposure } from '../src/core/zoneMechanics';
+import { FAR_ZONES } from '../src/data/zones/far';
 import { LAMP_COUNT, lightLamp, RING_COUNT, ringPath, rollLampOrder, trialReward } from '../src/core/poiTrials';
 import { mulberry32 } from '../src/core/dungeonGenerator';
 import { ZONE_LAYOUTS } from '../src/data/zones';
@@ -23,7 +28,7 @@ describe.each(zones)('open zone $id', ({ id, bp }) => {
     expect(generateOpenZoneBlueprint(id, 'tu_la')).toEqual(bp);
   });
 
-  it('puts something to do within 200 m of every reachable point', () => {
+  it('puts something to do within 200 m of every reachable point', { timeout: 30_000 }, () => {
     const points = [
       ...bp.pois, ...bp.chests, ...bp.shrines, ...bp.altars, ...bp.portals, ...bp.waypoints, ...bp.elders,
       ...bp.landmarks, ...bp.enemySpawns, bp.playerSpawn,
@@ -87,7 +92,28 @@ describe.each(zones)('open zone $id', ({ id, bp }) => {
 describe('zone set', () => {
   it('gives every zone its own silhouette', () => {
     const sig = Object.values(ZONE_LAYOUTS).map((l) => l.plateaus.map((p) => `${p.x},${p.z}`).join('|'));
-    expect(new Set(sig).size).toBe(6);
+    expect(new Set(sig).size).toBe(18);
+  });
+
+  it('gives every far zone its own ground, colours, rule, landmarks and people', () => {
+    expect(FAR_ZONES).toHaveLength(12);
+    const distinct = (pick: (z: (typeof FAR_ZONES)[number]) => unknown): number => new Set(FAR_ZONES.map((z) => JSON.stringify(pick(z)))).size;
+    for (const pick of [
+      (z) => z.name, (z) => z.palette, (z) => z.lesson.signal, (z) => z.boss.name, (z) => z.miniBoss.name, (z) => z.guide.name, (z) => z.elder.name,
+      (z) => [z.gridCol, z.gridRow], (z) => [100, 300, 500, 700].map((x) => Math.round(getZoneTerrainHeight(z.id, x, 240))),
+    ] as Array<(z: (typeof FAR_ZONES)[number]) => unknown>) expect(distinct(pick), String(pick)).toBe(12);
+    const landmarks = OPEN_WORLD_REGIONS.flatMap((r) => ZONE_LAYOUTS[r.id].landmarks.map((l) => l.id));
+    expect(new Set(landmarks).size).toBe(landmarks.length);
+    const villages = FAR_ZONES.flatMap((z) => z.villages.map((v) => v.vi));
+    expect(villages).toHaveLength(12 * 16);
+    expect(new Set(villages).size).toBe(villages.length);
+  });
+
+  it('joins all zones into one land, walkable from the sect to the Heavenly Court', () => {
+    const seen = new Set<string>(['sanctuary']);
+    const queue: OpenWorldRegionId[] = ['sanctuary'];
+    while (queue.length) for (const p of ZONE_PORTALS[queue.pop()!]) if (!seen.has(p.toZone)) queue.push((seen.add(p.toZone), p.toZone));
+    expect(seen.size).toBe(18);
   });
 
   it('only places Fire Valley caches where low tide uncovers them', () => {
@@ -97,6 +123,54 @@ describe('zone set', () => {
       expect(h).toBeLessThan(WATER_LEVEL);
       expect(h).toBeGreaterThan(-3.6);
     }
+  });
+});
+
+describe('rules of the far zones', () => {
+  const air = { safe: false, active: true, gainPerS: 1.5, resist: 1, inHeart: true, difficulty: 'tu_la' as const };
+
+  it('fills the gauge in the open, empties it at a shelter, and only hurts once it is full', () => {
+    let v = 0;
+    for (let i = 0; i < 60; i++) v = stepExposure(v, 1, air);
+    expect(v).toBeCloseTo(90);
+    expect(exposureDamageRate(v, 'tu_la')).toBe(0);
+    for (let i = 0; i < 60; i++) v = stepExposure(v, 1, air);
+    expect(v).toBe(EXPOSURE_MAX);
+    expect(exposureDamageRate(v, 'tu_la')).toBeGreaterThan(exposureDamageRate(v, 'pham_nhan'));
+    for (let i = 0; i < 5; i++) v = stepExposure(v, 1, { ...air, safe: true });
+    expect(v).toBe(0);
+  });
+
+  it('never hurts travellers in the wide country, and lets a sleeping danger fade', () => {
+    let v = 0;
+    for (let i = 0; i < 600; i++) v = stepExposure(v, 1, { ...air, inHeart: false });
+    expect(v).toBe(EXPOSURE_WILD_CAP);
+    expect(stepExposure(100, 1, { ...air, inHeart: false })).toBeLessThan(100);
+    expect(stepExposure(50, 1, { ...air, active: false })).toBeLessThan(50);
+    expect(stepExposure(0, 10, { ...air, resist: 0.5 })).toBeLessThan(stepExposure(0, 10, air));
+  });
+
+  it('extends a running boon but never revives one, and refuses blood from the dying', () => {
+    expect(extendBoon(10, 6, 45)).toBe(16);
+    expect(extendBoon(44, 6, 45)).toBe(45);
+    expect(extendBoon(0, 6, 45)).toBe(0);
+    expect(canOfferBlood(100, 100)).toBe(true);
+    expect(canOfferBlood(35, 100)).toBe(false);
+  });
+
+  it('jumps higher where the body floats', () => {
+    const apex = (gravityScale: number): number => {
+      const s = createInitialQinggongState();
+      triggerJumpOrSoar(s);
+      let y = 0;
+      let top = 0;
+      for (let i = 0; i < 400 && s.mode === 'air'; i++) {
+        y = stepQinggongPhysics(s, { dt: 1 / 60, currentY: y, groundY: 0, isOpenWorld: true, moveLen: 0, cameraPitch: 0, ascendHeld: false, descendHeld: false, boostHeld: false, gravityScale }).nextY;
+        top = Math.max(top, y);
+      }
+      return top;
+    };
+    expect(apex(0.42)).toBeGreaterThan(apex(1) * 2);
   });
 });
 

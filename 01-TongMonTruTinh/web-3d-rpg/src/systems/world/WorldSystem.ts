@@ -24,6 +24,8 @@ import { TimeOfDayMode, WaypointInstance, ZonePortalInstance } from '../../engin
 import { getZoneNpcModelKeys } from '../../game/questWorld';
 import { enemyModelKeys } from '../render/WarmupSystem';
 import type { GameApp } from '../../game/gameApp';
+import { requestRegionTerrain } from '../../ui/regionTerrain';
+import { loadGlobe } from '../../ui/worldGlobe';
 
 /** Loads open zones and dungeon floors, travel between them, time of day. */
 export class WorldSystem {
@@ -62,6 +64,10 @@ export class WorldSystem {
       this.app.hud.setZoneTransitionProgress(8, 'Đang mở truyền tống trận...');
       await this.waitForOverlayPaint();
     }
+
+    // The map window opens at once if its pictures arrive while the zone is loading.
+    void loadGlobe();
+    requestRegionTerrain(zoneId);
 
     try {
       const blueprint = generateOpenZoneBlueprint(zoneId, difficulty);
@@ -107,7 +113,7 @@ export class WorldSystem {
       this.app.assets.trimCharacterCache(keepChars, 8);
 
       if (showOverlay) {
-        this.app.hud.setZoneTransitionProgress(82, 'Đang khởi tạo địa hình 2.000m × 2.000m & hệ va chạm 3D...');
+        this.app.hud.setZoneTransitionProgress(82, 'Đang khởi tạo địa hình 6 km × 6 km & hệ va chạm 3D...');
         await this.waitForOverlayPaint();
       }
 
@@ -173,7 +179,7 @@ export class WorldSystem {
       this.app.playerVel.set(0, 0, 0);
       this.app.lungeVel.set(0, 0, 0);
       this.app.qinggong = createInitialQinggongState();
-      // Face cleanly inward toward the center of the new 2,000m zone!
+      // Face cleanly inward toward the center of the new zone!
       const inwardYaw = Math.hypot(spawnX, spawnZ) > 5 ? Math.atan2(-spawnX, -spawnZ) : Math.PI;
       this.app.playerYaw = inwardYaw;
       if (this.app.playerRoot) {
@@ -486,7 +492,7 @@ export class WorldSystem {
         chests: this.app.world.chests,
         shrines: this.app.world.shrines,
         elders: this.app.world.elders,
-        questMarkers: this.app.world.isOpenWorld ? this.app.questWorld.getMarkers() : [],
+        questMarkers: this.app.world.isOpenWorld ? this.app.questWorld.getMapMarkers() : [],
       },
       this.app.quests.progress.dungeon
     );

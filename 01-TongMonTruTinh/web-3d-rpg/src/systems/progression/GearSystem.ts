@@ -18,6 +18,7 @@ import {
   TIER_INFO,
   upgradeGear,
 } from '../../core/equipment';
+import { totalBonuses } from '../../core/cultivation/attributes';
 import { openGearModal } from '../../ui/panels/GearModal';
 import type { EnemyEntity } from '../../game/enemyController';
 import type { GameApp } from '../../game/gameApp';
@@ -43,7 +44,7 @@ export class GearSystem {
     active.maxHp = player.maxHp;
     active.mp = player.mp;
     active.maxMp = player.maxMp;
-    player.gear = computeGearBonuses(this.state);
+    player.gear = totalBonuses(computeGearBonuses(this.state), this.app.cultivation.state);
     syncPartyStatsToProgression(this.app.partyRoster, player);
     player.maxHp = active.maxHp;
     player.hp = Math.min(player.maxHp, active.hp);
@@ -114,6 +115,7 @@ export class GearSystem {
         if (res.ok) {
           this.app.player.spiritStones -= res.stonesSpent;
           this.app.audio.playParryClash();
+          this.app.bus.emit({ type: 'signal', key: 'upgrade', count: 1 });
           this.app.hud.showToast(tr(`🔨 Cường hóa lên +${findGear(this.state, id)!.level}!`, `🔨 Upgraded to +${findGear(this.state, id)!.level}!`));
         }
         changed();

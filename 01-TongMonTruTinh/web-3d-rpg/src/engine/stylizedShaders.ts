@@ -150,6 +150,8 @@ export interface TerrainPaletteUniforms {
   peakHex: number;
   waterLevel: number;
   hasWater: boolean;
+  /** Metres by which the pale summit colour starts higher in the wilds, where whole plains lie high. */
+  wildPeakLift?: number;
   trail?: { mask: THREE.Texture; colorHex: number; worldSize: number };
 }
 
@@ -247,7 +249,7 @@ export function applySlopeTerrainShader(
           vec3 meadow = uMeadowColor * mix(vec3(0.66, 0.74, 0.72), vec3(1.12, 1.06, 0.92), smoothstep(0.25, 0.75, macroMix));
           diffuseColor.rgb = mix(diffuseColor.rgb, meadow * mix(1.0, detail, 0.5), 0.72);
           // Height band: meadow gives way to bare summit colour, with a ragged border.
-          float peak = smoothstep(26.0, 58.0, vTerrWorldPos.y + (macro2 - 0.5) * 16.0);
+          float peak = smoothstep(26.0, 58.0, vTerrWorldPos.y - ${(palette.wildPeakLift ?? 0).toFixed(1)} * smoothstep(850.0, 1040.0, length(vTerrWorldPos.xz)) + (macro2 - 0.5) * 16.0);
           diffuseColor.rgb = mix(diffuseColor.rgb, uPeakColor * (0.72 + 0.28 * detail), peak * 0.75);
 
           // Rugged stratified cliff rock on steep mountain walls (slope from world normal)
@@ -282,7 +284,7 @@ export function applySlopeTerrainShader(
 
   material.defines = { ...material.defines, NO_SNOW: '' };
   material.customProgramCacheKey = () =>
-    `zone-terrain-${trail ? 't' : ''}-${palette.cliffHex}-${palette.meadowHex}-${palette.hasWater ? 1 : 0}`;
+    `zone-terrain-${trail ? 't' : ''}-${palette.cliffHex}-${palette.meadowHex}-${palette.hasWater ? 1 : 0}-${palette.wildPeakLift ?? 0}`;
   material.needsUpdate = true;
 }
 

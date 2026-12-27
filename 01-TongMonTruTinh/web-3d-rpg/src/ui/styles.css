@@ -147,6 +147,8 @@ body,
   align-items: center;
   gap: 24px;
   flex: 1;
+  min-height: 0;
+  margin: 8px 0 14px;
 }
 
 /* Skill glyphs (ui/skillIcons.ts) */
@@ -172,6 +174,7 @@ body,
   display: flex;
   flex-direction: column;
   gap: 8px;
+  max-height: 100%;
 }
 
 .class-column {
@@ -180,11 +183,13 @@ body,
   gap: 8px;
   width: min(410px, 44vw);
   max-height: 60vh;
+  min-height: 0;
   overflow-y: auto;
   padding-right: 6px;
 }
 
 .class-card {
+  flex-shrink: 0;
   background: var(--panel);
   border: 1px solid var(--panel-border);
   border-radius: 14px;
@@ -2358,6 +2363,59 @@ body,
   user-select: none;
 }
 
+.bns-map-loading {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  background: rgba(6, 14, 26, 0.86);
+  color: #fde68a;
+  font-size: 15px;
+  z-index: 4;
+}
+
+.bns-map-loading.hidden {
+  display: none;
+}
+
+.bns-map-loading small {
+  color: #cbd5e1;
+  font-variant-numeric: tabular-nums;
+}
+
+.bns-map-spinner {
+  width: 46px;
+  height: 46px;
+  border-radius: 50%;
+  border: 3px solid rgba(56, 189, 248, 0.22);
+  border-top-color: #fbbf24;
+  animation: bnsMapSpin 0.9s linear infinite;
+}
+
+@keyframes bnsMapSpin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.bns-map-loadbar {
+  width: 220px;
+  height: 6px;
+  border-radius: 3px;
+  overflow: hidden;
+  background: rgba(148, 163, 184, 0.25);
+}
+
+.bns-map-loadbar i {
+  display: block;
+  width: 0;
+  height: 100%;
+  background: linear-gradient(90deg, #38bdf8, #fbbf24);
+}
+
 .bns-map-tooltip {
   position: absolute;
   pointer-events: none;
@@ -2515,6 +2573,9 @@ body,
   display: flex;
   flex-direction: column;
   gap: 5px;
+  max-height: 330px;
+  overflow-y: auto;
+  padding-right: 4px;
 }
 
 .bns-wp-item,
@@ -2575,6 +2636,22 @@ body,
 /* Quest tracker rows, dialogue panel and quest log */
 .quest-row + .quest-row {
   margin-top: 9px;
+}
+
+/* Yellow is the main story, blue is side work: the same two colours as in the world and on the map. */
+.quest-row-main .quest-title,
+.quest-entry-main .quest-entry-top strong {
+  color: #facc15;
+}
+
+.quest-row-side .quest-title,
+.quest-entry-side .quest-entry-top strong {
+  color: #7dd3fc;
+}
+
+.quest-log-tally {
+  color: #7dd3fc;
+  font-weight: 700;
 }
 
 .quest-row-urgent .quest-progress {
@@ -2718,13 +2795,12 @@ body,
   margin-top: 12px;
 }
 
-/* Key groups the tutorial has not opened yet */
+/* Key groups the tutorial has not opened yet stay out of sight; a lesson introduces each when it opens. */
 #hud-wrap[data-locked-inputs~='skills'] .skill-slot:is([data-slot='1'], [data-slot='2'], [data-slot='3'], [data-slot='5']),
 #hud-wrap[data-locked-inputs~='ultimate'] .skill-slot:is([data-slot='4'], [data-slot='x'], [data-slot='morph']),
 #hud-wrap[data-locked-inputs~='mastery'] .skill-slot[data-slot='parry'],
 #hud-wrap[data-locked-inputs~='party'] .party-rail {
-  opacity: 0.28;
-  filter: grayscale(1);
+  display: none;
 }
 
 /* Zone mechanic / trial gauge */
@@ -2877,5 +2953,387 @@ body,
 @media (max-width: 640px) {
   .modifier-grid {
     grid-template-columns: 1fr;
+  }
+}
+
+/* Difficulty on the title screen */
+.title-diff {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 10px;
+  font-size: 13px;
+  font-weight: 700;
+  color: #f1f5f9;
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.9);
+}
+.title-diff .diff-pill-row {
+  margin: 0;
+}
+.title-diff .diff-pill {
+  min-width: 96px;
+}
+#title-diff-note {
+  font-weight: 500;
+  color: #e2e8f0;
+}
+
+/* Every menu button carries its key */
+.icon-btn[data-key] {
+  position: relative;
+}
+.icon-btn[data-key]::after {
+  content: attr(data-key);
+  position: absolute;
+  top: 100%;
+  margin-top: 2px;
+  font-size: 10px;
+  font-weight: 700;
+  color: #e2e8f0;
+  text-shadow: 0 1px 3px #000, 0 0 5px #000;
+}
+.icon-badge {
+  position: absolute;
+  top: -5px;
+  right: -5px;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  border-radius: 8px;
+  background: #dc2626;
+  color: #fff;
+  font-size: 10.5px;
+  font-weight: 800;
+  line-height: 16px;
+}
+.icon-badge.hidden {
+  display: none;
+}
+
+/* Lessons and the arrow to the objective */
+.lesson-card {
+  position: fixed;
+  left: 50%;
+  bottom: 128px;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  max-width: min(560px, 88vw);
+  padding: 10px 18px 10px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--silk);
+  background: rgba(12, 18, 30, 0.9);
+  color: #f8fafc;
+  pointer-events: none;
+  z-index: 17;
+  animation: lessonIn 0.32s cubic-bezier(0.2, 0.8, 0.3, 1);
+}
+.lesson-card[hidden],
+.lesson-card.lesson-away,
+.goal-pointer[hidden] {
+  display: none;
+}
+.lesson-urgent {
+  border-color: #f87171;
+}
+.lesson-done {
+  border-color: #34d399;
+  color: #a7f3d0;
+}
+.lesson-keys {
+  display: flex;
+  gap: 5px;
+  flex-shrink: 0;
+}
+.lesson-keys .kbd {
+  padding: 5px 10px;
+  font-size: 14px;
+  white-space: nowrap;
+}
+.lesson-words strong {
+  display: block;
+  font-size: 14.5px;
+  color: #fde68a;
+}
+.lesson-words span {
+  font-size: 13px;
+  line-height: 1.4;
+}
+@keyframes lessonIn {
+  from {
+    opacity: 0;
+    transform: translate(-50%, 14px);
+  }
+}
+.goal-pointer {
+  position: fixed;
+  top: 0;
+  left: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  pointer-events: none;
+  z-index: 14;
+  filter: drop-shadow(0 1px 3px rgba(0, 0, 0, 0.9));
+}
+.goal-arrow {
+  width: 20px;
+  height: 20px;
+  background: currentColor;
+  clip-path: polygon(50% 0, 100% 100%, 50% 74%, 0 100%);
+}
+.goal-range {
+  font-size: 12.5px;
+  font-weight: 800;
+  white-space: nowrap;
+  text-shadow: 0 0 4px #000;
+}
+
+/* The Cultivation Book */
+.book-card {
+  width: min(880px, 95vw);
+}
+.book-tabs {
+  display: flex;
+  gap: 8px;
+  margin: 8px 0 12px;
+}
+.book-tabs .diff-pill {
+  padding: 9px 6px;
+}
+.book-body {
+  height: min(60vh, 560px);
+  overflow-y: auto;
+  padding-right: 8px;
+}
+.book-body h3 {
+  margin: 20px 0 6px;
+  font-size: 16px;
+  color: #f3d999;
+}
+.book-body h3:first-child {
+  margin-top: 4px;
+}
+.book-body h3.book-ready {
+  color: #6ee7b7;
+}
+.modal-card .book-lead {
+  margin: 0 0 8px;
+  color: #cbd5e1;
+}
+.book-row {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 11px 4px;
+  border-top: 1px solid rgba(148, 163, 184, 0.18);
+}
+.book-first {
+  border: 1px solid var(--silk);
+  border-radius: 6px;
+  padding: 14px;
+  background: rgba(214, 178, 106, 0.1);
+}
+.book-icon {
+  width: 30px;
+  font-size: 21px;
+  text-align: center;
+  flex-shrink: 0;
+}
+.book-words {
+  flex: 1;
+  min-width: 0;
+}
+.book-words > strong {
+  display: block;
+  font-size: 14px;
+  color: #f8fafc;
+}
+.book-words > span {
+  display: block;
+  font-size: 13px;
+  line-height: 1.45;
+  color: #cbd5e1;
+}
+.book-words > .book-title {
+  color: #fde68a;
+}
+.book-acts {
+  display: flex;
+  gap: 6px;
+  flex-shrink: 0;
+}
+.book-acts button {
+  min-width: 62px;
+}
+.book-acts .btn-primary {
+  padding: 8px 16px;
+  font-size: 13px;
+}
+.book-card button:disabled {
+  opacity: 0.42;
+  cursor: not-allowed;
+}
+.book-done {
+  font-size: 13px;
+  color: #6ee7b7;
+}
+.book-bar {
+  height: 5px;
+  margin-top: 6px;
+  border-radius: 3px;
+  background: rgba(148, 163, 184, 0.25);
+  overflow: hidden;
+}
+.book-bar > div {
+  height: 100%;
+  background: #fbbf24;
+}
+.book-hero {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 24px;
+}
+.book-hero > div:first-child {
+  flex: 1;
+}
+.book-hero span {
+  font-size: 13px;
+  color: #cbd5e1;
+}
+.book-hero strong {
+  display: block;
+  font-size: 18px;
+  color: #f8fafc;
+}
+.book-power {
+  text-align: right;
+}
+.book-power strong {
+  font-size: 27px;
+  color: #fbbf24;
+}
+.book-stats {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 8px 22px;
+  margin-top: 14px;
+}
+.book-stats > div {
+  display: flex;
+  justify-content: space-between;
+  font-size: 13px;
+  color: #cbd5e1;
+}
+.book-stats strong {
+  color: #f8fafc;
+}
+.book-realms {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 8px;
+}
+.book-realms > div {
+  padding: 8px 10px;
+  border-radius: 6px;
+  border: 1px solid rgba(148, 163, 184, 0.22);
+  color: #94a3b8;
+}
+.book-realms > .past {
+  color: #6ee7b7;
+}
+.book-realms > .now {
+  border-color: #fbbf24;
+  color: #fde68a;
+}
+.book-realms strong,
+.book-realms span {
+  display: block;
+  font-size: 12.5px;
+}
+.book-realms strong {
+  font-size: 14px;
+}
+.book-cost {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  margin-top: 4px;
+  font-size: 12.5px;
+}
+.book-cost .enough {
+  color: #6ee7b7;
+}
+.book-cost .short {
+  color: #fca5a5;
+}
+.book-tools {
+  display: flex;
+  gap: 8px;
+  max-width: 420px;
+  margin-bottom: 12px;
+}
+.book-page {
+  border-top: 1px solid rgba(148, 163, 184, 0.18);
+}
+.book-page summary {
+  padding: 11px 4px;
+  font-size: 15px;
+  font-weight: 700;
+  color: #f3d999;
+  cursor: pointer;
+}
+.book-line {
+  display: flex;
+  gap: 14px;
+  padding: 5px 4px 9px;
+  font-size: 13.5px;
+  line-height: 1.5;
+  color: #e2e8f0;
+}
+.book-keys {
+  display: flex;
+  flex-wrap: wrap;
+  align-content: flex-start;
+  gap: 4px;
+  width: 124px;
+  flex-shrink: 0;
+}
+.book-keys:empty {
+  display: none;
+}
+/* Below the menu buttons, which reach the middle of a narrower window */
+@media (max-width: 1500px) {
+  .toast-stack,
+  .boss-bar-wrap {
+    top: 68px;
+  }
+  /* Between the hero column and the menu buttons */
+  .map-banner {
+    left: calc((100vw - 282px) / 2);
+  }
+}
+#hud-wrap:has(.boss-bar-wrap:not(.hidden)) ~ .toast-stack {
+  top: 142px;
+}
+/* The lesson already says it */
+#hud-wrap:has(.lesson-card:not([hidden]):not(.lesson-away)) .pointer-hint {
+  display: none;
+}
+@media (max-width: 760px) {
+  .book-tabs {
+    flex-wrap: wrap;
+  }
+  .book-stats,
+  .book-realms {
+    grid-template-columns: repeat(2, 1fr);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .lesson-card {
+    animation: none;
   }
 }

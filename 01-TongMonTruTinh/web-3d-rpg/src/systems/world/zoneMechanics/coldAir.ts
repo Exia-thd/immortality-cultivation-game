@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { tr } from '../../../core/i18n';
 import type { ElementType } from '../../../core/types';
 import { COLD_MAX, COLD_SLOW_AT, coldDamageRate, stepCold } from '../../../core/zoneMechanics';
+import type { OpenZoneBlueprint } from '../../../core/openWorldGenerator';
 import { HERO_CLASSES } from '../../../data/heroes';
 import type { EnemyEntity } from '../../../game/enemyController';
 import { flatDist, MechanicContext, MechanicWidget, nodePosition, ZoneMechanic } from './types';
@@ -36,6 +37,10 @@ export class ColdAirMechanic implements ZoneMechanic {
     }
     for (const c of ctx.world.blueprint.chests) {
       if (!c.hidden) this.fires.push({ pos: new THREE.Vector3(c.x, 0, c.z), radius: CAMP_FIRE_RADIUS });
+    }
+    // Every village keeps its hearths lit.
+    for (const v of (ctx.world.blueprint as OpenZoneBlueprint).villages) {
+      this.fires.push({ pos: new THREE.Vector3(v.x, 0, v.z), radius: 48 });
     }
   }
 

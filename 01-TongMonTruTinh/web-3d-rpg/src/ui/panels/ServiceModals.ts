@@ -95,7 +95,7 @@ export class ServiceModals {
             <span>Bikini, Hở Eo, Quần Ngắn, Kimono, Hán Phục &amp; Nạp .VRM [U]</span>
           </button>
           <button id="m-compass" class="modal-action">
-            <strong>🗺️ Sơ Đồ 6 Đại Vùng & 9,999 Bí Cảnh [N]</strong>
+            <strong>🗺️ Sơ Đồ 18 Đại Vùng & 9,999 Bí Cảnh [N]</strong>
             <span>Xem bản đồ tiến cấp T1→T6, dịch chuyển nhanh & đổi Độ Khó</span>
           </button>
           <button id="m-save-open" class="modal-action">

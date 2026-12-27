@@ -11,6 +11,7 @@ import { FoxNightMechanic } from './zoneMechanics/foxNight';
 import { HeavenThunderMechanic } from './zoneMechanics/heavenThunder';
 import { LavaTideMechanic } from './zoneMechanics/lavaTide';
 import { SpiritVeinMechanic } from './zoneMechanics/spiritVein';
+import { FAR_MECHANICS } from './zoneMechanics/farZones';
 import type { MechanicContext, ZoneMechanic } from './zoneMechanics/types';
 
 const MECHANICS: Record<OpenWorldRegionId, new (ctx: MechanicContext) => ZoneMechanic> = {
@@ -20,6 +21,7 @@ const MECHANICS: Record<OpenWorldRegionId, new (ctx: MechanicContext) => ZoneMec
   snow_peaks: ColdAirMechanic,
   volcanic_basin: LavaTideMechanic,
   thunder_ruins: HeavenThunderMechanic,
+  ...FAR_MECHANICS,
 };
 
 /** Runs the signature mechanic of whichever open zone the player is in. */
@@ -65,6 +67,14 @@ export class ZoneMechanicSystem {
 
   incomingMult(attacker?: EnemyEntity): number {
     return this.active?.incomingMult?.(attacker) ?? 1;
+  }
+
+  onEnemyKilled(enemy: EnemyEntity): void {
+    this.active?.onEnemyKilled?.(enemy);
+  }
+
+  gravityScale(): number {
+    return this.active?.gravityScale ?? 1;
   }
 
   rewardMult(): number {

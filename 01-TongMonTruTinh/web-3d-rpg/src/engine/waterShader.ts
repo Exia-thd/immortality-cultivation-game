@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { LiquidTint } from '../data/zones/far/types';
 import { atmosphereUniforms } from './atmosphere';
 import { sharedStyleUniforms } from './stylizedShaders';
 
@@ -19,24 +20,26 @@ export interface AnimatedLiquidMaterialResult {
 export function createAnimatedLiquidMaterial(
   style: LiquidStyle,
   /** R channel: terrain height above the water plane, 0..1 = -4 m..+4 m. Drives the shoreline foam. */
-  shore?: { map: THREE.Texture; worldSize: number }
+  shore?: { map: THREE.Texture; worldSize: number; centre: THREE.Vector2 },
+  /** Other colours for the same liquid: a sea of blood, of cloud, of souls. */
+  tint?: LiquidTint
 ): AnimatedLiquidMaterialResult {
   const uniforms = {
     uTime: { value: 0 },
     uSunDir: { value: new THREE.Vector3(0.45, 0.72, 0.35).normalize() },
     uDeepColor: {
       value: new THREE.Color(
-        style === 'lava' ? 0x2b0a04 : style === 'ice' ? 0x4b7fa1 : 0x072633
+        tint?.deep ?? (style === 'lava' ? 0x2b0a04 : style === 'ice' ? 0x4b7fa1 : 0x072633)
       ),
     },
     uShallowColor: {
       value: new THREE.Color(
-        style === 'lava' ? 0xff5a1f : style === 'ice' ? 0xc2e2f5 : 0x166d7a
+        tint?.shallow ?? (style === 'lava' ? 0xff5a1f : style === 'ice' ? 0xc2e2f5 : 0x166d7a)
       ),
     },
     uAccentColor: {
       value: new THREE.Color(
-        style === 'lava' ? 0xffe066 : style === 'ice' ? 0xf2f9ff : 0xe8f6ff
+        tint?.accent ?? (style === 'lava' ? 0xffe066 : style === 'ice' ? 0xf2f9ff : 0xe8f6ff)
       ),
     },
     ...THREE.UniformsUtils.clone(THREE.UniformsLib.fog),
@@ -44,6 +47,7 @@ export function createAnimatedLiquidMaterial(
     uSky: sharedStyleUniforms.uHorizonColor,
     uShoreMap: { value: shore?.map ?? null },
     uShoreSize: { value: shore?.worldSize ?? 0 },
+    uShoreCentre: { value: shore?.centre ?? new THREE.Vector2() },
     uStyle: { value: style === 'lava' ? 2 : style === 'ice' ? 1 : 0 },
   };
 
@@ -82,6 +86,7 @@ export function createAnimatedLiquidMaterial(
     uniform vec3 uSky;
     uniform sampler2D uShoreMap;
     uniform float uShoreSize;
+    uniform vec2 uShoreCentre;
     uniform vec3 uDeepColor;
     uniform vec3 uShallowColor;
     uniform vec3 uAccentColor;
@@ -165,11 +170,14 @@ export function createAnimatedLiquidMaterial(
 
       // Shoreline foam: two noisy bands that breathe against the bank.
       if (uShoreSize > 0.0) {
-        float h = (texture2D(uShoreMap, p / uShoreSize + 0.5).r - 0.5) * 8.0;
+        // The map wraps, so the foam ends just before the edge of the area it currently covers.
+        vec2 fromCentre = abs(p - uShoreCentre) / uShoreSize;
+        float inside = 1.0 - smoothstep(0.42, 0.48, max(fromCentre.x, fromCentre.y));
+        float h = (texture2D(uShoreMap, p / uShoreSize).r - 0.5) * 8.0;
         float depth = max(0.0, -h);
         float wave = sin(uTime * 0.9 + noise(p * 0.12) * 6.28) * 0.12;
         float foam = 1.0 - smoothstep(0.02, 0.24 + wave * 0.5, depth + (w3 - 0.5) * 0.3);
-        col = mix(col, uAccentColor * 0.86, clamp(foam, 0.0, 1.0) * 0.6);
+        col = mix(col, uAccentColor * 0.86, clamp(foam, 0.0, 1.0) * 0.6 * inside);
       }
 
       if (!gl_FrontFacing) {

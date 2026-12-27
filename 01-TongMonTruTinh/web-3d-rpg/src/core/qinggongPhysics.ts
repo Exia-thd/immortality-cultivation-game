@@ -41,6 +41,8 @@ export interface QinggongStepInput {
   waterLevel?: number;
   /** Liquid surface behavior for the current zone */
   liquidStyle?: LiquidStyle;
+  /** 1 when left out; less where the body floats, as on the sea floor. */
+  gravityScale?: number;
 }
 
 export interface QinggongStepResult {
@@ -523,7 +525,7 @@ export function stepQinggongPhysics(
       state.vy = Math.max(-4.8, state.vy - 7.5 * dt);
     } else {
       state.glideActive = false;
-      const g = input.descendHeld ? 36.0 : QINGGONG_GRAVITY;
+      const g = input.descendHeld ? 36.0 : QINGGONG_GRAVITY * (input.gravityScale ?? 1);
       state.vy = Math.max(input.descendHeld ? -34 : -26, state.vy - g * dt);
     }
   }

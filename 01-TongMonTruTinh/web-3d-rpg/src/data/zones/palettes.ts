@@ -1,4 +1,5 @@
 import type { OpenWorldRegionId } from '../../core/openWorldGenerator';
+import { perFarZone } from './far';
 
 /** Every colour that gives one open zone its mood. Nothing else should hard-code zone colours. */
 export interface ZonePalette {
@@ -105,6 +106,7 @@ export const ZONE_PALETTES: Record<OpenWorldRegionId, ZonePalette> = {
     godRays: 0,
     cloudSea: { color: 0xb9b3d2, shade: 0x57527c },
   },
+  ...perFarZone((z) => z.palette),
 };
 
 export type SkyTime = 'day' | 'sunset' | 'night';

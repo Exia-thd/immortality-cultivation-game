@@ -33,7 +33,7 @@ export class ProgressionSystem {
     this.app.skillForge.skillPoints += 2;
     this.app.audio.playBreakthrough();
     this.app.vfx.spawnShockwave(this.app.playerPos, 4.2, 0xfbbf24, 0.65);
-    this.app.hud.showToast(`Thăng cấp ${this.app.player.level}! +2 điểm tu luyện [K]`);
+    this.app.hud.showToast(tr(`Thăng cấp ${this.app.player.level}! +3 điểm thuộc tính [Tab] · +2 điểm tu luyện [K]`, `Level ${this.app.player.level}! +3 attribute points [Tab] · +2 skill points [K]`));
   }
 
   getPillPrice(): number {

@@ -64,6 +64,7 @@ export const SANCTUARY_LAYOUT: ZoneLayout = {
     { kind: 'mechanic', x: 640, z: 260 },
     { kind: 'hidden_chest', x: -760, z: 220 },
     { kind: 'mechanic', x: -180, z: -640 },
+    { kind: 'rare_herb', x: 24, z: 768 },
   ],
   paths: [
     [[-30, -20], [-110, -70], [-210, -110], [-296, -110]],

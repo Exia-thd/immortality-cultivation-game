@@ -4,6 +4,8 @@ import type { GameApp } from '../../game/gameApp';
 
 /** Per-frame upkeep of enemies, hazards, loot and animated scenery. */
 export class WorldTickSystem {
+  private occluderCount = -1;
+
   constructor(private readonly app: GameApp) {}
 
   updateHazardsAndPools(dt: number): void {
@@ -137,7 +139,7 @@ export class WorldTickSystem {
         if (c.lid) c.lid.rotation.x = -1.18 * c.openProgress;
       } else if (!c.opened) {
         c.glowMesh.rotation.z += dt * 1.2;
-        if (c.sealedByIds && c.sealedByIds.length > 0) {
+        if (c.sealedByIds && c.sealedByIds.length > 0 && c.position.distanceToSquared(this.app.playerPos) < 120 * 120) {
           const sealed = this.app.interaction.countAliveGuards(c.sealedByIds) > 0;
           (c.glowMesh.material as THREE.MeshBasicMaterial).color.setHex(
             sealed ? 0xf43f5e : c.isGold ? 0xfbbf24 : 0x38bdf8
@@ -174,6 +176,11 @@ export class WorldTickSystem {
 
     this.app.world.weather.update(dt, this.app.playerPos);
     this.app.world.updateVisuals?.(this.app.elapsed, this.app.playerPos);
+    // Streamed landmarks can stand between the camera and the hero as well.
+    if (this.app.world.occluderObjects.length !== this.occluderCount) {
+      this.occluderCount = this.app.world.occluderObjects.length;
+      this.app.cameraRig.setOccluders(this.app.world.occluderObjects);
+    }
 
     if (this.app.world.bossGate.unlocked && this.app.world.bossGate.openProgress < 1) {
       this.app.world.bossGate.openProgress = Math.min(1, this.app.world.bossGate.openProgress + dt * 0.9);

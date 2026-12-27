@@ -1,4 +1,5 @@
 import { DialogueRunner, StateAction } from '../core/quest/dialogue';
+import { questColor } from '../core/quest/questColors';
 import { GameEventBus } from '../core/quest/eventBus';
 import {
   addItem,
@@ -22,14 +23,20 @@ import {
   QuestDef,
   QuestObjective,
   QuestReward,
+  QuestType,
   QuestUpdate,
 } from '../core/quest/questTypes';
 import { createNewGameProgress } from '../core/saveSystem';
 import { HeroClassId, PlayerState, QuestProgressState } from '../core/types';
 import { HERO_CLASSES } from '../data/heroes/index';
 import { tr } from '../core/i18n';
-import { DIALOGUES } from '../data/dialogues';
+import { isValidZoneId, OPEN_WORLD_REGIONS, type OpenWorldRegionId, ZONE_PORTALS } from '../core/openWorldGenerator';
+import { DIALOGUES, ELDER_SPEAKER } from '../data/dialogues';
+import { createVillagerDialogue, withPrelude } from '../data/dialogues/villager';
 import { ITEMS } from '../data/quests/items';
+import { NPCS, type NpcPlacementSpec } from '../data/quests/npcs';
+import { nextVillageQuest, progressKey } from '../data/quests/village/generator';
+import { findVillager, getZoneVillagers } from '../data/quests/village/villagers';
 import { QUEST_DEFS, QUEST_LIST, TUTORIAL_QUEST_ID } from '../data/quests/quests';
 
 export interface QuestHost {
@@ -47,6 +54,43 @@ export interface ObjectiveMarker {
   zoneId: string;
   x: number;
   z: number;
+  type: QuestType;
+  color: string;
+  /** The objective itself is in another zone; this is the portal that leads there. */
+  via?: OpenWorldRegionId;
+}
+
+export interface QuestBadge {
+  kind: '!' | '?';
+  type: QuestType;
+}
+
+const ELDER_NPC_ID = 'elder_thanh_van';
+
+export function findNpcSpec(id: string): NpcPlacementSpec | undefined {
+  return NPCS.find((n) => n.id === id) ?? findVillager(id);
+}
+
+/** The portal to take first when walking from one zone to another. */
+export function firstPortalTo(from: OpenWorldRegionId, to: OpenWorldRegionId): { x: number; z: number } | null {
+  const seen = new Set([from]);
+  let front = ZONE_PORTALS[from].map((p) => ({ first: p, zone: p.toZone }));
+  while (front.length > 0) {
+    const hit = front.find((f) => f.zone === to);
+    if (hit) return { x: hit.first.x, z: hit.first.z };
+    for (const f of front) seen.add(f.zone);
+    front = front.flatMap((f) => ZONE_PORTALS[f.zone].filter((p) => !seen.has(p.toZone)).map((p) => ({ first: f.first, zone: p.toZone })));
+  }
+  return null;
+}
+
+/** Where an objective wants the player to go, if it is a place at all. */
+export function objectivePlace(obj: QuestObjective): { zoneId: OpenWorldRegionId; x: number; z: number } | null {
+  if (obj.marker) return obj.marker;
+  if (obj.spec.kind === 'reach') return obj.spec;
+  if (obj.spec.kind !== 'talk') return null;
+  if (obj.spec.npcId === ELDER_NPC_ID) return { zoneId: 'sanctuary', x: 9.5, z: -5.5 };
+  return findNpcSpec(obj.spec.npcId) ?? null;
 }
 
 const INPUT_GROUP_LABELS: Record<InputGroup, L10n> = {
@@ -67,13 +111,39 @@ const INPUT_GROUP_HINTS: Record<InputGroup, L10n> = {
 export class QuestOrchestrator {
   progress: QuestProgressState = createNewGameProgress();
 
-  constructor(bus: GameEventBus, private readonly host: QuestHost) {
-    bus.on((event) => this.apply(handleQuestEvent(this.progress.journal, event, this.context(), QUEST_DEFS)));
+  /** What the person just spoken to has to say about finished business; used up by their next dialogue. */
+  private speech: { npcId: string; lines: L10n[] } | null = null;
+  /** A quest giver the player asked to be led to from the quest log. */
+  guideNpcId: string | null = null;
+
+  constructor(private readonly bus: GameEventBus, private readonly host: QuestHost) {
+    bus.on((event) => {
+      const updates = handleQuestEvent(this.progress.journal, event, this.context(), QUEST_DEFS);
+      if (event.type === 'npc:talked') {
+        if (this.guideNpcId === event.npcId) this.guideNpcId = null;
+        const lines = updates.flatMap((u) =>
+          u.kind === 'objective_done' ? (QUEST_DEFS[u.questId].objectives.find((o) => o.id === u.objectiveId)?.speech ?? []) : []
+        );
+        this.speech = lines.length > 0 ? { npcId: event.npcId, lines } : null;
+      }
+      this.apply(updates);
+    });
+  }
+
+  hasSpeech(npcId: string): boolean {
+    return this.speech?.npcId === npcId;
   }
 
   load(progress: QuestProgressState): void {
     this.progress = progress;
+    this.speech = null;
+    this.guideNpcId = null;
     if (this.canStart(TUTORIAL_QUEST_ID)) this.start(TUTORIAL_QUEST_ID);
+    // Saves from before a chapter existed: pick the story up where they had finished it.
+    for (const def of QUEST_LIST) {
+      const next = def.rewards.startQuest;
+      if (next && getQuestStatus(progress.journal, def.id) === 'completed' && getQuestStatus(progress.journal, next) === 'not_started') this.start(next);
+    }
     this.host.onProgressChanged();
   }
 
@@ -138,8 +208,12 @@ export class QuestOrchestrator {
   }
 
   createDialogue(dialogueId: string): DialogueRunner | null {
-    const graph = DIALOGUES[dialogueId];
-    if (!graph) return null;
+    const villager = dialogueId.startsWith('vd:') ? findVillager(dialogueId.slice(3)) : undefined;
+    const base = villager ? createVillagerDialogue(villager, this.progress.journal) : DIALOGUES[dialogueId];
+    if (!base) return null;
+    const speech = this.speech;
+    this.speech = null;
+    const graph = speech ? withPrelude(base, findNpcSpec(speech.npcId)?.name ?? ELDER_SPEAKER, speech.lines) : base;
     return new DialogueRunner(graph, {
       journal: this.progress.journal,
       defs: QUEST_DEFS,
@@ -150,18 +224,52 @@ export class QuestOrchestrator {
   }
 
   /** `!` = has a quest to give, `?` = waiting for the player to talk to them. */
-  npcBadge(npcId: string): '!' | '?' | null {
-    let badge: '!' | null = null;
-    for (const def of QUEST_LIST) {
+  npcBadge(npcId: string): QuestBadge | null {
+    for (const def of this.activeQuests()) {
       const spec = this.currentObjective(def.id)?.spec;
-      if (spec?.kind === 'talk' && spec.npcId === npcId) return '?';
-      if (def.giverNpcId === npcId && this.canStart(def.id)) badge = '!';
+      if (spec?.kind === 'talk' && spec.npcId === npcId) return { kind: '?', type: def.type };
     }
-    return badge;
+    const offer = this.offerOf(npcId);
+    return offer ? { kind: '!', type: offer.type } : null;
   }
 
+  /** The quest this person would hand out right now. */
+  offerOf(npcId: string): QuestDef | null {
+    const villager = findVillager(npcId);
+    if (villager) {
+      const next = nextVillageQuest(villager, this.progress.journal.numbers);
+      return next && !this.isActive(next.id) ? next : null;
+    }
+    return QUEST_LIST.find((d) => d.giverNpcId === npcId && this.canStart(d.id)) ?? null;
+  }
+
+  /** Blue side quests waiting in a zone's villages, nearest teller first. */
+  villageOffers(zoneId: OpenWorldRegionId, x: number, z: number): Array<{ npc: NpcPlacementSpec; def: QuestDef; distance: number }> {
+    return getZoneVillagers(zoneId)
+      .flatMap((npc) => {
+        const def = this.offerOf(npc.id);
+        return def ? [{ npc, def, distance: Math.hypot(npc.x - x, npc.z - z) }] : [];
+      })
+      .sort((a, b) => a.distance - b.distance);
+  }
+
+  villageQuestsDone(): number {
+    let sum = 0;
+    for (const region of OPEN_WORLD_REGIONS) for (const npc of getZoneVillagers(region.id)) sum += this.progress.journal.numbers[progressKey(npc)] ?? 0;
+    return sum;
+  }
+
+  mainQuestsDone(): number {
+    return QUEST_LIST.filter((d) => d.type === 'main' && getQuestStatus(this.progress.journal, d.id) === 'completed').length;
+  }
+
+  /** The main story first, then in the order they were taken. */
   activeQuests(): QuestDef[] {
-    return QUEST_LIST.filter((d) => this.isActive(d.id));
+    const running = Object.values(this.progress.journal.quests)
+      .filter((r) => r.status === 'active')
+      .sort((a, b) => a.startedAt - b.startedAt)
+      .flatMap((r) => QUEST_DEFS[r.questId] ?? []);
+    return [...running.filter((d) => d.type === 'main'), ...running.filter((d) => d.type !== 'main')];
   }
 
   pinnedMarkers(zoneId: string): ObjectiveMarker[] {
@@ -169,10 +277,33 @@ export class QuestOrchestrator {
     for (const def of this.activeQuests()) {
       if (!this.progress.journal.quests[def.id].pinned) continue;
       const obj = this.currentObjective(def.id);
-      const at = obj?.marker ?? (obj?.spec.kind === 'reach' ? obj.spec : null);
-      if (at && at.zoneId === zoneId) out.push({ questId: def.id, zoneId, x: at.x, z: at.z });
+      const at = obj && objectivePlace(obj);
+      if (!at || !isValidZoneId(zoneId)) continue;
+      const look = { questId: def.id, zoneId, type: def.type, color: questColor(def.type) };
+      if (at.zoneId === zoneId) out.push({ ...look, x: at.x, z: at.z });
+      else {
+        const portal = firstPortalTo(zoneId, at.zoneId);
+        if (portal) out.push({ ...look, ...portal, via: at.zoneId });
+      }
     }
     return out;
+  }
+
+  /** The giver chosen in the quest log, while the player is on the way there. */
+  guideMarker(zoneId: string): ObjectiveMarker | null {
+    const npc = this.guideNpcId ? findNpcSpec(this.guideNpcId) : undefined;
+    if (!npc || npc.zoneId !== zoneId) return null;
+    return { questId: '', zoneId, x: npc.x, z: npc.z, type: 'side', color: questColor('side') };
+  }
+
+  private pinNew(def: QuestDef): void {
+    const { quests } = this.progress.journal;
+    if (quests[def.id]?.status !== 'active' || quests[def.id].pinned) return;
+    // Freshly accepted work is what the player wants to see: it takes the place of the oldest side quest.
+    const oldest = this.activeQuests().find((d) => d.id !== def.id && d.type !== 'main' && quests[d.id].pinned);
+    if (!oldest) return;
+    quests[oldest.id].pinned = false;
+    quests[def.id].pinned = true;
   }
 
   // --- Key gating -----------------------------------------------------------------------------
@@ -233,7 +364,8 @@ export class QuestOrchestrator {
       const def = QUEST_DEFS[u.questId];
       const title = tr(def.title.vi, def.title.en);
       if (u.kind === 'started') {
-        this.host.toast(tr(`📜 Nhiệm vụ mới: ${title}`, `📜 New quest: ${title}`));
+        this.pinNew(def);
+        this.host.toast(def.type === 'main' ? tr(`🟡 Nhiệm vụ chính: ${title}`, `🟡 Main quest: ${title}`) : tr(`🔵 Nhiệm vụ phụ: ${title}`, `🔵 Side quest: ${title}`));
       } else if (u.kind === 'failed') {
         this.host.toast(tr(`✖ Nhiệm vụ thất bại: ${title}`, `✖ Quest failed: ${title}`));
       } else if (u.kind === 'objective_done') {
@@ -242,6 +374,7 @@ export class QuestOrchestrator {
       } else if (u.kind === 'completed') {
         this.host.toast(tr(`✔ Hoàn thành: ${title}`, `✔ Completed: ${title}`));
         this.payReward(u.rewards);
+        this.bus.emit({ type: 'signal', key: def.type === 'main' ? 'quest:main' : 'quest:side', count: 1 });
       }
     }
     this.host.onProgressChanged();

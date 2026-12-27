@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { farZone } from '../../data/zones/far';
 import { CHARGE_MAX_SECONDS } from '../../core/genshinMechanics';
 import { gainBladeSpirit, resolvePlungeImpact } from '../../core/combatMath';
 import { resolveCircleCollisions } from '../../core/collision';
@@ -173,7 +174,7 @@ export class LocomotionSystem {
           } else {
             const surface = !this.app.world.isOpenWorld
               ? 'stone'
-              : this.app.currentZoneId === 'snow_peaks'
+              : this.app.currentZoneId === 'snow_peaks' || farZone(this.app.currentZoneId)?.softStep
                 ? 'snow'
                 : Math.hypot(this.app.playerPos.x, this.app.playerPos.z) < 25
                   ? 'stone'
@@ -290,6 +291,7 @@ export class LocomotionSystem {
         boostHeld: shiftHeld,
         waterLevel,
         liquidStyle,
+        gravityScale: this.app.mechanics.gravityScale(),
       });
 
       if (qRes.enteredWater) {
@@ -508,6 +510,7 @@ export class LocomotionSystem {
         this.app.avatar.attachHengdaoTo('back', true);
       }
     }
+    this.app.hengdao?.setForm(this.app.player.bladeForm);
     this.app.hengdao?.update(dt);
   }
 }

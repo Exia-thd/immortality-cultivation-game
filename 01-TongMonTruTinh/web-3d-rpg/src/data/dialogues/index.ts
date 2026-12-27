@@ -2,6 +2,7 @@ import type { DialogueChoice, DialogueGraph, DialogueNode, StateAction } from '.
 import type { ConditionRule, L10n } from '../../core/quest/questTypes';
 import type { OpenWorldRegionId } from '../../core/openWorldGenerator';
 import { NPCS } from '../quests/npcs';
+import { FAR_ZONES } from '../zones/far';
 import { STELE_LORE, steleDialogueId } from '../zones/lore';
 
 const t = (vi: string, en: string): L10n => ({ vi, en });
@@ -280,6 +281,19 @@ const guides = [
     done: t("Tốt. Từ nay trời đánh ai là do ngươi chọn.", "Good. From now on, you choose whom heaven strikes."),
     idle: t("Tốt. Từ nay trời đánh ai là do ngươi chọn.", "Good. From now on, you choose whom heaven strikes."),
   }),
+  ...FAR_ZONES.map(({ id, guide, lesson }) =>
+    questGiver({
+      graphId: `guide_${id}`,
+      speaker: guide.name,
+      questId: `mech_${id}`,
+      offer: lesson.offer,
+      accept: lesson.accept,
+      accepted: lesson.accepted,
+      active: lesson.active,
+      done: lesson.done,
+      idle: lesson.done,
+    })
+  ),
 ];
 
 function monologue(graphId: string, speaker: L10n, ...lines: L10n[]): DialogueGraph {

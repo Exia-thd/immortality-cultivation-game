@@ -31,6 +31,8 @@ export type EnemyAiState = 'patrol' | 'chase' | 'windup' | 'skill_cast' | 'charg
 
 export interface EnemyEntity {
   id: string;
+  /** Set on open-world enemies that go back to the pending list when the player leaves. */
+  streamedFrom?: EnemySpawnBlueprint;
   zone: 'corridor' | 'hall' | 'boss';
   archetype: EnemyArchetype;
   displayName: string;
@@ -96,6 +98,9 @@ export interface EnemyUpdateCallbacks {
   onSkillCallout: (pos: THREE.Vector3, text: string, colorCss: string) => void;
 }
 
+/** Metres from its camp at which a streamed enemy is taken out of the scene again. */
+const RELEASE_RADIUS = 260;
+
 export class EnemyManager {
   readonly enemies: EnemyEntity[] = [];
   readonly pendingSpawns: EnemySpawnBlueprint[] = [];
@@ -123,14 +128,7 @@ export class EnemyManager {
     this.streamGeneration++;
     this.pendingSpawns.length = 0;
     this.queuedModelKeys.clear();
-    for (const e of this.enemies) {
-      this.scene.remove(e.root);
-      disposeSkeletons(e.root);
-      if (e.auraMesh) {
-        e.auraMesh.geometry.dispose();
-        (e.auraMesh.material as THREE.Material).dispose();
-      }
-    }
+    for (const e of this.enemies) this.discard(e);
     this.enemies.length = 0;
   }
 
@@ -184,7 +182,9 @@ export class EnemyManager {
 
     if (readyIdx >= 0) {
       const [sp] = this.pendingSpawns.splice(readyIdx, 1);
+      const before = this.enemies.length;
       this.spawnFromBlueprint(sp);
+      if (this.enemies.length > before) this.enemies[this.enemies.length - 1].streamedFrom = sp;
     }
 
     if (neededKey) {
@@ -454,6 +454,34 @@ export class EnemyManager {
     return { killed: false };
   }
 
+  private releaseTimer = 0;
+
+  /** Camps left far behind go back to being blueprints; a fallen one first waits out its respawn time. */
+  private releaseDistant(dt: number, playerPos: THREE.Vector3): void {
+    this.releaseTimer -= dt;
+    if (this.releaseTimer > 0) return;
+    this.releaseTimer = 0.25;
+    const i = this.enemies.findIndex(
+      (e) =>
+        e.streamedFrom !== undefined &&
+        (e.state !== 'dead' || e.deadTimer > 45) &&
+        Math.hypot(e.homePos.x - playerPos.x, e.homePos.z - playerPos.z) > RELEASE_RADIUS
+    );
+    if (i < 0) return;
+    const [enemy] = this.enemies.splice(i, 1);
+    this.discard(enemy);
+    this.pendingSpawns.push(enemy.streamedFrom!);
+  }
+
+  private discard(e: EnemyEntity): void {
+    this.scene.remove(e.root);
+    disposeSkeletons(e.root);
+    if (e.auraMesh) {
+      e.auraMesh.geometry.dispose();
+      (e.auraMesh.material as THREE.Material).dispose();
+    }
+  }
+
   update(
     dt: number,
     playerPos: THREE.Vector3,
@@ -465,8 +493,9 @@ export class EnemyManager {
     callbacks: EnemyUpdateCallbacks,
     isOpenWorld = false
   ): void {
-    if (isOpenWorld && this.pendingSpawns.length > 0) {
-      this.streamNearbySpawns(playerPos, 120);
+    if (isOpenWorld) {
+      if (this.pendingSpawns.length > 0) this.streamNearbySpawns(playerPos, 120);
+      this.releaseDistant(dt, playerPos);
     }
 
     const playerInBossRoom =

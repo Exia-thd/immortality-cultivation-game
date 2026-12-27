@@ -1,6 +1,6 @@
 import type { InputGroup } from '../../core/quest/questTypes';
 
-export type MenuAction = 'elder' | 'map' | 'squad' | 'forge' | 'wardrobe' | 'save' | 'questLog' | 'gear';
+export type MenuAction = 'elder' | 'map' | 'squad' | 'forge' | 'wardrobe' | 'save' | 'questLog' | 'gear' | 'book';
 export type GameAction =
   | 'jump' | 'soar' | 'dash' | 'bladeForm' | 'parry' | 'lockOn'
   | 'skill1' | 'skill2' | 'skill3' | 'ultimate' | 'charge' | 'extraSkill'
@@ -18,6 +18,7 @@ export const MENU_KEYS: Readonly<Record<string, MenuAction>> = {
   KeyP: 'save',
   KeyJ: 'questLog',
   KeyI: 'gear',
+  Tab: 'book',
 };
 
 export const ACTION_KEYS: Readonly<Record<string, GameAction>> = {

@@ -63,7 +63,8 @@ export class StorySystem {
   /** Face-to-face talk. Outside the home zone elders only offer their services window. */
   talkToElder(elder?: ElderInstance): void {
     this.app.bus.emit({ type: 'npc:talked', npcId: 'elder_thanh_van' });
-    if (this.app.world?.isOpenWorld && this.app.currentZoneId === 'sanctuary') {
+    const hasNews = this.app.quests.hasSpeech('elder_thanh_van');
+    if (hasNews || (this.app.world?.isOpenWorld && this.app.currentZoneId === 'sanctuary')) {
       elder?.animator.playOnce('cheer', 0.8, 1.15);
       this.openDialogue('elder_thanh_van');
     } else {
@@ -81,7 +82,8 @@ export class StorySystem {
       isBoss: Boolean(isBoss),
       zoneId: inOpenWorld ? this.app.currentZoneId : undefined,
       mapId: inOpenWorld ? 0 : this.app.player.currentMapId,
-      tag: isBoss ? (inOpenWorld ? 'world_boss' : 'dungeon_boss') : isMiniBoss ? 'miniboss' : undefined,
+      // A named foe answers only to its own quest.
+      tag: enemy.id.startsWith('nemesis:') ? enemy.id : isBoss ? (inOpenWorld ? 'world_boss' : 'dungeon_boss') : isMiniBoss ? 'miniboss' : undefined,
     });
     rollEnemyDrops(kind).forEach((itemId, i) => {
       const item = ITEMS[itemId];
@@ -99,13 +101,14 @@ export class StorySystem {
     this.app.skillHitWindow = Math.max(0, this.app.skillHitWindow - dt);
     const inOpenWorld = Boolean(this.app.world?.isOpenWorld);
     this.app.gear.tick(dt);
+    this.app.cultivation.tick(dt);
     if (!inOpenWorld && !this.app.isZoneLoading) this.app.dungeon.update(dt);
     if (inOpenWorld && !this.app.isZoneLoading) {
       this.app.mechanics.update(dt);
       this.app.pois.update(dt);
       this.app.questWorld.setTimeOfDay(this.app.timeOfDay);
     }
-    if (inOpenWorld && !this.app.isZoneLoading) this.app.questWorld.update(dt, this.app.elapsed, this.app.playerPos, this.app.enemies.enemies);
+    if (inOpenWorld && !this.app.isZoneLoading) this.app.questWorld.update(dt, this.app.elapsed, this.app.playerPos, this.app.enemies.enemies, this.app.camera);
     this.questTickTimer += dt;
     if (this.questTickTimer < 0.25) return;
     this.questTickTimer = 0;
@@ -118,6 +121,7 @@ export class StorySystem {
       dungeonQuest: this.app.quest,
       regionLabel: this.app.currentRegionName,
       markers: this.app.questWorld.getMarkers(),
+      giver: this.app.questWorld.getNearestGiver(),
       playerX: this.app.playerPos.x,
       playerZ: this.app.playerPos.z,
       escortHp: this.app.quests.isActive(ESCORT_QUEST_ID) ? this.app.questWorld.escortHp : null,

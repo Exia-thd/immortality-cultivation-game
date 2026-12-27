@@ -1,4 +1,5 @@
-import { OpenWorldRegionId } from '../core/openWorldGenerator';
+import type { OpenWorldRegionId } from '../core/openWorldGenerator';
+import { farZone } from './zones/far';
 
 export type CharacterModelKey =
   | 'VrmJkLong'
@@ -416,6 +417,8 @@ export type TerrainPbrKey =
   | 'ganges_river_pebbles';
 
 export function getZoneTerrainPbrKey(zoneId: OpenWorldRegionId): TerrainPbrKey {
+  const far = farZone(zoneId);
+  if (far) return far.ground;
   switch (zoneId) {
     case 'sanctuary':
       return 'forest_ground_04';
@@ -427,7 +430,7 @@ export function getZoneTerrainPbrKey(zoneId: OpenWorldRegionId): TerrainPbrKey {
       return 'snow_02';
     case 'volcanic_basin':
       return 'rock_face_03';
-    case 'thunder_ruins':
+    default:
       return 'mossy_rock';
   }
 }
@@ -443,6 +446,13 @@ export function getZoneSceneryKeys(zoneId: OpenWorldRegionId): SceneryModelKey[]
     'PhRockMoss02',
     'PhFirePit',
   ];
+  const far = farZone(zoneId);
+  if (far) {
+    const { studioTrees, studioAccents, studioRocks, sakuraChance } = far.flora;
+    return [
+      ...new Set([...shared, 'ArchBanner', 'BellStructure', 'Dragon', 'MainAltar', far.skyTree, ...studioTrees, ...studioAccents, ...studioRocks, ...(sakuraChance > 0 ? (['Sakura'] as const) : [])]),
+    ] as SceneryModelKey[];
+  }
   switch (zoneId) {
     case 'sanctuary':
       return [
@@ -514,7 +524,7 @@ export function getZoneSceneryKeys(zoneId: OpenWorldRegionId): SceneryModelKey[]
         'PhRock07',
         'PhRock09',
       ];
-    case 'thunder_ruins':
+    default:
       return [
         ...shared,
         'ArchBanner',

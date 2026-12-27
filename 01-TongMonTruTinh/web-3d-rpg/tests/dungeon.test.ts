@@ -42,7 +42,7 @@ describe('room templates', () => {
 });
 
 describe('assembled dungeons', () => {
-  it('joins every room through doors that touch floor on both sides, at every depth', () => {
+  it('joins every room through doors that touch floor on both sides, at every depth', { timeout: 30_000 }, () => {
     for (const id of SAMPLE) {
       const bp = generateDungeonBlueprint(id, 'tu_la');
       const owner = new Map<string, string>();

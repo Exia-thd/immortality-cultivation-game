@@ -1,6 +1,6 @@
 import type { DifficultyId } from './types';
 
-/** Pure rules of the six signature zone mechanics. Rendering and input live in systems/world/zoneMechanics. */
+/** Pure rules of the signature zone mechanics. Rendering and input live in systems/world/zoneMechanics. */
 
 // --- Tuyết Lĩnh: Hàn Khí ------------------------------------------------------------------------
 export const COLD_MAX = 100;
@@ -97,3 +97,60 @@ export const VEIN_COOLDOWN = 300;
 export const FOX_ALTAR_COOLDOWN = 240;
 export const NIGHT_ATTACK_MULT = 1.25;
 export const NIGHT_REWARD_MULT = 1.5;
+
+// --- Far zones ----------------------------------------------------------------------------------
+export const EXPOSURE_MAX = 100;
+/** Outside the heart of a zone the air is thinner: the gauge stops here and never hurts. */
+export const EXPOSURE_WILD_CAP = 60;
+export const HEART_RADIUS = 900;
+const EXPOSURE_RELIEF_PER_S = 26;
+
+export interface ExposureInput {
+  /** Standing in a spring, by a lamp, inside a bubble, at a camp or in a village. */
+  safe: boolean;
+  /** False while the zone's danger sleeps, such as the desert sun at night: the gauge then empties slowly. */
+  active: boolean;
+  gainPerS: number;
+  /** 1 for most heroes, less for those at home in this element. */
+  resist: number;
+  inHeart: boolean;
+  difficulty: DifficultyId;
+}
+
+/** Poison, heat, Yin and lost breath all fill the same way. */
+export function stepExposure(value: number, dt: number, input: ExposureInput): number {
+  if (input.safe) return Math.max(0, value - EXPOSURE_RELIEF_PER_S * dt);
+  if (!input.active) return Math.max(0, value - 3 * dt);
+  const cap = input.inHeart ? EXPOSURE_MAX : EXPOSURE_WILD_CAP;
+  if (value >= cap) return Math.max(cap, value - 3 * dt);
+  const ease = input.difficulty === 'pham_nhan' ? 0.5 : 1;
+  return Math.min(cap, value + input.gainPerS * input.resist * ease * dt);
+}
+
+/** Share of max HP lost per second; nothing until the gauge is full. */
+export function exposureDamageRate(value: number, difficulty: DifficultyId): number {
+  if (value < EXPOSURE_MAX) return 0;
+  return difficulty === 'pham_nhan' ? 0.01 : 0.02;
+}
+
+export const BOON_COOLDOWN = 90;
+/** Seconds a killed enemy adds to a running boon, never beyond its full length. */
+export function extendBoon(left: number, seconds: number, duration: number): number {
+  return left <= 0 ? 0 : Math.min(duration, left + seconds);
+}
+
+/** Share of life a blood altar takes, and the least one must have to offer it. */
+export const BLOOD_PRICE = 0.3;
+export const BLOOD_MINIMUM = 0.4;
+export const canOfferBlood = (hp: number, maxHp: number): boolean => hp >= maxHp * BLOOD_MINIMUM;
+
+export const UPDRAFT_RADIUS = 4;
+export const UPDRAFT_HEIGHT = 58;
+export const UPDRAFT_SPEED = 21;
+
+export const STAR_RADIUS = 5;
+export const STAR_WARNING = 2.6;
+export const SHARD_LIFETIME = 13;
+export function nextStarDelay(difficulty: DifficultyId, roll: number): number {
+  return (difficulty === 'pham_nhan' ? 26 : difficulty === 'dia_nguc' ? 12 : 18) + roll * 8;
+}

@@ -1,4 +1,5 @@
 import type { OpenWorldRegionId } from '../../core/openWorldGenerator';
+import { perFarZone } from './far';
 import type { L10n } from '../../core/quest/questTypes';
 
 const t = (vi: string, en: string): L10n => ({ vi, en });
@@ -35,6 +36,7 @@ export const STELE_LORE: Readonly<Record<OpenWorldRegionId, readonly [L10n, L10n
     t('Thần kiếm rơi từ trời, chuôi vẫn còn ấm. Người cầm nó chưa bao giờ xuống tìm.', 'The godsword fell from heaven with its hilt still warm. Its owner never came down to look for it.'),
     t('Chín nghìn chín trăm chín mươi chín tầng, và tầng cuối là một cánh cửa mở ra chính bãi đất này.', 'Nine thousand nine hundred and ninety-nine floors, and the last is a door that opens onto this very field.'),
   ],
+  ...perFarZone((z) => z.steles),
 };
 
 export function steleDialogueId(zoneId: OpenWorldRegionId, index: number): string {

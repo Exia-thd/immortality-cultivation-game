@@ -1,15 +1,17 @@
-import { tr } from '../core/i18n';
+import { REGION_NAMES_EN, tr } from '../core/i18n';
 import type { DialogueRunner } from '../core/quest/dialogue';
 import { getItemCount, getObjectiveTarget, getRemainingTime } from '../core/quest/questEngine';
 import { ALL_INPUT_GROUPS, ItemId, L10n, QuestDef, QuestType } from '../core/quest/questTypes';
 import { getQuestObjective } from '../core/questSystem';
 import type { QuestState } from '../core/types';
+import { VILLAGE_QUEST_COUNT } from '../data/quests/village/generator';
+import { getOpenWorldRegion, type OpenWorldRegionId } from '../core/openWorldGenerator';
 import { ITEMS } from '../data/quests/items';
 import { QUEST_LIST } from '../data/quests/quests';
 import { formatReward, ObjectiveMarker, QuestOrchestrator } from '../game/questOrchestrator';
 import type { HudManager } from './hudManager';
 
-const TYPE_ICON: Record<QuestType, string> = { main: '⭐', side: '📜', bounty: '🎯', encounter: '❗', companion: '👥' };
+const TYPE_ICON: Record<QuestType, string> = { main: '🟡', side: '🔵', bounty: '🎯', encounter: '❗', companion: '👥' };
 const TYPE_LABEL: Record<QuestType, L10n> = {
   main: { vi: 'Chính tuyến', en: 'Main' },
   side: { vi: 'Phụ tuyến', en: 'Side' },
@@ -19,6 +21,7 @@ const TYPE_LABEL: Record<QuestType, L10n> = {
 };
 
 const L = (t: L10n) => tr(t.vi, t.en);
+const regionName = (id: OpenWorldRegionId): string => tr(getOpenWorldRegion(id).name, REGION_NAMES_EN[id] ?? id);
 
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, className = '', text = ''): HTMLElementTagNameMap[K] {
   const node = document.createElement(tag);
@@ -32,6 +35,8 @@ export interface TrackerInput {
   dungeonQuest: QuestState;
   regionLabel: string;
   markers: readonly ObjectiveMarker[];
+  /** Somebody nearby with a side quest to give. */
+  giver: { name: string; x: number; z: number } | null;
   playerX: number;
   playerZ: number;
   escortHp: number | null;
@@ -46,7 +51,8 @@ export class QuestUi {
     private readonly root: HTMLElement,
     private readonly hud: HudManager,
     private readonly quests: QuestOrchestrator,
-    private readonly onClose: () => void
+    private readonly onClose: () => void,
+    private readonly where: () => { zoneId: OpenWorldRegionId; x: number; z: number } | null = () => null
   ) {}
 
   // --- Dialogue -------------------------------------------------------------------------------
@@ -126,7 +132,7 @@ export class QuestUi {
   updateTracker(input: TrackerInput): void {
     const box = this.root.querySelector<HTMLElement>('#quest-box');
     if (!box) return;
-    const rows: Array<{ title: string; desc: string; progress: string; urgent?: boolean }> = [];
+    const rows: Array<{ title: string; desc: string; progress: string; urgent?: boolean; kind?: 'main' | 'side' }> = [];
     if (!input.isOpenWorld) {
       const o = getQuestObjective(input.dungeonQuest);
       rows.push({ title: o.title, desc: o.description, progress: o.progressText });
@@ -140,11 +146,16 @@ export class QuestUi {
       const target = getObjectiveTarget(obj.spec);
       if (target > 1) parts.push(`${run.progress[obj.id] ?? 0} / ${target}`);
       const m = input.markers.find((k) => k.questId === def.id);
+      if (m?.via) parts.push(`➜ ${regionName(m.via)}`);
       if (m && input.isOpenWorld) parts.push(`◆ ${Math.round(Math.hypot(m.x - input.playerX, m.z - input.playerZ))}m`);
       const left = getRemainingTime(def, this.quests.progress.journal, ctx.now);
       if (left !== null) parts.push(`⏳ ${Math.ceil(left)}s`);
       if (def.type === 'companion' && input.escortHp !== null) parts.push(`❤ ${Math.ceil(input.escortHp)}%`);
-      rows.push({ title: `${TYPE_ICON[def.type]} ${L(def.title)}`, desc: L(obj.text), progress: parts.join('  ·  '), urgent: left !== null });
+      rows.push({ title: `${TYPE_ICON[def.type]} ${L(def.title)}`, desc: L(obj.text), progress: parts.join('  ·  '), urgent: left !== null, kind: def.type === 'main' ? 'main' : 'side' });
+    }
+    if (input.isOpenWorld && input.giver) {
+      const away = Math.round(Math.hypot(input.giver.x - input.playerX, input.giver.z - input.playerZ));
+      rows.push({ title: tr('🔵 Có người cần giúp', '🔵 Someone needs help'), desc: tr(`Gặp ${input.giver.name} để nhận nhiệm vụ phụ [E]`, `Meet ${input.giver.name} for a side quest [E]`), progress: `◆ ${away}m`, kind: 'side' });
     }
     if (rows.length === 0) {
       rows.push({ title: input.regionLabel, desc: tr('[J] Sổ nhiệm vụ · [N] Bản đồ', '[J] Quest log · [N] Map'), progress: '' });
@@ -154,7 +165,7 @@ export class QuestUi {
     this.lastTracker = key;
     box.replaceChildren(
       ...rows.map((r) => {
-        const row = el('div', r.urgent ? 'quest-row quest-row-urgent' : 'quest-row');
+        const row = el('div', `quest-row${r.urgent ? ' quest-row-urgent' : ''}${r.kind ? ` quest-row-${r.kind}` : ''}`);
         row.append(el('div', 'quest-title', r.title), el('div', 'quest-desc', r.desc), el('div', 'quest-progress', r.progress));
         return row;
       })
@@ -166,9 +177,12 @@ export class QuestUi {
   openLog(tab: 'active' | 'available' | 'completed' = 'active'): void {
     const q = this.quests;
     const statusOf = (d: QuestDef) => q.progress.journal.quests[d.id]?.status ?? 'not_started';
+    const here = this.where();
+    const offers = here ? q.villageOffers(here.zoneId, here.x, here.z) : [];
     const lists = {
-      active: QUEST_LIST.filter((d) => statusOf(d) === 'active'),
-      available: QUEST_LIST.filter((d) => d.type !== 'encounter' && q.canStart(d.id)),
+      active: q.activeQuests(),
+      // The main story starts by itself; what waits to be taken is side work.
+      available: [...QUEST_LIST.filter((d) => d.type !== 'encounter' && d.type !== 'main' && q.canStart(d.id)), ...offers.map((o) => o.def)],
       completed: QUEST_LIST.filter((d) => statusOf(d) === 'completed'),
     };
     const labels: Record<keyof typeof lists, string> = {
@@ -192,7 +206,11 @@ export class QuestUi {
 
       const body = el('div', 'quest-log-body');
       if (lists[tab].length === 0) body.append(el('p', 'quest-log-empty', tr('Chưa có gì ở đây.', 'Nothing here yet.')));
-      for (const def of lists[tab]) body.append(this.renderLogEntry(def, tab));
+      if (tab === 'completed') {
+        const done = q.villageQuestsDone().toLocaleString('vi-VN');
+        body.append(el('p', 'quest-log-tally', tr(`🔵 Chuyện các thôn: ${done} / ${VILLAGE_QUEST_COUNT.toLocaleString('vi-VN')}`, `🔵 Village stories: ${done} / ${VILLAGE_QUEST_COUNT}`)));
+      }
+      for (const def of lists[tab]) body.append(this.renderLogEntry(def, tab, offers.find((o) => o.def.id === def.id)));
 
       const bag = el('div', 'quest-log-bag');
       const owned = (Object.keys(ITEMS) as ItemId[]).filter((id) => getItemCount(q.progress.inventory, id) > 0);
@@ -216,9 +234,9 @@ export class QuestUi {
     });
   }
 
-  private renderLogEntry(def: QuestDef, tab: 'active' | 'available' | 'completed'): HTMLElement {
+  private renderLogEntry(def: QuestDef, tab: 'active' | 'available' | 'completed', offer?: { npc: { id: string; name: L10n; title: L10n }; distance: number }): HTMLElement {
     const run = this.quests.progress.journal.quests[def.id];
-    const item = el('div', `quest-entry quest-entry-${def.type}`);
+    const item = el('div', `quest-entry quest-entry-${def.type === 'main' ? 'main' : 'side'}`);
     const top = el('div', 'quest-entry-top');
     top.append(el('strong', '', `${TYPE_ICON[def.type]} ${L(def.title)}`), el('span', 'quest-entry-type', L(TYPE_LABEL[def.type])));
     item.append(top, el('p', '', L(def.summary)));
@@ -235,6 +253,14 @@ export class QuestUi {
         this.openLog(tab);
       });
       item.append(pin);
+    }
+    if (offer) {
+      const go = el('button', 'diff-pill', tr(`🧭 Dẫn đường tới ${offer.npc.name.vi} · ${Math.round(offer.distance)} m`, `🧭 Guide me to ${offer.npc.name.en} · ${Math.round(offer.distance)} m`));
+      go.addEventListener('click', () => {
+        this.quests.guideNpcId = offer.npc.id;
+        this.onClose();
+      });
+      item.append(go);
     }
     const reward = formatReward(def.rewards);
     if (reward) item.append(el('div', 'quest-entry-reward', `${tr('Thưởng', 'Rewards')}: ${reward}`));

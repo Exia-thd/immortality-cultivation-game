@@ -148,6 +148,7 @@ export class InteractionSystem {
   unlockWaypoint(wp: WaypointInstance): void {
     wp.unlocked = true;
     this.app.unlockedWaypoints.add(wp.id);
+    this.app.bus.emit({ type: 'signal', key: 'waypoint', count: 1 });
     const cMat = wp.crystal.material as THREE.MeshStandardMaterial;
     cMat.color.setHex(0x22d3ee);
     cMat.emissive.setHex(0x0ea5e9);
@@ -172,6 +173,7 @@ export class InteractionSystem {
 
   openChest(chest: WorldBuildResult['chests'][number]): void {
     chest.opened = true;
+    this.app.bus.emit({ type: 'signal', key: 'chest', count: 1 });
     chest.glowMesh.visible = false;
     this.app.player.openedChests.push(chest.id);
     this.app.playerAnimator?.playOnce('interact', 0.35, 1.4);

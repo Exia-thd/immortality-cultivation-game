@@ -5,6 +5,7 @@ import {
   syncPartyStatsToProgression,
 } from '../../core/genshinMechanics';
 import { createInitialPlayerState, switchHeroClass } from '../../core/combatMath';
+import { totalBonuses } from '../../core/cultivation/attributes';
 import { computeGearBonuses } from '../../core/equipment';
 import { clampMapId } from '../../core/dungeonGenerator';
 import { isValidZoneId, OPEN_ZONE_PLAYABLE_RADIUS, OpenWorldRegionId } from '../../core/openWorldGenerator';
@@ -154,7 +155,7 @@ export class SessionSystem {
     this.app.quests.load(saved.progress);
     this.app.ownedDaoFruits = [...saved.progress.daoFruits];
     this.app.hud.updateDaoFruitStrip(this.app.ownedDaoFruits);
-    this.app.player.gear = computeGearBonuses(saved.progress.equipment);
+    this.app.player.gear = totalBonuses(computeGearBonuses(saved.progress.equipment), saved.progress.cultivation);
     this.app.quest = { ...saved.quest };
     this.app.unlockedWaypoints.clear();
     for (const w of saved.unlockedWaypoints) this.app.unlockedWaypoints.add(w);
@@ -176,6 +177,7 @@ export class SessionSystem {
         }
       }
     }
+    this.app.cultivation.onLoad();
     this.app.gear.refresh();
     this.app.cds.resetAbilities();
     this.app.skillForge = cloneSkillForgeState(saved.skillForge);
@@ -212,9 +214,8 @@ export class SessionSystem {
     this.app.hudAccumTime = 1;
     this.app.minimapAccumTime = 1;
 
-    this.app.mode = 'playing';
+    this.enterPlay();
     this.app.audio.unlockAndStartBgm();
-    this.app.cameraRig.setAllowPointerLock(true);
     this.app.hud.showInGameHud(this.app.player.classId, this.app.skillForge);
     this.app.hud.showToast(
       `📂 Đã tải Ô Lưu #${saved.slot} · ${HERO_CLASSES[this.app.player.classId].heroName} (${REALMS[this.app.player.realmIndex].name} · Cấp ${this.app.player.level})!`
@@ -236,7 +237,7 @@ export class SessionSystem {
     this.app.cds.resetAbilities();
     this.app.skillForge = createInitialSkillForgeState();
     this.app.wardrobe = createInitialWardrobeState();
-    if (!(this.app.sanctuaryPristine && this.app.world?.isOpenWorld && this.app.currentZoneId === 'sanctuary' && difficulty === 'tu_la')) {
+    if (!(this.app.sanctuaryPristine && this.app.world?.isOpenWorld && this.app.currentZoneId === 'sanctuary' && difficulty === this.app.pristineDifficulty)) {
       await this.app.zones.loadOpenZone('sanctuary', difficulty);
     }
     this.app.sanctuaryPristine = false;
@@ -251,12 +252,19 @@ export class SessionSystem {
     await this.app.warmup.prepareSquad();
     this.app.hud.hidePreviewLoading();
 
-    this.app.mode = 'playing';
+    this.enterPlay();
     this.app.audio.unlockAndStartBgm();
-    this.app.cameraRig.setAllowPointerLock(true);
     this.app.hud.showInGameHud(classId, this.app.skillForge);
     this.app.quests.load(this.app.quests.progress);
+    this.app.cultivation.onLoad();
     this.persistProgress();
+  }
+
+  /** The title screen keeps cycling the blade's forms while the squad loads, so the real one is put back here. */
+  private enterPlay(): void {
+    this.app.hengdao?.setForm(this.app.player.bladeForm, true);
+    this.app.mode = 'playing';
+    this.app.cameraRig.setAllowPointerLock(true);
   }
 
   /** Clears state that lives only for one playthrough, so it cannot leak into another save (B7). */
@@ -338,8 +346,7 @@ export class SessionSystem {
     }
     this.app.cameraRig.snapTo(this.app.playerPos);
 
-    this.app.mode = 'playing';
-    this.app.cameraRig.setAllowPointerLock(true);
+    this.enterPlay();
     this.app.hud.showInGameHud(nextClassId, this.app.skillForge);
     this.app.hudAccumTime = 1;
     this.app.minimapAccumTime = 1;

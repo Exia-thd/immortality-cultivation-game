@@ -17,11 +17,11 @@ export interface InventoryState {
 }
 
 export type ObjectiveSpec =
-  | { kind: 'kill'; count: number; enemyKind?: EnemyKind; zoneId?: OpenWorldRegionId; tag?: string }
+  | { kind: 'kill'; count: number; enemyKind?: EnemyKind; zoneId?: OpenWorldRegionId; tag?: string; /** Name of the single foe a `nemesis:` tag places at the marker. */ foe?: L10n }
   | { kind: 'talk'; npcId: string }
   | { kind: 'collect'; itemId: ItemId; count: number }
   | { kind: 'reach'; zoneId: OpenWorldRegionId; x: number; z: number; radius: number }
-  | { kind: 'interact'; targetId: string }
+  | { kind: 'interact'; targetId: string; /** What stands at the marker for `clue:` targets. */ prop?: 'clue' | 'incense' }
   | { kind: 'realm'; minRealm: RealmIndex }
   | { kind: 'flag'; key: string }
   /** Generic counter for gameplay signals such as `skill:hit` or `mechanic:<id>`. */
@@ -33,6 +33,8 @@ export interface QuestObjective {
   spec: ObjectiveSpec;
   /** Where the tracker should point the player when the spec itself has no position. */
   marker?: { zoneId: OpenWorldRegionId; x: number; z: number };
+  /** Said by the person of a `talk` objective at the moment it is fulfilled. */
+  speech?: readonly L10n[];
   /** Key groups opened as soon as this objective is finished. */
   unlocksOnDone?: InputGroup[];
 }
@@ -46,6 +48,8 @@ export interface QuestReward {
   unlockInputs?: InputGroup[];
   setFlags?: string[];
   startQuest?: string;
+  /** Counters in `journal.numbers`, e.g. how far a villager's stories have come. */
+  addNumbers?: ReadonlyArray<{ key: string; by: number }>;
 }
 
 export interface QuestDef {
@@ -61,6 +65,8 @@ export interface QuestDef {
   rewards: QuestReward;
   timeLimitSeconds?: number;
   repeatable?: { cooldownSeconds: number };
+  /** Leaves the journal once completed; a counter remembers it instead. Keeps saves small. */
+  transient?: boolean;
 }
 
 export interface QuestRuntime {
