@@ -3,9 +3,9 @@ import type { HeroClassDefinition } from '../../core/types';
 export const RosalynxNuTuong: HeroClassDefinition = {
   id: 'RosalynxNuTuong',
   gender: 'female',
-  styleTag: 'Mới · Nữ Tướng Tóc Hồng',
-  title: 'Rosalynx · Hồng Bạo Nữ Tướng',
-  heroName: 'Rosalynx',
+  styleTag: 'Hiện Đại · Nữ Tướng',
+  title: 'Hồng Sa · Hồng Bạo Nữ Tướng',
+  heroName: 'Hồng Sa',
   element: 'Hoa',
   modelKey: 'SfRosalynxPink',
   roleSummary: 'Nữ tướng tóc hồng bồng bềnh đội mũ sĩ quan, quần short jean & giày cao gót đỏ siêu mẫu — xung kích bùng nổ liệt diễm & càn quét không đối thủ!',

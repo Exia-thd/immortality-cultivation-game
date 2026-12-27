@@ -3,9 +3,9 @@ import type { HeroClassDefinition } from '../../core/types';
 export const AerithHongY: HeroClassDefinition = {
   id: 'AerithHongY',
   gender: 'female',
-  styleTag: 'Mới · Aerith Đầm Đỏ Dạ Hội',
-  title: 'Aerith · Hồng Y Thánh Nữ',
-  heroName: 'Aerith',
+  styleTag: 'Dạ Hội · Đầm Đỏ',
+  title: 'Hồng Y Thánh Nữ · Bách Hoa Tịnh Thế',
+  heroName: 'Hồng Y',
   element: 'Moc',
   modelKey: 'SfAerithDress',
   roleSummary: 'Thánh nữ tóc dài thướt tha diện đầm đỏ dạ hội lộng lẫy — vừa hồi sinh linh lực toàn đội mạnh mẽ vừa giáng mưa tinh quang quét sạch chiến trường!',

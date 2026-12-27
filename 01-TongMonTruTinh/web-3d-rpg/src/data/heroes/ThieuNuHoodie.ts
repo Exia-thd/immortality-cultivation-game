@@ -3,9 +3,9 @@ import type { HeroClassDefinition } from '../../core/types';
 export const ThieuNuHoodie: HeroClassDefinition = {
   id: 'ThieuNuHoodie',
   gender: 'female',
-  styleTag: 'Mới · Á Đông Hoodie',
+  styleTag: 'Á Đông Hoodie',
   title: 'Thiếu Nữ Áo Hoodie · Phong Cách Đường Phố',
-  heroName: 'Khả Nhi (Hoodie)',
+  heroName: 'Khả Nhi',
   element: 'Thuy',
   modelKey: 'SfAsianHoodie',
   roleSummary: 'Thiếu nữ Á Đông tóc dài mặc áo hoodie trẻ trung & quần short năng động, công thủ toàn diện với sóng thủy linh và hồi phục liên tục!',

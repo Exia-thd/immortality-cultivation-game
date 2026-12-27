@@ -3,7 +3,7 @@ import type { HeroClassDefinition } from '../../core/types';
 export const HacSaBiAn: HeroClassDefinition = {
   id: 'HacSaBiAn',
   gender: 'female',
-  styleTag: 'Mới · Bịt Mắt Bikini Đen',
+  styleTag: 'Bịt Mắt Bikini Đen',
   title: 'Hắc Sa · Ảnh Kiếm Bịt Mắt',
   heroName: 'Hắc Sa',
   element: 'Ma',

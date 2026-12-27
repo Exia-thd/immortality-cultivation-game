@@ -3,7 +3,7 @@ import type { HeroClassDefinition } from '../../core/types';
 export const HacNgocDaHoi: HeroClassDefinition = {
   id: 'HacNgocDaHoi',
   gender: 'female',
-  styleTag: 'Mới · Đầm Dạ Hội Xếp Bèo',
+  styleTag: 'Đầm Dạ Hội Xếp Bèo',
   title: 'Hắc Ngọc · Dạ Hội Siêu Mẫu',
   heroName: 'Hắc Ngọc',
   element: 'Ma',

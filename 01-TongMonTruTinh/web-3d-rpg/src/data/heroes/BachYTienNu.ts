@@ -3,7 +3,7 @@ import type { HeroClassDefinition } from '../../core/types';
 export const BachYTienNu: HeroClassDefinition = {
   id: 'BachYTienNu',
   gender: 'female',
-  styleTag: 'Mới · Cổ Trang Tiên Hiệp',
+  styleTag: 'Cổ Trang Tiên Hiệp',
   title: 'Bạch Y Tiên Nữ · Tuyết Vũ Nghê Thường',
   heroName: 'Bạch Y Tiên Nữ',
   element: 'Thuy',

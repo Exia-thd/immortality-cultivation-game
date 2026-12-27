@@ -3,9 +3,9 @@ import type { HeroClassDefinition } from '../../core/types';
 export const LuyenTruMitsuri: HeroClassDefinition = {
   id: 'LuyenTruMitsuri',
   gender: 'female',
-  styleTag: 'Mới · Luyến Trụ Bikini',
-  title: 'Mitsuri · Luyến Trụ Hơi Thở Tình Yêu',
-  heroName: 'Mitsuri (Luyến Trụ)',
+  styleTag: 'Mùa Hè · Nhuyễn Kiếm',
+  title: 'Đào Luyến · Nhuyễn Kiếm Hoa Vũ',
+  heroName: 'Đào Luyến',
   element: 'Hoa',
   modelKey: 'SfMitsuriBikini',
   roleSummary: 'Nữ kiếm sĩ tóc bím hồng–xanh diện bikini đen & tất gối xanh đặc trưng, tung liên hoàn kiếm vũ dẻo dai cực nhanh và đại chiêu Anh Hoa Liệt Vũ!',
@@ -23,7 +23,7 @@ export const LuyenTruMitsuri: HeroClassDefinition = {
     {
       slot: 1,
       id: 'mitsuri-love-whip',
-      name: 'Luyến Chi Hô Hấp · Sơ Luyến',
+      name: 'Nhuyễn Kiếm · Sơ Kiến',
       description: 'Lao lướt 9.0m tung đường kiếm mềm như roi lửa chém quét diện rộng.',
       element: 'Hoa',
       mpCost: 16,
@@ -38,7 +38,7 @@ export const LuyenTruMitsuri: HeroClassDefinition = {
     {
       slot: 2,
       id: 'mitsuri-petal-wave',
-      name: 'Mèo Luyến Tiễn Vũ',
+      name: 'Đào Hoa Tiễn Vũ',
       description: 'Phóng 5 luồng hoa lửa hồng cắt xuyên hàng ngũ kẻ địch phía trước.',
       element: 'Hoa',
       mpCost: 21,
@@ -53,7 +53,7 @@ export const LuyenTruMitsuri: HeroClassDefinition = {
     {
       slot: 3,
       id: 'mitsuri-heart-vortex',
-      name: 'Dao Động Luyến Phong',
+      name: 'Hồng Phong Toàn Vũ',
       description: 'Xoáy kiếm hoa hồng 5.8m hút máu & thiêu đốt toàn bộ địch xung quanh.',
       element: 'Hoa',
       mpCost: 24,
@@ -68,7 +68,7 @@ export const LuyenTruMitsuri: HeroClassDefinition = {
   ],
   ultimate: {
     id: 'mitsuri-love-storm',
-    name: 'Luyến Trụ Tuyệt Kỹ · Anh Hoa Bạo Vũ',
+    name: 'Nhuyễn Kiếm Tuyệt Kỹ · Anh Hoa Bạo Vũ',
     shortName: 'Anh Hoa Vũ',
     description: 'Triệu hồi bão cánh hoa rực lửa 10.5m càn quét toàn chiến trường!',
     element: 'Hoa',

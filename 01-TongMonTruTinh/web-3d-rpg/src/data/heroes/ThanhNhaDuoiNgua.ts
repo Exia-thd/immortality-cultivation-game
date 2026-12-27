@@ -3,7 +3,7 @@ import type { HeroClassDefinition } from '../../core/types';
 export const ThanhNhaDuoiNgua: HeroClassDefinition = {
   id: 'ThanhNhaDuoiNgua',
   gender: 'female',
-  styleTag: 'Mới · Đuôi Ngựa Tối Giản',
+  styleTag: 'Đuôi Ngựa Tối Giản',
   title: 'Thanh Nhã · Kiếm Vũ Thanh Lịch',
   heroName: 'Thanh Nhã',
   element: 'Kim',

@@ -3,9 +3,9 @@ import type { HeroClassDefinition } from '../../core/types';
 export const TuyetMaiMielsie: HeroClassDefinition = {
   id: 'TuyetMaiMielsie',
   gender: 'female',
-  styleTag: 'Mới · Tuyết Mai Anime',
-  title: 'Mielsie · Thiếu Nữ Băng Mai Ngọt Ngào',
-  heroName: 'Tuyết Mai (Mielsie)',
+  styleTag: 'Anime · Mũ Nồi',
+  title: 'Tuyết Mai · Thiếu Nữ Băng Mai Ngọt Ngào',
+  heroName: 'Tuyết Mai',
   element: 'Kim',
   modelKey: 'SfMielsie',
   roleSummary: 'Thiếu nữ anime đội mũ nồi khoác áo choàng cực quyến rũ, chuyên kiếm băng diện rộng, hộ thuẫn hàn tinh & đóng băng toàn sân!',

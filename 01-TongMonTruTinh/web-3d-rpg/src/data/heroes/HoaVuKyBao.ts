@@ -3,8 +3,8 @@ import type { HeroClassDefinition } from '../../core/types';
 export const HoaVuKyBao: HeroClassDefinition = {
   id: 'HoaVuKyBao',
   gender: 'female',
-  styleTag: 'Mới · Kỳ Bào Thanh Long',
-  title: 'Mai Shiranui · Hỏa Vũ Kỳ Bào',
+  styleTag: 'Kỳ Bào · Hỏa Phiến',
+  title: 'Hỏa Vũ Kỳ Bào · Liệt Phiến Thanh Long',
   heroName: 'Hỏa Vũ Kỳ Bào',
   element: 'Hoa',
   modelKey: 'SfMaiQipao',
@@ -53,7 +53,7 @@ export const HoaVuKyBao: HeroClassDefinition = {
     {
       slot: 3,
       id: 'mai-crimson-vortex',
-      name: 'Bất Tri Hỏa Toàn',
+      name: 'Hỏa Phiến Toàn Phong',
       description: 'Xoáy cột lửa quanh thân hút sinh lực & thiêu đốt toàn bộ kẻ địch gần.',
       element: 'Hoa',
       mpCost: 24,
@@ -68,7 +68,7 @@ export const HoaVuKyBao: HeroClassDefinition = {
   ],
   ultimate: {
     id: 'mai-qipao-ult',
-    name: 'Siêu Tất Sát · Phượng Hoàng Hỏa Vũ',
+    name: 'Liệt Phiến Tuyệt Kỹ · Phượng Hoàng Hỏa Vũ',
     shortName: 'Hỏa Vũ Tuyệt',
     description: 'Bùng nổ vòng lửa phượng hoàng 10.2m thiêu rụi toàn chiến trường với sát thương chí mạng cực đại!',
     element: 'Hoa',

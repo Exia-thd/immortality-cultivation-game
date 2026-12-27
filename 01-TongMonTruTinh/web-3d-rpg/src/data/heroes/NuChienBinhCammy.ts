@@ -3,12 +3,12 @@ import type { HeroClassDefinition } from '../../core/types';
 export const NuChienBinhCammy: HeroClassDefinition = {
   id: 'NuChienBinhCammy',
   gender: 'female',
-  styleTag: 'Mới · Nữ Chiến Binh T-Pose',
-  title: 'Cammy · Đặc Nhiệm Xoáy Tiễn',
-  heroName: 'Cammy (Đặc Nhiệm)',
+  styleTag: 'Mùa Hè · Nữ Binh',
+  title: 'Lục Toàn · Nữ Binh Toàn Phong',
+  heroName: 'Lục Toàn',
   element: 'Kim',
   modelKey: 'SfCammyBikini',
-  roleSummary: 'Nữ đặc nhiệm tóc vàng búi gọn diện bikini chiến thuật & găng hở ngón — tốc độ xung kích cực cao, đột kích xuyên giáp & phản đòn sắc bén!',
+  roleSummary: 'Nữ binh tóc vàng búi gọn diện bikini chiến thuật & găng hở ngón — tốc độ xung kích cực cao, đột kích xuyên giáp & phản đòn sắc bén!',
   baseHp: 218,
   baseMp: 112,
   baseAttack: 38,
@@ -23,7 +23,7 @@ export const NuChienBinhCammy: HeroClassDefinition = {
     {
       slot: 1,
       id: 'cammy-spiral-arrow',
-      name: 'Xoáy Tiễn Đột Kích',
+      name: 'Toàn Phong Đột Kích',
       description: 'Lao xoáy 9.2m tốc độ cực đại đâm xuyên và hất tung kẻ địch.',
       element: 'Kim',
       mpCost: 16,
@@ -38,7 +38,7 @@ export const NuChienBinhCammy: HeroClassDefinition = {
     {
       slot: 2,
       id: 'cammy-cannon-spike',
-      name: 'Pháo Kích Trảm Không',
+      name: 'Đăng Thiên Liệt Cước',
       description: 'Đột kích lên cao tung đòn cắt phá giáp & làm choáng đối thủ.',
       element: 'Kim',
       mpCost: 20,
@@ -53,7 +53,7 @@ export const NuChienBinhCammy: HeroClassDefinition = {
     {
       slot: 3,
       id: 'cammy-aegis-stance',
-      name: 'Thiết Giáp Đặc Nhiệm',
+      name: 'Kim Quang Thiết Giáp',
       description: 'Tạo hộ thuẫn kim quang tăng tốc độ di chuyển và tốc đánh.',
       element: 'Kim',
       mpCost: 22,
@@ -68,7 +68,7 @@ export const NuChienBinhCammy: HeroClassDefinition = {
   ],
   ultimate: {
     id: 'cammy-delta-assault',
-    name: 'Delta Red · Cực Quang Liên Trảm',
+    name: 'Cực Quang · Bách Liên Trảm',
     shortName: 'Cực Quang Trảm',
     description: 'Tung liên hoàn trảm kích cực quang phá vỡ mọi phòng ngự trong 10m!',
     element: 'Kim',

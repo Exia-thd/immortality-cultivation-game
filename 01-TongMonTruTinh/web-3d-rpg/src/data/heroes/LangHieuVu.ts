@@ -3,9 +3,9 @@ import type { HeroClassDefinition } from '../../core/types';
 export const LangHieuVu: HeroClassDefinition = {
   id: 'LangHieuVu',
   gender: 'female',
-  styleTag: 'Mới · Võ Sư Phượng Hoàng',
-  title: 'Ling Xiaoyu · Phượng Hoàng Bát Quái Quyền',
-  heroName: 'Lăng Hiểu Vũ',
+  styleTag: 'Võ Sư · Phượng Hoàng',
+  title: 'Phượng Tiểu Vân · Phượng Vũ Quyền',
+  heroName: 'Phượng Tiểu Vân',
   element: 'Hoa',
   modelKey: 'SfLingXiaoyu',
   roleSummary: 'Nữ võ sư tóc hai búi diện chiến bào phượng hoàng đen vàng cực đẹp, tung liên hoàn Bát Quái Chưởng & Phượng Hoàng Cước tốc độ cực cao!',

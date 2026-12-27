@@ -3,9 +3,9 @@ import type { HeroClassDefinition } from '../../core/types';
 export const HuyetTocNuVuong: HeroClassDefinition = {
   id: 'HuyetTocNuVuong',
   gender: 'female',
-  styleTag: 'Mới · Ma Cà Rồng Gothic',
-  title: 'Vampire Girl · Nữ Vương Huyết Tộc',
-  heroName: 'Huyết Cơ (Vampire)',
+  styleTag: 'Gothic · Huyết Tộc',
+  title: 'Huyết Cơ · Nữ Vương Huyết Tộc',
+  heroName: 'Huyết Cơ',
   element: 'Hoa',
   modelKey: 'SfVampireGirl',
   roleSummary: 'Nữ ma cà rồng tóc bạc búi cao khoác áo ren Gothic đen-đỏ, bạo kích liên hoàn, hút máu cực mạnh & đại chiêu Huyết Vực Ma Tôn!',

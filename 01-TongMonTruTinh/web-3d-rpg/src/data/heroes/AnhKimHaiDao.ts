@@ -3,7 +3,7 @@ import type { HeroClassDefinition } from '../../core/types';
 export const AnhKimHaiDao: HeroClassDefinition = {
   id: 'AnhKimHaiDao',
   gender: 'female',
-  styleTag: 'Mới · Tóc Vàng Bikini Đen',
+  styleTag: 'Tóc Vàng Bikini Đen',
   title: 'Ánh Kim · Nữ Thần Nắng Vàng',
   heroName: 'Ánh Kim',
   element: 'Hoa',

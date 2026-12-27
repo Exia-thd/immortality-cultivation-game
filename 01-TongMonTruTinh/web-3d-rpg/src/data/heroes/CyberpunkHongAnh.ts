@@ -3,7 +3,7 @@ import type { HeroClassDefinition } from '../../core/types';
 export const CyberpunkHongAnh: HeroClassDefinition = {
   id: 'CyberpunkHongAnh',
   gender: 'female',
-  styleTag: 'Mới · Cyberpunk Tóc Hồng',
+  styleTag: 'Cyberpunk Tóc Hồng',
   title: 'Hồng Ảnh · Sát Thủ Cyberpunk',
   heroName: 'Hồng Ảnh',
   element: 'Loi',
