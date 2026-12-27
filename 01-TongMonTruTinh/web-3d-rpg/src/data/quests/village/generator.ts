@@ -1,5 +1,6 @@
 import { findDrySpot, getOpenWorldRegion, OPEN_WORLD_REGIONS, getWildLandmarks, getWildSites, getZoneTerrainHeight, OPEN_ZONE_PLAYABLE_RADIUS } from '../../../core/openWorldGenerator';
 import type { L10n, QuestDef, QuestObjective, QuestReward } from '../../../core/quest/questTypes';
+import { deedKey, TRAIL_MARKS, trailTo, walkStart } from '../../../core/quest/deeds';
 import { sideXp } from '../../../core/enemyScaling';
 import { hash2, WILD_START } from '../../../core/wilds';
 import { isBuildable } from '../../../core/wildSites';
@@ -117,6 +118,14 @@ const VISIT_LINES: readonly L10n[] = [
   t('Lâu rồi mới có tin từ {H}. Được, ta kể hết, ngươi nhớ cho kỹ.', 'It has been long since news came from {H}. Very well, here is everything. Remember it.'),
 ];
 
+/** The village side of the story's landmark, clear of its walls. */
+function atLandmark(npc: VillagerSpec, cast: Cast): { x: number; z: number } {
+  const dx = npc.x - cast.landmark.x;
+  const dz = npc.z - cast.landmark.z;
+  const d = Math.hypot(dx, dz) || 1;
+  return findDrySpot(npc.zoneId, cast.landmark.x + (dx / d) * 24, cast.landmark.z + (dz / d) * 24);
+}
+
 function mainObjective(id: string, beat: StoryBeat, npc: VillagerSpec, number: number, cast: Cast, tier: number): QuestObjective {
   const zoneId = npc.zoneId;
   switch (beat.kind) {
@@ -127,16 +136,39 @@ function mainObjective(id: string, beat: StoryBeat, npc: VillagerSpec, number: n
         spec: { kind: 'interact', targetId: `clue:${id}`, prop: 'clue' },
         marker: { zoneId, ...fieldSpot(npc, number) },
       };
-    case 'r': {
-      // Stand on the village side of the landmark, clear of its walls.
-      const dx = npc.x - cast.landmark.x;
-      const dz = npc.z - cast.landmark.z;
-      const d = Math.hypot(dx, dz) || 1;
+    case 'r':
       return {
         id: 'do',
         text: t(`Thắp hương tại ${cast.L.vi} [E]`, `Light incense at ${cast.L.en} [E]`),
         spec: { kind: 'interact', targetId: `clue:${id}`, prop: 'incense' },
-        marker: { zoneId, ...findDrySpot(zoneId, cast.landmark.x + (dx / d) * 24, cast.landmark.z + (dz / d) * 24) },
+        marker: { zoneId, ...atLandmark(npc, cast) },
+      };
+    case 't': {
+      const spots = trailTo(zoneId, fieldSpot(npc, number));
+      return {
+        id: 'do',
+        text: t(`Lần theo dấu vết ngoài đồng gần ${npc.village.vi}`, `Follow the tracks in the fields near ${npc.village.en}`),
+        spec: { kind: 'signal', key: deedKey(id, 'do'), count: TRAIL_MARKS },
+        deed: { kind: 'trail', spots },
+        marker: { zoneId, ...spots[0] },
+      };
+    }
+    case 'p':
+      return {
+        id: 'do',
+        text: t(`Chặn yêu ma ngoài đồng gần ${npc.village.vi}`, `Hold off the demons in the fields near ${npc.village.en}`),
+        spec: { kind: 'signal', key: deedKey(id, 'do'), count: 2 },
+        deed: { kind: 'guard', waves: 2 },
+        marker: { zoneId, ...fieldSpot(npc, number) },
+      };
+    case 'e': {
+      const to = atLandmark(npc, cast);
+      return {
+        id: 'do',
+        text: t(`Hộ tống ${cast.P.vi} tới ${cast.L.vi}`, `Escort ${cast.P.en} to ${cast.L.en}`),
+        spec: { kind: 'signal', key: deedKey(id, 'do'), count: 1 },
+        deed: { kind: 'walk', who: cast.P, to },
+        marker: { zoneId, ...walkStart(zoneId, to) },
       };
     }
     case 'v':
@@ -171,7 +203,7 @@ function mainObjective(id: string, beat: StoryBeat, npc: VillagerSpec, number: n
 }
 
 /** How much a chapter asks of the player. */
-const KIND_WORTH: Record<StoryBeat['kind'], number> = { s: 0.9, r: 1, v: 1.2, h: 1.1, g: 1, d: 1.6 };
+const KIND_WORTH: Record<StoryBeat['kind'], number> = { s: 0.9, r: 1, v: 1.2, h: 1.1, g: 1, d: 1.6, t: 1.1, p: 1.4, e: 1.5 };
 
 function buildQuest(npc: VillagerSpec, number: number): QuestDef {
   const id = villageQuestId(npc, number);

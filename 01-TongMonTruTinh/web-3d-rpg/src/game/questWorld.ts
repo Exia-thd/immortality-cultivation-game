@@ -20,6 +20,7 @@ import type { ObjectiveMarker, QuestBadge, QuestOrchestrator } from './questOrch
 import { dropCastShadows, lookFrom, updateBystander, type AnimationClock } from './crowdLod';
 import { createNameplate, disposeSprite } from './nameplate';
 import { createQuestProp, disposeQuestProp } from './questProps';
+import { QuestDeeds } from './questDeeds';
 import { ResidentCrowd } from './residentCrowd';
 
 const ESCORT_MAX_HP = 100;
@@ -72,6 +73,9 @@ export interface QuestWorldCallbacks {
   /** Enemies waiting to be streamed in; named foes are added here. */
   pendingSpawns: () => EnemySpawnBlueprint[];
   onReinforcements: () => void;
+  /** A mark, pack or walk of a quest is done; `key` is what the objective counts. */
+  onDeed: (key: string, at: THREE.Vector3) => void;
+  onNews: (message: string) => void;
   onEscortArrived: () => void;
   onEscortLost: () => void;
 }
@@ -131,6 +135,7 @@ export class QuestWorld {
   private waveCount = 0;
   private nearestGiver: { name: string; x: number; z: number } | null = null;
   private readonly residents: ResidentCrowd;
+  private readonly deeds: QuestDeeds;
   escortHp = ESCORT_MAX_HP;
 
   constructor(
@@ -140,7 +145,13 @@ export class QuestWorld {
     private readonly cb: QuestWorldCallbacks
   ) {
     this.residents = new ResidentCrowd(assets);
-    this.group.add(this.residents.group);
+    this.deeds = new QuestDeeds(assets, quests, {
+      spawnPack: (questId, x, z, count) => this.spawnPack(questId, x, z, count),
+      isPending: (id) => cb.pendingSpawns().some((sp) => sp.id === id),
+      onStep: cb.onDeed,
+      onNews: cb.onNews,
+    });
+    this.group.add(this.residents.group, this.deeds.group);
     this.badgeTex = {};
     for (const color of [MAIN_COLOR, SIDE_COLOR]) for (const kind of ['!', '?']) this.badgeTex[kind + color] = createBadgeTexture(kind, color);
     const beamGeo = new THREE.CylinderGeometry(0.45, 0.45, 60, 12, 1, true);
@@ -169,6 +180,7 @@ export class QuestWorld {
     this.givers = [];
     this.nearestGiver = null;
     this.residents.clear();
+    this.deeds.clear();
     this.world = null;
   }
 
@@ -178,6 +190,7 @@ export class QuestWorld {
     this.zoneId = zoneId;
     this.escortHp = ESCORT_MAX_HP;
     this.residents.build(world, zoneId);
+    this.deeds.build(world, zoneId, getZoneNpcModelKeys(zoneId));
     for (const spec of getZoneNpcs(zoneId)) {
       if (this.quests.meets(spec.when)) this.placeNpc(spec, spec.x, spec.z);
     }
@@ -199,6 +212,11 @@ export class QuestWorld {
   /** The closest person with a side quest to give, or null while the player already has one to do. */
   getNearestGiver(): { name: string; x: number; z: number } | null {
     return this.nearestGiver;
+  }
+
+  /** How a deed of this quest is going, for the tracker. */
+  deedStatus(questId: string): string {
+    return this.deeds.status(questId);
   }
 
   getMarkers(): readonly ObjectiveMarker[] {
@@ -262,6 +280,7 @@ export class QuestWorld {
     if (this.badgeTimer <= 0) {
       this.badgeTimer = 0.4;
       this.streamVillagers(playerPos);
+      this.deeds.refresh();
       this.refreshBadgesAndMarkers(playerPos);
       this.refreshProps();
       this.refreshNemeses(enemies);
@@ -280,6 +299,7 @@ export class QuestWorld {
     }
 
     this.residents.update(dt, elapsed, playerPos);
+    this.deeds.update(dt, elapsed, playerPos, enemies);
     this.updateEscort(dt, playerPos, enemies);
     this.updateEncounter(dt, playerPos);
   }
@@ -386,20 +406,29 @@ export class QuestWorld {
       if (left <= 0 || Math.hypot(playerPos.x - x, playerPos.z - z) > HUNT_RADIUS) continue;
       const near = (p: { x: number; z: number }): boolean => Math.hypot(p.x - x, p.z - z) < HUNT_RADIUS;
       if (pending.some(near) || enemies.some((e) => e.state !== 'dead' && near(e.position))) continue;
-      const base = this.localDemon(x, z, obj.spec.kind === 'kill' ? obj.spec.enemyKind : undefined);
-      if (!base) continue;
+      const kind = obj.spec.kind === 'kill' ? obj.spec.enemyKind : undefined;
+      if (this.spawnPack(def.id, x, z, Math.min(WAVE_SIZE, Math.max(2, left)), kind).length === 0) continue;
       this.waveRest = WAVE_REST;
-      const size = Math.min(WAVE_SIZE, Math.max(2, left));
-      const turn = Math.random() * Math.PI * 2;
-      for (let i = 0; i < size; i++) {
-        const a = turn + (i / size) * 1.8;
-        let d = 17;
-        while (d > 1 && getZoneTerrainHeight(this.zoneId, x + Math.cos(a) * d, z + Math.sin(a) * d) < WATER_LEVEL + 0.7) d -= 2;
-        pending.push({ ...base, id: `wave:${def.id}:${this.waveCount++}`, x: x + Math.cos(a) * d, z: z + Math.sin(a) * d });
-      }
       this.cb.onReinforcements();
       return;
     }
+  }
+
+  /** Demons of the neighbourhood walk in from one side of a spot. */
+  private spawnPack(questId: string, x: number, z: number, size: number, kind?: EnemyKind): string[] {
+    const base = this.localDemon(x, z, kind);
+    if (!base) return [];
+    const ids: string[] = [];
+    const turn = Math.random() * Math.PI * 2;
+    for (let i = 0; i < size; i++) {
+      const a = turn + (i / size) * 1.8;
+      let d = 17;
+      while (d > 1 && getZoneTerrainHeight(this.zoneId, x + Math.cos(a) * d, z + Math.sin(a) * d) < WATER_LEVEL + 0.7) d -= 2;
+      const id = `wave:${questId}:${this.waveCount++}`;
+      this.cb.pendingSpawns().push({ ...base, id, x: x + Math.cos(a) * d, z: z + Math.sin(a) * d });
+      ids.push(id);
+    }
+    return ids;
   }
 
   private refreshBadgesAndMarkers(playerPos: THREE.Vector3): void {
@@ -412,7 +441,10 @@ export class QuestWorld {
       if (badge) n.badge.material.map = this.badgeTex[look];
       n.badge.material.needsUpdate = true;
     }
-    this.markers = this.quests.pinnedMarkers(this.zoneId);
+    this.markers = this.quests.pinnedMarkers(this.zoneId).flatMap((m) => {
+      const at = m.via ? undefined : this.deeds.place(m.questId);
+      return at === undefined ? [m] : at ? [{ ...m, x: at.x, z: at.z }] : [];
+    });
     const guide = this.quests.guideMarker(this.zoneId);
     if (guide) this.markers.push(guide);
     const near = this.nearestGiver;

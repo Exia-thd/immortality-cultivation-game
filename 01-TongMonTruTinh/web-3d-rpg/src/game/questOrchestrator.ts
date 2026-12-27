@@ -19,6 +19,7 @@ import {
   InputGroup,
   ItemId,
   L10n,
+  QuestChoice,
   QuestContext,
   QuestDef,
   QuestObjective,
@@ -32,7 +33,7 @@ import { HERO_CLASSES } from '../data/heroes/index';
 import { tr } from '../core/i18n';
 import { isValidZoneId, OPEN_WORLD_REGIONS, type OpenWorldRegionId, ZONE_PORTALS } from '../core/openWorldGenerator';
 import { DIALOGUES, ELDER_SPEAKER } from '../data/dialogues';
-import { createVillagerDialogue, withPrelude } from '../data/dialogues/villager';
+import { createVillagerDialogue, withChoice, withPrelude } from '../data/dialogues/villager';
 import { ITEMS } from '../data/quests/items';
 import { NPCS, type NpcPlacementSpec } from '../data/quests/npcs';
 import { nextVillageQuest, progressKey } from '../data/quests/village/generator';
@@ -88,9 +89,9 @@ export function firstPortalTo(from: OpenWorldRegionId, to: OpenWorldRegionId): {
 export function objectivePlace(obj: QuestObjective): { zoneId: OpenWorldRegionId; x: number; z: number } | null {
   if (obj.marker) return obj.marker;
   if (obj.spec.kind === 'reach') return obj.spec;
-  if (obj.spec.kind !== 'talk') return null;
-  if (obj.spec.npcId === ELDER_NPC_ID) return { zoneId: 'sanctuary', x: 9.5, z: -5.5 };
-  return findNpcSpec(obj.spec.npcId) ?? null;
+  const npcId = obj.choice?.npcId ?? (obj.spec.kind === 'talk' ? obj.spec.npcId : '');
+  if (npcId === ELDER_NPC_ID) return { zoneId: 'sanctuary', x: 9.5, z: -5.5 };
+  return findNpcSpec(npcId) ?? null;
 }
 
 const INPUT_GROUP_LABELS: Record<InputGroup, L10n> = {
@@ -113,6 +114,8 @@ export class QuestOrchestrator {
 
   /** What the person just spoken to has to say about finished business; used up by their next dialogue. */
   private speech: { npcId: string; lines: L10n[] } | null = null;
+  /** Who the player spoke to last; the next dialogue is theirs. */
+  private talkedTo = '';
   /** A quest giver the player asked to be led to from the quest log. */
   guideNpcId: string | null = null;
 
@@ -121,9 +124,11 @@ export class QuestOrchestrator {
       const updates = handleQuestEvent(this.progress.journal, event, this.context(), QUEST_DEFS);
       if (event.type === 'npc:talked') {
         if (this.guideNpcId === event.npcId) this.guideNpcId = null;
-        const lines = updates.flatMap((u) =>
-          u.kind === 'objective_done' ? (QUEST_DEFS[u.questId].objectives.find((o) => o.id === u.objectiveId)?.speech ?? []) : []
-        );
+        this.talkedTo = event.npcId;
+        const lines = updates.flatMap((u) => {
+          const obj = u.kind === 'objective_done' ? QUEST_DEFS[u.questId].objectives.find((o) => o.id === u.objectiveId) : undefined;
+          return obj ? [...(obj.speech ?? []), ...(obj.speechIf ?? []).flatMap((s) => (this.meets(s.when) ? s.lines : []))] : [];
+        });
         this.speech = lines.length > 0 ? { npcId: event.npcId, lines } : null;
       }
       this.apply(updates);
@@ -131,7 +136,16 @@ export class QuestOrchestrator {
   }
 
   hasSpeech(npcId: string): boolean {
-    return this.speech?.npcId === npcId;
+    return this.speech?.npcId === npcId || this.pendingChoice(npcId) !== null;
+  }
+
+  /** A question of the story this person is waiting to have answered. */
+  private pendingChoice(npcId: string): { questId: string; key: string; choice: QuestChoice } | null {
+    for (const def of this.activeQuests()) {
+      const obj = this.currentObjective(def.id);
+      if (obj?.choice?.npcId === npcId && obj.spec.kind === 'flag' && !this.hasFlag(obj.spec.key)) return { questId: def.id, key: obj.spec.key, choice: obj.choice };
+    }
+    return null;
   }
 
   load(progress: QuestProgressState): void {
@@ -166,6 +180,14 @@ export class QuestOrchestrator {
     const updates = startQuest(this.progress.journal, questId, this.context(), QUEST_DEFS);
     this.apply(updates);
     return updates.length > 0;
+  }
+
+  /** Sets what was done for the current objective back to nothing. */
+  restartObjective(questId: string): void {
+    const obj = this.currentObjective(questId);
+    if (!obj) return;
+    this.progress.journal.quests[questId].progress[obj.id] = 0;
+    this.host.onProgressChanged();
   }
 
   fail(questId: string): void {
@@ -213,7 +235,10 @@ export class QuestOrchestrator {
     if (!base) return null;
     const speech = this.speech;
     this.speech = null;
-    const graph = speech ? withPrelude(base, findNpcSpec(speech.npcId)?.name ?? ELDER_SPEAKER, speech.lines) : base;
+    const speaker = findNpcSpec(this.talkedTo)?.name ?? ELDER_SPEAKER;
+    const asked = this.pendingChoice(this.talkedTo);
+    const answered = asked ? withChoice(base, speaker, asked.key, asked.choice) : base;
+    const graph = speech ? withPrelude(answered, speaker, speech.lines) : answered;
     return new DialogueRunner(graph, {
       journal: this.progress.journal,
       defs: QUEST_DEFS,
@@ -226,8 +251,8 @@ export class QuestOrchestrator {
   /** `!` = has a quest to give, `?` = waiting for the player to talk to them. */
   npcBadge(npcId: string): QuestBadge | null {
     for (const def of this.activeQuests()) {
-      const spec = this.currentObjective(def.id)?.spec;
-      if (spec?.kind === 'talk' && spec.npcId === npcId) return { kind: '?', type: def.type };
+      const obj = this.currentObjective(def.id);
+      if (obj?.choice?.npcId === npcId || (obj?.spec.kind === 'talk' && obj.spec.npcId === npcId)) return { kind: '?', type: def.type };
     }
     const offer = this.offerOf(npcId);
     return offer ? { kind: '!', type: offer.type } : null;

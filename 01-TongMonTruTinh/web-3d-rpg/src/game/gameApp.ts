@@ -365,6 +365,13 @@ export class GameApp {
       },
       pendingSpawns: () => this.enemies.pendingSpawns,
       onReinforcements: () => this.hud.showToast(tr('⚔️ Yêu binh kéo tới tiếp viện!', '⚔️ More demons are coming!')),
+      onDeed: (key, at) => {
+        this.audio.playCoinPickup();
+        this.vfx.spawnBurst(at, 0xfde68a, 16);
+        this.bus.emit({ type: 'signal', key, count: 1 });
+        this.session.persistProgress();
+      },
+      onNews: (m) => this.hud.showToast(m),
       onEscortArrived: () => {
         this.bus.emit({ type: 'signal', key: 'escort:arrived', count: 1 });
         this.session.persistProgress();

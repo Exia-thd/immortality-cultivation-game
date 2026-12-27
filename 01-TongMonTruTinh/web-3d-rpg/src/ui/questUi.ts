@@ -38,6 +38,7 @@ export interface TrackerInput {
   markers: readonly ObjectiveMarker[];
   /** Somebody nearby with a side quest to give. */
   giver: { name: string; x: number; z: number } | null;
+  deedStatus: (questId: string) => string;
   playerX: number;
   playerZ: number;
   escortHp: number | null;
@@ -149,6 +150,8 @@ export class QuestUi {
       const m = input.markers.find((k) => k.questId === def.id);
       if (m?.via) parts.push(`➜ ${regionName(m.via)}`);
       if (m && input.isOpenWorld) parts.push(`◆ ${Math.round(Math.hypot(m.x - input.playerX, m.z - input.playerZ))}m`);
+      const deed = input.isOpenWorld ? input.deedStatus(def.id) : '';
+      if (deed) parts.push(deed);
       const left = getRemainingTime(def, this.quests.progress.journal, ctx.now);
       if (left !== null) parts.push(`⏳ ${Math.ceil(left)}s`);
       if (def.type === 'companion' && input.escortHp !== null) parts.push(`❤ ${Math.ceil(input.escortHp)}%`);

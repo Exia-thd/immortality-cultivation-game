@@ -1,5 +1,5 @@
 import type { DialogueGraph, DialogueNode } from '../../core/quest/dialogue';
-import type { L10n, QuestJournal } from '../../core/quest/questTypes';
+import type { L10n, QuestChoice, QuestJournal } from '../../core/quest/questTypes';
 import { CHAPTERS_PER_STORY } from '../quests/village/stories';
 import { nextVillageQuest, progressKey } from '../quests/village/generator';
 import type { VillagerSpec } from '../quests/village/villagers';
@@ -40,6 +40,32 @@ export function createVillagerDialogue(npc: VillagerSpec, journal: QuestJournal)
     },
     { id: 'start_quest', type: 'EventAction', actions: [{ actionType: 'StartQuest', key: quest.id }], nextNodeId: 'end' }
   );
+}
+
+/** Asks a question of the story first; the answer stays in the journal as a flag. */
+export function withChoice(graph: DialogueGraph, speaker: L10n, key: string, choice: QuestChoice): DialogueGraph {
+  return {
+    ...graph,
+    entryNodeId: 'ask',
+    nodes: [
+      { id: 'ask', type: 'Choice', speaker, text: choice.ask, choices: choice.options.map((o) => ({ id: o.id, text: o.text, targetNodeId: `do_${o.id}` })) },
+      ...choice.options.flatMap((o): DialogueNode[] => [
+        {
+          id: `do_${o.id}`,
+          type: 'EventAction',
+          actions: [
+            { actionType: 'SetFlag', key },
+            { actionType: 'SetFlag', key: `${key}=${o.id}` },
+            ...(o.kind ? [{ actionType: 'AddNumber' as const, key: 'nhan_tam', value: '1' }] : []),
+          ],
+          nextNodeId: `re_${o.id}`,
+        },
+        { id: `re_${o.id}`, type: 'Speech', speaker, text: o.reply, nextNodeId: 'end_choice' },
+      ]),
+      { id: 'end_choice', type: 'End' },
+      ...graph.nodes,
+    ],
+  };
 }
 
 /** Puts what the person says about finished business in front of whatever they would say anyway. */

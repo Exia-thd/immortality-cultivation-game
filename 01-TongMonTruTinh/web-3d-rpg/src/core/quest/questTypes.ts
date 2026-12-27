@@ -1,4 +1,5 @@
 import type { OpenWorldRegionId } from '../openWorldGenerator';
+import type { Deed } from './deeds';
 import type { EnemyKind, HeroClassId, RealmIndex } from '../types';
 
 /** Inline bilingual text. Quest & dialogue data never holds HTML: the UI renders it with textContent. */
@@ -35,8 +36,20 @@ export interface QuestObjective {
   marker?: { zoneId: OpenWorldRegionId; x: number; z: number };
   /** Said by the person of a `talk` objective at the moment it is fulfilled. */
   speech?: readonly L10n[];
+  /** More of it, depending on what the player did before. */
+  speechIf?: ReadonlyArray<{ when: readonly ConditionRule[]; lines: readonly L10n[] }>;
+  /** What has to be done in the world; the spec then counts it under `deedKey`. */
+  deed?: Deed;
+  /** A question somebody asks. The answer is kept as the flag `<key of the spec>=<id of the option>`. */
+  choice?: QuestChoice;
   /** Key groups opened as soon as this objective is finished. */
   unlocksOnDone?: InputGroup[];
+}
+
+export interface QuestChoice {
+  npcId: string;
+  ask: L10n;
+  options: ReadonlyArray<{ id: string; text: L10n; reply: L10n; /** Counted in `journal.numbers.nhan_tam`. */ kind?: boolean }>;
 }
 
 export interface QuestReward {

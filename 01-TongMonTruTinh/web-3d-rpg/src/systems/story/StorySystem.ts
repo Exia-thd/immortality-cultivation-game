@@ -122,6 +122,7 @@ export class StorySystem {
       regionLabel: this.app.currentRegionName,
       markers: this.app.questWorld.getMarkers(),
       giver: this.app.questWorld.getNearestGiver(),
+      deedStatus: (id) => this.app.questWorld.deedStatus(id),
       playerX: this.app.playerPos.x,
       playerZ: this.app.playerPos.z,
       escortHp: this.app.quests.isActive(ESCORT_QUEST_ID) ? this.app.questWorld.escortHp : null,

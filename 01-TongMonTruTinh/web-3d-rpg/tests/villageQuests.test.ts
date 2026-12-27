@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { GameEventBus } from '../src/core/quest/eventBus';
 import { DialogueRunner, validateDialogueGraph } from '../src/core/quest/dialogue';
+import { deedCount } from '../src/core/quest/deeds';
 import { createQuestJournal, createInventory, handleQuestEvent, startQuest } from '../src/core/quest/questEngine';
 import type { GameEvent, QuestContext, QuestDef, QuestObjective } from '../src/core/quest/questTypes';
 import { getWildPaths, getZoneVillages } from '../src/core/wilds';
@@ -8,7 +9,7 @@ import { getZoneResidents } from '../src/data/quests/village/residents';
 import { getZoneTerrainHeight, OPEN_WORLD_REGIONS, OPEN_ZONE_PLAYABLE_RADIUS, WATER_LEVEL } from '../src/core/openWorldGenerator';
 import { createNewGameProgress, sanitizeQuestProgress } from '../src/core/saveSystem';
 import { createInitialPlayerState } from '../src/core/combatMath';
-import { createVillagerDialogue } from '../src/data/dialogues/villager';
+import { createVillagerDialogue, withChoice } from '../src/data/dialogues/villager';
 import { MAIN_STORY } from '../src/data/quests/mainStory';
 import { NPCS } from '../src/data/quests/npcs';
 import { QUEST_DEFS } from '../src/data/quests/quests';
@@ -26,6 +27,7 @@ function eventFor(o: QuestObjective, c: QuestContext): GameEvent {
   if (s.kind === 'collect') c.inventory.items[s.itemId] = (c.inventory.items[s.itemId] ?? 0) + s.count;
   if (s.kind === 'talk') return { type: 'npc:talked', npcId: s.npcId };
   if (s.kind === 'interact') return { type: 'interact', targetId: s.targetId };
+  if (s.kind === 'flag') return { type: 'flag:set', key: s.key };
   if (s.kind === 'signal') return { type: 'signal', key: s.key, count: s.count };
   if (s.kind === 'kill') return { type: 'enemy:defeated', enemyKind: 'goblin', name: '', isBoss: false, mapId: 0, zoneId: s.zoneId, tag: s.tag };
   return { type: 'flag:set', key: '' };
@@ -202,6 +204,7 @@ describe('main story', () => {
       for (const o of def.objectives) {
         if (o.spec.kind === 'realm') continue;
         const times = o.spec.kind === 'kill' ? o.spec.count : 1;
+        if (o.spec.kind === 'flag') j.flags.push(o.spec.key);
         for (let i = 0; i < times; i++) handleQuestEvent(j, eventFor(o, c), c, QUEST_DEFS);
       }
       expect(j.quests[def.id].status, def.id).toBe('completed');
@@ -212,6 +215,48 @@ describe('main story', () => {
 
   it('points through the portals when the next step is in another zone', () => {
     for (const a of OPEN_WORLD_REGIONS) for (const b of OPEN_WORLD_REGIONS) if (a !== b) expect(firstPortalTo(a.id, b.id), `${a.id}->${b.id}`).not.toBeNull();
+  });
+});
+
+describe('deeds', () => {
+  const steps = MAIN_STORY.flatMap((d) => d.objectives);
+
+  it('leave less than 45% of the main story to talking and looking', () => {
+    const still = steps.filter((o) => o.choice || o.spec.kind === 'talk' || o.spec.kind === 'interact').length;
+    expect(still / steps.length).toBeLessThan(0.45);
+  });
+
+  it('count under a key of their own and stay on dry ground', () => {
+    const problems: string[] = [];
+    const keys = new Set<string>();
+    const side = villagers.flatMap((v) => Array.from({ length: 20 }, (_, n) => QUEST_DEFS[villageQuestId(v, n * 3)]));
+    const kinds = new Set<string>();
+    for (const def of [...MAIN_STORY, ...side]) {
+      for (const o of def.objectives) {
+        if (!o.deed) continue;
+        kinds.add(`${def.type}:${o.deed.kind}`);
+        const where = `${def.id}/${o.id}`;
+        if (o.spec.kind !== 'signal' || o.spec.count !== deedCount(o.deed) || keys.has(o.spec.key)) problems.push(`${where}: key`);
+        else keys.add(o.spec.key);
+        const { zoneId, x, z } = o.marker!;
+        const way = o.deed.kind === 'trail' ? o.deed.spots : o.deed.kind === 'walk' ? [{ x, z }, o.deed.to] : [{ x, z }];
+        for (let i = 0; i < way.length; i++) {
+          const next = way[Math.min(i + 1, way.length - 1)];
+          for (const t of [0, 0.5]) if (getZoneTerrainHeight(zoneId, way[i].x + (next.x - way[i].x) * t, way[i].z + (next.z - way[i].z) * t) < WATER_LEVEL) problems.push(`${where}: wet`);
+          if (Math.hypot(way[i].x, way[i].z) > OPEN_ZONE_PLAYABLE_RADIUS - 50) problems.push(`${where}: far out`);
+        }
+      }
+    }
+    expect(problems.slice(0, 8)).toEqual([]);
+    expect([...kinds].sort()).toEqual(['main:guard', 'main:trail', 'main:walk', 'side:guard', 'side:trail', 'side:walk']);
+  }, 60_000);
+
+  it('ask questions whose answers are all heard again later', () => {
+    const asked = MAIN_STORY.flatMap((d) => d.objectives.flatMap((o) => (o.choice && o.spec.kind === 'flag' ? o.choice.options.map((c) => `${(o.spec as { key: string }).key}=${c.id}`) : [])));
+    const heard = steps.flatMap((o) => (o.speechIf ?? []).flatMap((s) => s.when.map((r) => r.key)));
+    expect(asked.length).toBeGreaterThanOrEqual(16);
+    expect(asked.filter((k) => !heard.includes(k))).toEqual([]);
+    for (const o of steps) if (o.choice) expect(validateDialogueGraph(withChoice({ graphId: 'x', entryNodeId: 'end', nodes: [{ id: 'end', type: 'End' }] }, o.text, 'k', o.choice), QUEST_DEFS)).toEqual([]);
   });
 });
 
@@ -263,6 +308,41 @@ describe('quest orchestrator', () => {
     run.advance();
     expect(run.currentNode?.type).toBe('Choice');
     expect(quests.villageQuestsDone()).toBe(1);
+  });
+
+  it('keeps a question open until it is answered, then lets the answer change what is said', () => {
+    const { bus, quests } = setup();
+    const p = createNewGameProgress();
+    const def = QUEST_DEFS.ms_1_5;
+    const at = def.objectives.findIndex((o) => o.choice);
+    p.journal.quests[def.id] = { questId: def.id, status: 'active', objectiveIndex: at, progress: {}, startedAt: 0, pinned: true };
+    quests.load(p);
+    const elder = 'elder_thanh_van';
+    expect(quests.npcBadge(elder)).toEqual({ kind: '?', type: 'main' });
+    bus.emit({ type: 'npc:talked', npcId: elder });
+    expect(quests.hasSpeech(elder)).toBe(true);
+    const run = quests.createDialogue(elder)!;
+    run.start();
+    expect(run.currentNode?.text).toEqual(def.objectives[at].choice!.ask);
+    expect(run.selectChoice('keep')).toBe(true);
+    expect(run.currentNode?.type).toBe('Speech');
+    expect(quests.progress.journal.numbers.nhan_tam).toBe(1);
+    bus.emit({ type: 'player:moved', zoneId: 'sanctuary', x: 0, z: 0 });
+    expect(quests.isActive(def.id)).toBe(false);
+    const next = QUEST_DEFS.ms_1_6;
+    const talk = next.objectives.findIndex((o) => o.speechIf);
+    quests.progress.journal.quests[next.id].objectiveIndex = talk;
+    bus.emit({ type: 'npc:talked', npcId: elder });
+    const later = quests.createDialogue(elder)!;
+    later.start();
+    const said: unknown[] = [];
+    for (let i = 0; i < 8 && later.currentNode?.type === 'Speech'; i++) {
+      said.push(later.currentNode.text);
+      later.advance();
+    }
+    const [tell, keep] = next.objectives[talk].speechIf!;
+    expect(said).toContainEqual(keep.lines[0]);
+    expect(said).not.toContainEqual(tell.lines[0]);
   });
 
   it('shows a newly accepted quest even when three are already followed', () => {

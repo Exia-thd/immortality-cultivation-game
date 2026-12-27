@@ -1,5 +1,6 @@
 import { findDrySpot, type OpenWorldRegionId } from '../../core/openWorldGenerator';
-import type { L10n, QuestObjective, QuestReward } from '../../core/quest/questTypes';
+import type { ConditionRule, L10n, QuestObjective, QuestReward } from '../../core/quest/questTypes';
+import { deedKey, TRAIL_MARKS, trailTo, walkStart, type Deed, type Spot } from '../../core/quest/deeds';
 import type { RealmIndex } from '../../core/types';
 import { getZoneVillages } from '../../core/wilds';
 import { ZONE_LAYOUTS } from '../zones';
@@ -47,8 +48,40 @@ export const look = (zoneId: OpenWorldRegionId, place: Place, text: Line, prop: 
   withMarker({ id: `s${i}`, text: t(...text), spec: { kind: 'interact', targetId: `clue:${questId}:${i}`, prop } }, lazyMarker(zoneId, place, 26));
 export const duel = (zoneId: OpenWorldRegionId, place: Place, foe: Line, text: Line): Step => (questId, i) =>
   withMarker({ id: `s${i}`, text: t(...text), spec: { kind: 'kill', count: 1, tag: `nemesis:${questId}:${i}`, foe: t(...foe) } }, lazyMarker(zoneId, place, 46));
-export const hunt = (zoneId: OpenWorldRegionId, count: number, text: Line): Step => (_, i) => {
-  const camp = ZONE_LAYOUTS[zoneId].camps[0];
+/** Follow tracks that end at a place. */
+export const trail = (zoneId: OpenWorldRegionId, place: Place, text: Line): Step => (questId, i) => {
+  const end = lazyMarker(zoneId, place, 26);
+  let way: Spot[] | null = null;
+  const spots = (): Spot[] => (way ??= trailTo(zoneId, end()!));
+  const deed: Deed = { kind: 'trail', get spots() { return spots(); } };
+  return withMarker({ id: `s${i}`, text: t(...text), spec: { kind: 'signal', key: deedKey(questId, `s${i}`), count: TRAIL_MARKS }, deed }, () => ({ zoneId, ...spots()[0] }));
+};
+/** Hold a place against packs of demons. */
+export const guard = (zoneId: OpenWorldRegionId, place: Place, text: Line, waves = 2): Step => (questId, i) =>
+  withMarker({ id: `s${i}`, text: t(...text), spec: { kind: 'signal', key: deedKey(questId, `s${i}`), count: waves }, deed: { kind: 'guard', waves } }, lazyMarker(zoneId, place, 30));
+/** Bring someone safely to a place. */
+export const walk = (zoneId: OpenWorldRegionId, place: Place, who: Line, text: Line, height?: number): Step => (questId, i) => {
+  const end = lazyMarker(zoneId, place, 26);
+  let from: Spot | null = null;
+  const deed: Deed = { kind: 'walk', who: t(...who), height, get to() { return end()!; } };
+  return withMarker({ id: `s${i}`, text: t(...text), spec: { kind: 'signal', key: deedKey(questId, `s${i}`), count: 1 }, deed }, () => ({ zoneId, ...(from ??= walkStart(zoneId, end()!)) }));
+};
+/** A question with two answers; the story remembers which was given. */
+export const choose = (npcId: string, text: Line, ask: Line, ...options: Array<readonly [id: string, text: Line, reply: Line, kind?: 'kind']>): Step => (questId, i) => ({
+  id: `s${i}`,
+  text: t(...text),
+  spec: { kind: 'flag', key: `chose:${questId}` },
+  choice: { npcId, ask: t(...ask), options: options.map(([id, say, reply, kind]) => ({ id, text: t(...say), reply: t(...reply), kind: kind === 'kind' })) },
+});
+export const chose = (questId: string, option: string): ConditionRule[] => [{ key: `chose:${questId}=${option}`, operator: 'HasFlag' }];
+/** Adds lines to a talk that are only said under a condition. */
+export const also = (step: Step, ...more: Array<readonly [when: ConditionRule[], line: Line]>): Step => (questId, i) => ({
+  ...step(questId, i),
+  speechIf: more.map(([when, line]) => ({ when, lines: [t(...line)] })),
+});
+export const hunt = (zoneId: OpenWorldRegionId, count: number, text: Line, campIndex = 0): Step => (_, i) => {
+  const { camps } = ZONE_LAYOUTS[zoneId];
+  const camp = camps[campIndex] ?? camps[0];
   return { id: `s${i}`, text: t(...text), spec: { kind: 'kill', count, zoneId }, marker: { zoneId, x: camp.x, z: camp.z } };
 };
 export const boss = (zoneId: OpenWorldRegionId, text: Line): Step => (_, i) => {
