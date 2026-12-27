@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { DungeonBlueprint, EnemySpawnBlueprint } from '../../core/worldTypes';
 import { OPEN_ZONE_PLAYABLE_RADIUS } from '../../core/openWorldGenerator';
+import { getLanguage } from '../../core/i18n';
 import { EnemyEntity } from '../../game/enemyController';
 import {
   AltarInstance,
@@ -85,7 +86,7 @@ export class Minimap {
       }
 
       // Rim-clamped Zone Portal compass indicators around circular radar!
-      const dirVn: Record<string, string> = { N: 'B', S: 'N', E: 'Đ', W: 'T' };
+      const dirVn: Record<string, string> = getLanguage() === 'en' ? {} : { N: 'B', S: 'N', E: 'Đ', W: 'T' };
       ctx.font = 'bold 8px sans-serif';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';

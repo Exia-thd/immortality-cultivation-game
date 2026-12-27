@@ -1,4 +1,5 @@
 import { ELEMENT_BADGES } from '../../core/genshinMechanics';
+import { tr } from '../../core/i18n';
 import {
   canUpgradeHeroSkill,
   fuseSkills,
@@ -100,7 +101,7 @@ export class SkillForgeModal {
                       <div style="font-size:11px;color:#94a3b8;margin-top:2px">${r.desc}</div>
                       <div style="font-size:11px;color:#7dd3fc;margin-top:4px">
                         Hiện tại: ST ×${cur.damageMultiplier} · CD ${cur.cooldown}s · Tầm ${cur.radius}m
-                        ${next ? ` → <strong style="color:#4ade80">Lv.${lv + 1}: ST ×${next.damageMultiplier} · CD ${next.cooldown}s</strong>` : ' · <strong style="color:#fde047">MAX CẤP!</strong>'}
+                        ${next ? ` → <strong style="color:#4ade80">Lv.${lv + 1}: ${tr('ST', 'damage')} ×${next.damageMultiplier} · CD ${next.cooldown}s</strong>` : ' · <strong style="color:#fde047">MAX CẤP!</strong>'}
                       </div>
                     </div>
                     <button class="preset-btn forge-up-btn" data-slot-key="${r.slotKey}" ${!check.ok ? 'disabled style="opacity:0.5;cursor:not-allowed"' : 'style="border-color:#fbbf24;color:#fef08a"'}>
@@ -129,7 +130,7 @@ export class SkillForgeModal {
                     <span style="font-size:10.5px;color:${badge.colorCss}">${badge.icon} ${badge.label}</span>
                   </div>
                   <div style="font-size:11px;color:#cbd5e1;margin:4px 0">${sc.description}</div>
-                  <div style="font-size:10.5px;color:#94a3b8;margin-bottom:6px">ST ×${sc.damageMultiplier} · ${sc.mpCost} MP · CD ${sc.cooldown}s · R ${sc.radius}m</div>
+                  <div style="font-size:10.5px;color:#94a3b8;margin-bottom:6px">${tr('ST', 'Damage')} ×${sc.damageMultiplier} · ${sc.mpCost} MP · CD ${sc.cooldown}s · R ${sc.radius}m</div>
                   ${
                     unlocked
                       ? `<button class="preset-btn forge-equip-scroll" data-scroll="${sc.id}" style="width:100%;border-color:${equipped ? '#fbbf24' : '#38bdf8'};color:${equipped ? '#fde047' : '#bae6fd'}">${equipped ? '✅ Đang Gắn Phím [X]' : '⚡ Gắn Lên Phím [X]'}</button>`
@@ -187,7 +188,7 @@ export class SkillForgeModal {
                         <div class="forge-card ${eq ? 'equipped' : ''}">
                           <div class="forge-card-info">
                             <div style="font-weight:800;font-size:12.5px;color:${safeCssColor(f.colorCss, '#f472b6')}">${escapeHtml(f.icon)} ${escapeHtml(f.name)} <span class="forge-lv-pill">${escapeHtml(f.recipeTag)}</span></div>
-                            <div style="font-size:11px;color:#cbd5e1">ST ×${f.damageMultiplier} · ${f.mpCost} MP · CD ${f.cooldown}s · R ${f.radius}m</div>
+                            <div style="font-size:11px;color:#cbd5e1">${tr('ST', 'Damage')} ×${f.damageMultiplier} · ${f.mpCost} MP · CD ${f.cooldown}s · R ${f.radius}m</div>
                           </div>
                           <div style="display:flex;gap:5px">
                             <button class="preset-btn forge-equip-fused" data-fid="${escapeHtml(f.id)}" style="border-color:${eq ? '#fbbf24' : '#38bdf8'}">${eq ? '✅ [X]' : 'Gắn [X]'}</button>

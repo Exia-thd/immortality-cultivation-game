@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { ZONE_LAYOUTS } from '../data/zones';
+import { loc } from '../core/english';
 import { tr } from '../core/i18n';
 import {
   getOpenWorldRegion,
@@ -80,10 +81,10 @@ function drawCompassRose(ctx: CanvasRenderingContext2D, x: number, y: number, r:
   ctx.fillStyle = '#fde68a';
   ctx.font = 'bold 11px sans-serif';
   ctx.textAlign = 'center';
-  ctx.fillText('B', 0, -r - 7);
-  ctx.fillText('N', 0, r + 15);
-  ctx.fillText('Đ', r + 12, 4);
-  ctx.fillText('T', -r - 12, 4);
+  ctx.fillText(tr('B', 'N'), 0, -r - 7);
+  ctx.fillText(tr('N', 'S'), 0, r + 15);
+  ctx.fillText(tr('Đ', 'E'), r + 12, 4);
+  ctx.fillText(tr('T', 'W'), -r - 12, 4);
   ctx.restore();
 }
 
@@ -228,7 +229,7 @@ export function renderRegionDetailedMap(
       ctx.fillStyle = '#ccfbf1';
       ctx.font = `bold ${10 * u}px sans-serif`;
       ctx.textAlign = 'center';
-      if (showHeart) ctx.fillText('☁️ Tiên Đảo', ix, iy - 12 * u);
+      if (showHeart) ctx.fillText(loc('☁️ Tiên Đảo'), ix, iy - 12 * u);
     }
   }
 
@@ -269,7 +270,7 @@ export function renderRegionDetailedMap(
     ctx.fillStyle = '#ffe4e6';
     ctx.font = `bold ${11 * u}px sans-serif`;
     ctx.textAlign = 'center';
-    if (showHeart) ctx.fillText(`☠️ ${zone.bossName ?? 'BOSS'}`, bx, by - 14 * u);
+    if (showHeart) ctx.fillText(`☠️ ${loc(zone.bossName ?? 'BOSS')}`, bx, by - 14 * u);
   }
 
   // Live Chests & Shrines (when viewing current active zone)
@@ -355,7 +356,7 @@ export function renderRegionDetailedMap(
       ctx.textAlign = 'center';
       ctx.shadowColor = 'rgba(0, 0, 0, 0.92)';
       ctx.shadowBlur = 4;
-      ctx.fillText(wp.name.replace(/^.*?·\s*/, ''), wx, wy + r + 12 * u);
+      ctx.fillText(loc(wp.name.replace(/^.*?·\s*/, '')), wx, wy + r + 12 * u);
       ctx.restore();
 
       const [sx, sy] = toScreen(wx, wy);
@@ -395,7 +396,7 @@ export function renderRegionDetailedMap(
     ctx.shadowColor = 'rgba(0, 0, 0, 0.95)';
     ctx.shadowBlur = 5;
     // The whole-zone view only has room for the direction; the destination shows closer in or under the mouse.
-    const fullLabel = p.label.replace(/^Cổng\s+/i, '');
+    const fullLabel = loc(p.label.replace(/^Cổng\s+/i, ''));
     const gate = `🚪 ${isHov || opts.zoom >= 1.6 ? fullLabel : fullLabel.split('→')[0].trim()}`;
     if (Math.abs(px - cx) > Math.abs(py - cy)) {
       // East and west gates write away from the middle, or towards it where the map ends.

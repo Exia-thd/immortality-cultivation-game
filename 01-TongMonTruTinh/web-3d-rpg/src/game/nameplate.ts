@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { loc } from '../core/english';
 
 function fontStack(): string {
   return "'Be Vietnam Pro', 'Segoe UI', sans-serif";
@@ -13,7 +14,9 @@ function toSprite(canvas: HTMLCanvasElement, width: number): THREE.Sprite {
 }
 
 /** Name and trade floating over somebody's head. */
-export function createNameplate(name: string, title: string, titleColor: string): THREE.Sprite {
+export function createNameplate(viName: string, viTitle: string, titleColor: string): THREE.Sprite {
+  const name = loc(viName);
+  const title = loc(viTitle);
   const canvas = document.createElement('canvas');
   canvas.width = 384;
   canvas.height = 96;
@@ -43,7 +46,7 @@ export function createSpeechBubble(text: string): THREE.Sprite {
   g.font = font;
   const lines: string[] = [];
   let line = '';
-  for (const word of text.split(' ')) {
+  for (const word of loc(text).split(' ')) {
     const longer = line ? `${line} ${word}` : word;
     if (g.measureText(longer).width > 460 && line) {
       lines.push(line);

@@ -3,6 +3,7 @@ import { relabelKey } from '../core/keybinds';
 import { loadRosterMode, RosterMode } from '../data/heroes/styles';
 import { type InputGroup } from '../core/quest/questTypes';
 import { GameLanguage, getLanguage } from '../core/i18n';
+import { EnglishLayer } from './englishLayer';
 import { OutfitWardrobeState } from '../core/outfitCatalog';
 import { FusionIngredientRef, ImmortalScrollId, SkillForgeState, SkillSlotKey } from '../core/skillForge';
 import { DifficultyId, HeroClassId, PlayerState, SaveSlotId } from '../core/types';
@@ -235,9 +236,13 @@ export class HudManager {
     return this.wardrobePanel.refreshWardrobeModal(...args);
   }
 
+  private readonly english: EnglishLayer;
+
   constructor(root: HTMLElement, readonly cb: HudCallbacks) {
     this.root = root;
     this.buildDom();
+    this.english = new EnglishLayer(root);
+    this.english.refresh();
   }
 
   buildDom(): void {
@@ -607,6 +612,7 @@ export class HudManager {
     if (activeClassId) {
       this.combatHud.rebuildHotbar(activeClassId, skillForge);
     }
+    this.english.refresh();
   }
 
   toggleHudVisibility(): boolean {

@@ -1,5 +1,6 @@
 import { getOpenWorldRegion, levelLabel, OPEN_WORLD_REGIONS, OPEN_ZONE_PLAYABLE_RADIUS, type OpenWorldRegionId, ZONE_PORTALS } from '../core/openWorldGenerator';
 import { getZoneVillages } from '../core/wilds';
+import { loc } from '../core/english';
 import { FAR_ZONES } from '../data/zones/far';
 import type { MapHitTarget } from './worldMapRenderer';
 
@@ -299,7 +300,8 @@ export function renderWorldGlobe(canvas: HTMLCanvasElement, o: GlobeOptions): Ma
     const p = projectOnGlobe(lon, lat, o.view, radius);
     return p && { x: W / 2 + p.x, y: H / 2 + p.y, depth: p.depth };
   };
-  const text = (s: string, x: number, y: number, font: string, fill: string): void => {
+  const text = (raw: string, x: number, y: number, font: string, fill: string): void => {
+    const s = loc(raw);
     ctx.font = font;
     ctx.lineWidth = 3.5;
     ctx.strokeStyle = 'rgba(6,12,24,0.8)';

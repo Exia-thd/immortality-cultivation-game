@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { loc } from '../../core/english';
 
 interface FloatingText {
   text: string;
@@ -54,7 +55,7 @@ export class FloatingTexts {
   }
 
   add(worldPos: THREE.Vector3, text: string, color: string, size: number): void {
-    this.texts.push({ text, color, size, worldPos: worldPos.clone(), age: 0, shiftX: 0, shiftY: 0, box: null });
+    this.texts.push({ text: loc(text), color, size, worldPos: worldPos.clone(), age: 0, shiftX: 0, shiftY: 0, box: null });
     if (this.texts.length > MAX_TEXTS) this.texts.shift();
   }
 

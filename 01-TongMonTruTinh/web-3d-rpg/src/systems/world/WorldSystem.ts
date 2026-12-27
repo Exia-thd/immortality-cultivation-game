@@ -115,7 +115,7 @@ export class WorldSystem {
       this.app.assets.trimCharacterCache(keepChars, 8);
 
       if (showOverlay) {
-        this.app.hud.setZoneTransitionProgress(82, 'Đang khởi tạo địa hình 6 km × 6 km & hệ va chạm 3D...');
+        this.app.hud.setZoneTransitionProgress(82, 'Đang khởi tạo địa hình & hệ va chạm 3D...');
         await this.waitForOverlayPaint();
       }
 

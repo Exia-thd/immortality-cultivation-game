@@ -58,7 +58,7 @@ export class TitleScreen {
       card.innerHTML = `
         <div class="class-card-top">
           <span>${cls.heroName} ${genderBadge} ${newBadge}</span>
-          <span class="class-badge">${cls.styleTag} · ${cls.element}</span>
+          <span class="class-badge">${cls.styleTag} · ${ELEMENT_BADGES[cls.element].label}</span>
         </div>
         <div class="class-desc">${cls.roleSummary}</div>
         <div class="class-skills-mini">
