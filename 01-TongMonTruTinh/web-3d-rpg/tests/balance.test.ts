@@ -14,7 +14,7 @@ import { foesWanted } from '../src/game/questWorld';
 const BLOWS_PER_SECOND = 4.5;
 
 function heroAt(level: number): PlayerState {
-  const p = createInitialPlayerState('TuViNhi', 'pham_nhan');
+  const p = createInitialPlayerState('ThuyTien', 'pham_nhan');
   p.realmIndex = (REALMS.filter((r) => r.minLevel <= level).length - 1) as RealmIndex;
   while (p.level < level) grantXp(p, p.xpToNext);
   p.maxHp = computeMaxHp(p.classId, p.level, p.realmIndex);
@@ -57,7 +57,7 @@ describe('levels along the way', () => {
   });
 
   it('brings a player through the story neither far behind nor far ahead', () => {
-    const p = createInitialPlayerState('TuViNhi', 'pham_nhan');
+    const p = createInitialPlayerState('ThuyTien', 'pham_nhan');
     while (p.level < STORY_LEVELS[0]) grantXp(p, p.xpToNext);
     OPEN_WORLD_REGIONS.forEach((zone, i) => {
       expect(Math.abs(p.level - STORY_LEVELS[i])).toBeLessThanOrEqual(2);

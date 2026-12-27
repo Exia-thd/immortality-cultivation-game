@@ -72,7 +72,7 @@ export class ServiceModals {
       ? elderInfo.greeting
       : `Mục tiêu hiện tại: ${obj.description}`;
 
-    const heroDefs = Object.values(HERO_CLASSES);
+    const heroDefs = ALL_HERO_IDS.map((id) => HERO_CLASSES[id]);
     const totalHeroes = heroDefs.length;
     const femaleCount = heroDefs.filter((h) => h.gender === 'female').length;
     const maleCount = totalHeroes - femaleCount;
@@ -308,7 +308,7 @@ export class ServiceModals {
     this.hud.modalEl.innerHTML = `
       <div class="modal-card" style="max-width:700px">
         <h2>💾 Quản Lý Lưu Tiến Trình (3 Ô Lưu + Tự Động Lưu Mỗi 30 Giây)</h2>
-        <p style="margin-bottom:8px">Lưu trọn vẹn vị trí 3D, đại vùng, đội hình 4 nhân vật, trạng thái cả 53 nhân vật, cảnh giới, Điểm Truyền Tống &amp; rương báu. Hỗ trợ xuất/nhập file <code>.json</code> để sao lưu ra máy.</p>
+        <p style="margin-bottom:8px">Lưu trọn vẹn vị trí 3D, đại vùng, đội hình 4 nhân vật, trạng thái mọi nhân vật, cảnh giới, Điểm Truyền Tống &amp; rương báu. Hỗ trợ xuất/nhập file <code>.json</code> để sao lưu ra máy.</p>
         <div class="save-slot-list"></div>
         <input id="save-import-file" type="file" accept=".json,application/json" style="display:none" />
         <div style="display:flex;gap:10px;margin-top:10px">

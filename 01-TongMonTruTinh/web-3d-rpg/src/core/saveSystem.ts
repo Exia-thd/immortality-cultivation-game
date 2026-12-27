@@ -8,6 +8,7 @@ import { createCultivation } from './cultivation/state';
 import { DAO_FRUITS } from './xianxiaBreakthrough';
 import { getOpenWorldRegion, isValidZoneId } from './openWorldGenerator';
 import { cloneWardrobeState, OutfitWardrobeState } from './outfitCatalog';
+import { SHELVED_HEROES } from '../data/heroes/shelved';
 import { cloneSkillForgeState, SkillForgeState } from './skillForge';
 import { QUEST_DEFS, TUTORIAL_QUEST_ID } from '../data/quests/quests';
 import { ITEMS } from '../data/quests/items';
@@ -192,7 +193,8 @@ function sanitizePartyMemberState(
   };
 }
 
-const LEGACY_HERO_ID_MIGRATION: Record<string, HeroClassId> = {
+const LEGACY_HERO_ID_MIGRATION: Partial<Record<string, HeroClassId>> = {
+  ...SHELVED_HEROES,
   ChienCoAnhDao: 'ChienCoAnhDaoV2',
   BongChuyenHaNhat: 'BongChuyenHaNhatV2',
   CuuViBachHo: 'KiemTu',

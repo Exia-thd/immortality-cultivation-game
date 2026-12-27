@@ -40,22 +40,27 @@ export class WardrobeModal {
       this.wardrobeScrollTop = 0;
     }
 
-    const subGroupsByCat: Record<OutfitCategory, Array<{ id: 'all' | OutfitSubGroup; vi: string; en: string }>> = {
+    const countOf = (category: OutfitCategory, sub: 'all' | OutfitSubGroup = 'all'): number =>
+      OUTFIT_CATALOG.filter((o) => o.category === category && (sub === 'all' || o.subGroup === sub)).length;
+    const allSubGroups: Record<OutfitCategory, Array<{ id: 'all' | OutfitSubGroup; vi: string; en: string }>> = {
       sexy_beach: [
-        { id: 'all', vi: 'Tất Cả (100)', en: 'All (100)' },
-        { id: 'bikini', vi: '👙 Bikini Biển (25)', en: '👙 Bikini (25)' },
-        { id: 'midriff_shorts', vi: '🔥 Hở Eo · Short (25)', en: '🔥 Midriff & Shorts (25)' },
-        { id: 'slit_gothic', vi: '👑 Váy Xẻ · Gothic (25)', en: '👑 High-Slit & Goth (25)' },
-        { id: 'qipao_summer', vi: '💃 Sườn Xám · Hè (25)', en: '💃 Qipao & Mini (25)' },
+        { id: 'all', vi: 'Tất Cả', en: 'All' },
+        { id: 'bikini', vi: '👙 Bikini Biển', en: '👙 Bikini' },
+        { id: 'midriff_shorts', vi: '🔥 Hở Eo · Short', en: '🔥 Midriff & Shorts' },
+        { id: 'slit_gothic', vi: '👑 Váy Xẻ · Gothic', en: '👑 High-Slit & Goth' },
+        { id: 'qipao_summer', vi: '💃 Sườn Xám · Hè', en: '💃 Qipao & Mini' },
       ],
       fantasy_elegant: [
-        { id: 'all', vi: 'Tất Cả (100)', en: 'All (100)' },
-        { id: 'tuvinhi_style', vi: '💎 Kiểu Tử Vi Nhi (30)', en: '💎 Vivian Style (30)' },
-        { id: 'donghua_empress', vi: '👑 Phượng Hoàng · Băng Đế (25)', en: '👑 Donghua Empress (25)' },
-        { id: 'lamdaotien_style', vi: '🌸 Kiểu Lâm Đào Tiên (25)', en: '🌸 Fairy Gown (25)' },
-        { id: 'hanfu_immortal', vi: '🏮 Hán Phục · Hồ Tiên (20)', en: '🏮 Hanfu & Fox (20)' },
+        { id: 'all', vi: 'Tất Cả', en: 'All' },
+        { id: 'tuvinhi_style', vi: '💎 Kiểu Tử Vi Nhi', en: '💎 Vivian Style' },
+        { id: 'donghua_empress', vi: '👑 Phượng Hoàng · Băng Đế', en: '👑 Donghua Empress' },
+        { id: 'lamdaotien_style', vi: '🌸 Kiểu Lâm Đào Tiên', en: '🌸 Fairy Gown' },
+        { id: 'hanfu_immortal', vi: '🏮 Hán Phục · Hồ Tiên', en: '🏮 Hanfu & Fox' },
       ],
     };
+
+    // Groups whose models are all shelved have nothing to show.
+    const subGroups = (category: OutfitCategory) => allSubGroups[category].filter((g) => countOf(category, g.id) > 0);
 
     const normalizeSearch = (s: string) =>
       s
@@ -87,7 +92,7 @@ export class WardrobeModal {
     this.hud.modalEl.innerHTML = `
       <div class="modal-card wardrobe-panel">
         <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:6px">
-          <h2 style="margin:0;font-size:18px">${tr('👗 Tủ Đồ 200 Outfit [O]', '👗 200-Outfit Wardrobe [O]')}</h2>
+          <h2 style="margin:0;font-size:18px">${tr(`👗 Tủ Đồ ${OUTFIT_CATALOG.length} Bộ [O]`, `👗 Wardrobe: ${OUTFIT_CATALOG.length} Outfits [O]`)}</h2>
           <span id="w-stones-pill" class="realm-pill" style="color:#7dd3fc;border-color:rgba(56,189,248,0.45)">💎 ${player.spiritStones}</span>
         </div>
         <div style="display:flex;justify-content:space-between;align-items:center;font-size:11.5px;color:#cbd5e1;margin-bottom:8px">
@@ -96,18 +101,18 @@ export class WardrobeModal {
         </div>
         <div id="w-roster" style="margin-bottom:6px">${rosterToggleHtml(this.hud.rosterMode, false)}</div>
         <div class="diff-pill-row ${pure ? 'hidden' : ''}" style="margin-bottom:7px">
-          <button class="diff-pill w-cat ${this.wardrobeCategory === 'sexy_beach' ? 'active' : ''}" data-cat="sexy_beach">${tr('👙 100 Đồ Sexy · Biển', '👙 100 Sexy · Beach')}</button>
-          <button class="diff-pill w-cat ${this.wardrobeCategory === 'fantasy_elegant' ? 'active' : ''}" data-cat="fantasy_elegant">${tr('👑 100 Tiên Hiệp · Đẹp', '👑 100 Fantasy · Chic')}</button>
+          <button class="diff-pill w-cat ${this.wardrobeCategory === 'sexy_beach' ? 'active' : ''}" data-cat="sexy_beach">${countOf('sexy_beach')} ${tr('Đồ Hè · Dạo Phố', 'Summer · Casual')}</button>
+          <button class="diff-pill w-cat ${this.wardrobeCategory === 'fantasy_elegant' ? 'active' : ''}" data-cat="fantasy_elegant">${countOf('fantasy_elegant')} ${tr('Tiên Hiệp · Đẹp', 'Fantasy · Chic')}</button>
         </div>
         <div id="w-chip-row" class="wardrobe-chip-row"></div>
         <div style="display:flex;gap:6px;margin-bottom:8px">
-          <input id="w-search" class="map-input" style="padding:6px 10px;font-size:12px" placeholder="${tr('Tìm tên bộ đồ (VD: Bikini, Tu Vi, Phuong, Ren...)', 'Search outfits (Bikini, Vivian, Phoenix, Lace...)')}" />
+          <input id="w-search" class="map-input" style="padding:6px 10px;font-size:12px" placeholder="${tr('Tìm tên bộ đồ (VD: Sườn Xám, Hán Phục, Đào...)', 'Search outfits (Qipao, Hanfu, Fairy...)')}" />
           <button id="w-search-clear" class="preset-btn ${this.wardrobeSearch ? '' : 'hidden'}" title="${tr('Xóa từ khóa tìm kiếm', 'Clear search')}">✕</button>
           <button id="w-random" class="preset-btn" title="${tr('Mặc ngẫu nhiên 1 bộ trong danh sách lọc hiện tại', 'Equip random outfit')}">🎲</button>
         </div>
         <div id="w-outfit-grid" class="outfit-grid"></div>
         <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:10px">
-          <button id="w-unlock-all" class="btn-secondary ${wardrobe.allUnlocked ? 'hidden' : ''}" style="padding:8px 10px;font-size:12px;border-color:#f472b6;color:#fbcfe8">${tr('🎁 Mở Hết 200 Bộ', '🎁 Unlock All 200')}</button>
+          <button id="w-unlock-all" class="btn-secondary ${wardrobe.allUnlocked ? 'hidden' : ''}" style="padding:8px 10px;font-size:12px;border-color:#f472b6;color:#fbcfe8">${tr('🎁 Mở Hết', '🎁 Unlock All')}</button>
           <button id="w-default" class="btn-secondary" style="padding:8px 10px;font-size:12px">${tr('↺ Đồ Gốc', '↺ Default')}</button>
           <button id="m-wardrobe-close" class="btn-primary" style="flex:1;padding:8px 12px;font-size:13px">${tr('Xong (Esc)', 'Done (Esc)')}</button>
         </div>
@@ -129,14 +134,14 @@ export class WardrobeModal {
     const renderSubChips = () => {
       const isEn = getLanguage() === 'en';
       // Ensure subFilter belongs to current category (if not, fall back to 'all')
-      const validIds = subGroupsByCat[this.wardrobeCategory].map((g) => g.id);
+      const validIds = subGroups(this.wardrobeCategory).map((g) => g.id);
       if (!validIds.includes(this.wardrobeSubFilter)) {
         this.wardrobeSubFilter = 'all';
       }
-      chipRow.innerHTML = subGroupsByCat[this.wardrobeCategory]
+      chipRow.innerHTML = subGroups(this.wardrobeCategory)
         .map(
           (g) =>
-            `<button class="wardrobe-chip ${this.wardrobeSubFilter === g.id ? 'active' : ''}" data-sub="${g.id}">${isEn ? g.en : g.vi}</button>`
+            `<button class="wardrobe-chip ${this.wardrobeSubFilter === g.id ? 'active' : ''}" data-sub="${g.id}">${isEn ? g.en : g.vi} (${countOf(this.wardrobeCategory, g.id)})</button>`
         )
         .join('');
       chipRow.querySelectorAll('.wardrobe-chip').forEach((btn) => {

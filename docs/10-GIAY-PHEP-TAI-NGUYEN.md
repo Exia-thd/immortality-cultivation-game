@@ -5,13 +5,17 @@
 
 ## Kết luận
 
-**Chưa phát hành thương mại được.** Trong 53 nhân vật, 19 người có giấy phép rõ ràng cho phép dùng thương mại. 34 người còn lại cần thay mô hình, xin phép hoặc tìm lại nguồn. Tử Vi Nhi, nhân vật mặc định khi mở game, nằm trong nhóm phải thay.
+**Chưa phát hành thương mại được**, vì còn 18 nhân vật chưa rõ nguồn và 2 nhân vật chỉ cá nhân được kiếm tiền.
+
+14 nhân vật bị cấm đã **ngừng dùng** từ ngày 2026-12-28: không chọn được trong game và không nằm trong bản đóng gói. File mô hình và dữ liệu vẫn giữ trong dự án. Game còn 39 nhân vật, trong đó 19 người dùng thương mại được. Nhân vật mặc định là Thẩm Thủy Liên.
 
 Ngày 2026-12-28 đã đổi tên và mô tả các nhân vật mượn tên từ game, phim khác. Việc đó không giải quyết được phần hình dáng.
 
 Cách kiểm tra: đọc giấy phép ghi sẵn trong từng file `.vrm`; hỏi API công khai của Sketchfab cho ba mô hình còn link nguồn; đối chiếu `01-TongMonTruTinh/MODEL_ASSETS.md`.
 
-## Phải thay trước tiên
+## Đã ngừng dùng (14)
+
+Danh sách nằm ở `src/data/heroes/shelved.ts`, kèm nhân vật thay thế khi mở file lưu cũ. Khi đã có giấy phép hoặc mô hình mới, xóa dòng tương ứng là nhân vật trở lại. 124 bộ trang phục dùng chung các mô hình này cũng tạm ẩn, tủ đồ còn 76 bộ; những bộ đã mua vẫn được giữ trong file lưu.
 
 ### Giấy phép cấm dùng thương mại (7)
 
@@ -69,7 +73,6 @@ Chỉ **cá nhân** được kiếm tiền, công ty thì không:
 
 ## Thứ tự nên làm
 
-1. Đổi nhân vật mặc định sang một người trong nhóm 19, ví dụ Lâm Thanh Nguyệt hoặc Thẩm Thủy Liên.
-2. Thay 14 mô hình ở mục "Phải thay trước tiên". Mã nhân vật giữ nguyên thì file lưu cũ vẫn chạy.
-3. Tìm lại nguồn 18 mô hình. Mô hình nào không tìm ra thì thay.
-4. Kho code trên GitHub đang để **công khai** và chứa cả file gốc của các mô hình cấm phân phối lại, nên ai cũng tải được. Nên chuyển kho sang riêng tư trước, rồi mới tính việc gỡ file. Việc này nên làm sớm, không cần chờ ba bước trên.
+1. Kho code trên GitHub đang để **công khai** và chứa cả file gốc của các mô hình cấm phân phối lại, nên ai cũng tải được. Nên chuyển kho sang riêng tư trước, rồi mới tính việc gỡ file. Ngừng dùng trong game không giải quyết được việc này.
+2. Tìm lại nguồn 18 mô hình. Mô hình nào không tìm ra thì thay hoặc ngừng dùng.
+3. Tìm mô hình mới cho 14 nhân vật đã ngừng dùng, nếu muốn đưa họ trở lại.

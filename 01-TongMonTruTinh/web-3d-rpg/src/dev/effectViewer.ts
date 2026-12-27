@@ -176,7 +176,7 @@ function outline(area: HitArea): Array<[number, number]> {
 /** Starts a new game with a hero and opens the viewer in it. */
 export async function openEffectViewer(app: GameApp): Promise<EffectViewer> {
   while (app.mode !== 'title') await new Promise((r) => setTimeout(r, 200));
-  await app.session.startNewGame('TuViNhi', 'tu_la');
+  await app.session.startNewGame('ThuyTien', 'tu_la');
   app.quests.skipTutorialGating();
   const zone = new URLSearchParams(location.search).get('zone') ?? undefined;
   if (isValidZoneId(zone)) await app.zones.enterOpenZone(zone, 'tu_la');

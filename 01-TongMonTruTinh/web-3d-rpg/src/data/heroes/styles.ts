@@ -94,5 +94,5 @@ export function saveRosterMode(mode: RosterMode): void {
 }
 
 /** First hero offered to a new player, and companions that match a pure-style lead. */
-export const PURE_STARTER: HeroClassId = 'TuViNhi';
-export const PURE_SQUAD: readonly HeroClassId[] = ['NhamSu', 'CuuViHo', 'ThuyTien', 'KimonoKiem'];
+export const PURE_STARTER: HeroClassId = 'ThuyTien';
+export const PURE_SQUAD: readonly HeroClassId[] = ['NhamSu', 'CuuViHo', 'KimonoKiem'];

@@ -72,7 +72,7 @@ export class MetaSystem {
     this.app.vfx.spawnShockwave(this.app.playerPos, 4.5, 0xf472b6, 0.6);
     this.app.session.persistProgress();
     this.app.hud.refreshWardrobeModal(this.app.player, this.app.wardrobe);
-    this.app.hud.showToast(tr('🎁 Đã mở khóa toàn bộ 200 bộ Outfit miễn phí!', '🎁 Unlocked all 200 Outfits for free!'));
+    this.app.hud.showToast(tr('🎁 Đã mở khóa toàn bộ trang phục miễn phí!', '🎁 Unlocked all outfits for free!'));
   }
 
   handleSetLanguage(lang: 'vi' | 'en'): void {

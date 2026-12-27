@@ -14,15 +14,15 @@ import { hasSkillGlyph } from '../src/ui/skillIcons';
 
 describe('roster style filter', () => {
   it('tags every hero and filters by style', () => {
-    expect(Object.keys(HERO_STYLES).sort()).toEqual([...ALL_HERO_IDS].sort());
+    expect(Object.keys(HERO_STYLES).sort()).toEqual(Object.keys(HERO_CLASSES).sort());
     const pure = filterRoster(ALL_HERO_IDS, 'pure');
-    expect(pure.length).toBeGreaterThanOrEqual(12);
+    expect(pure.length).toBeGreaterThanOrEqual(10);
     expect(pure.every((id) => ['xianxia', 'wuxia'].includes(HERO_STYLES[id]))).toBe(true);
-    expect(filterRoster(ALL_HERO_IDS, 'all')).toHaveLength(53);
+    expect(filterRoster(ALL_HERO_IDS, 'all')).toHaveLength(ALL_HERO_IDS.length);
   });
 
   it('never hides the selected hero or the squad', () => {
-    expect(filterRoster(ALL_HERO_IDS, 'pure', ['HinataBikini'])).toContain('HinataBikini');
+    expect(filterRoster(ALL_HERO_IDS, 'pure', ['HaiYenHaNhat'])).toContain('HaiYenHaNhat');
   });
 
   it('starts new players pure and leaves returning players alone', () => {

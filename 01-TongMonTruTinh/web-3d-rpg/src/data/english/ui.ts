@@ -220,7 +220,7 @@ Linh Thạch|spirit stones
 Đang nạp tài nguyên...|Loading...
 18 đại vùng|18 regions
 9.999 bí cảnh|9,999 secret realms
-53 nhân vật|53 heroes
+{#} nhân vật|{#} heroes
 Cài Đặt|Settings
 Phím Tắt|Keys
 Điều Khiển Chiến Đấu & Tu Tiên|Controls
@@ -421,7 +421,7 @@ Nạp .VRM Cho {}|Load .VRM for {}
 Model Gốc|Default model
 Xác Nhận & Chiến Đấu (Esc)|Confirm (Esc)
 Quản Lý Lưu Tiến Trình (3 Ô Lưu + Tự Động Lưu Mỗi 30 Giây)|Saved games (3 slots, saved by itself every 30 seconds)
-Lưu trọn vẹn vị trí 3D, đại vùng, đội hình 4 nhân vật, trạng thái cả 53 nhân vật, cảnh giới, Điểm Truyền Tống & rương báu. Hỗ trợ xuất/nhập file|Keeps your place, party, all 53 heroes, realm, waypoints and chests. You can export and import a
+Lưu trọn vẹn vị trí 3D, đại vùng, đội hình 4 nhân vật, trạng thái mọi nhân vật, cảnh giới, Điểm Truyền Tống & rương báu. Hỗ trợ xuất/nhập file|Keeps your place, party, every hero, realm, waypoints and chests. You can export and import a
 để sao lưu ra máy.|file as a backup.
 Đóng (Esc)|Close (Esc)
 Ô LƯU #{}|SLOT #{}
@@ -705,12 +705,12 @@ Sổ Tu Luyện: nên làm gì, nhân vật, luyện đan, thành tựu, cách c
 Bản Đồ Lớn 18 Vùng & 9,999 Bí Cảnh (Phím M / N)|Large map: 18 regions and 9,999 floors (key M / N)
 Trang Bị (Phím I)|Gear (key I)
 Sổ Nhiệm Vụ (Phím J)|Quest log (key J)
-Đội Hình 53 Nhân Vật & Nạp .VRM (Phím U)|Party: 53 heroes, own .VRM models (key U)
-Tủ Đồ 200 Outfit Sexy & Tiên Hiệp (Phím O)|Wardrobe: 200 outfits (key O)
+Đội Hình {#} Nhân Vật & Nạp .VRM (Phím U)|Party: {#} heroes, own .VRM models (key U)
+Tủ Đồ (Phím O)|Wardrobe (key O)
 Nâng Cấp Skill · 8 Bí Kíp · Lò Ghép Chiêu (Phím K)|Skills: upgrades, 8 scrolls and the forge (key K)
 Màn Hình Chính · Chọn Nhân Vật|Title screen · Choose hero
 Cài đặt, lưu game|Settings, saved games
-Quay về Màn Hình Chính chọn 53 Nhân Vật|Back to the title screen to choose among 53 heroes
+Quay về Màn Hình Chính chọn {#} Nhân Vật|Back to the title screen to choose among {#} heroes
 Lưu / Tải 3 Ô Tiến Trình & Xuất JSON (Phím P)|Save / load 3 slots, export JSON (key P)
 Đột Phá Cảnh Giới & Cửa Hàng (Phím B)|Breakthrough and shop (key B)
 Đổi bầu trời Ngày / Hoàng Hôn / Đêm (Phím T)|Day / sunset / night (key T)

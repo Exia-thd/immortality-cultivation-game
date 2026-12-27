@@ -2,6 +2,7 @@ import { hasAnySavedProgress } from '../core/saveSystem';
 import { relabelKey } from '../core/keybinds';
 import { loadRosterMode, RosterMode } from '../data/heroes/styles';
 import { type InputGroup } from '../core/quest/questTypes';
+import { ALL_HERO_IDS } from '../core/genshinMechanics';
 import { GameLanguage, getLanguage } from '../core/i18n';
 import { EnglishLayer } from './englishLayer';
 import { OutfitWardrobeState } from '../core/outfitCatalog';
@@ -257,7 +258,7 @@ export class HudManager {
         <div class="title-header" style="display:flex;justify-content:space-between;align-items:flex-start;gap:14px">
           <div>
             <h1 id="title-h1">Đại Lục Thanh Vân</h1>
-            <p id="title-sub">18 đại vùng · 9.999 bí cảnh · 53 nhân vật</p>
+            <p id="title-sub">18 đại vùng · 9.999 bí cảnh · ${ALL_HERO_IDS.length} nhân vật</p>
           </div>
           <div style="display:flex;gap:8px;align-items:center">
             <button id="btn-title-settings" class="lang-pill">⚙️ Cài Đặt</button>
@@ -299,8 +300,8 @@ export class HudManager {
             <div class="preview-rune-ring-inner"></div>
             <div id="preview-load-icon" class="preview-load-icon">⚔️</div>
           </div>
-          <div id="preview-load-name" class="preview-load-name">Phượng Kim Hoàng</div>
-          <div id="preview-load-sub" class="preview-load-sub">Hỏa · Tiên Hiệp</div>
+          <div id="preview-load-name" class="preview-load-name">Thẩm Thủy Liên</div>
+          <div id="preview-load-sub" class="preview-load-sub">Thủy · Tiên Hiệp</div>
           <div class="preview-load-bar-track"><div class="preview-load-bar-fill"></div></div>
           <div id="preview-load-status" class="preview-load-status">✨ Đang triệu hồi ngoại hình 3D...</div>
         </div>
@@ -378,15 +379,15 @@ export class HudManager {
               <button id="btn-map-compass" class="icon-btn" data-key="M" title="Bản Đồ Lớn 18 Vùng & 9,999 Bí Cảnh (Phím M / N)">🗺️</button>
               <button id="btn-gear" class="icon-btn" data-key="I" title="Trang Bị (Phím I)">💠</button>
               <button id="btn-quest-log" class="icon-btn" data-key="J" title="Sổ Nhiệm Vụ (Phím J)">📖</button>
-              <button id="btn-squad" class="icon-btn" data-key="U" title="Đội Hình 53 Nhân Vật & Nạp .VRM (Phím U)">👥</button>
-              <button id="btn-wardrobe" class="icon-btn icon-btn-pink" data-key="O" title="Tủ Đồ 200 Outfit Sexy & Tiên Hiệp (Phím O)">👗</button>
+              <button id="btn-squad" class="icon-btn" data-key="U" title="Đội Hình ${ALL_HERO_IDS.length} Nhân Vật & Nạp .VRM (Phím U)">👥</button>
+              <button id="btn-wardrobe" class="icon-btn icon-btn-pink" data-key="O" title="Tủ Đồ (Phím O)">👗</button>
               <button id="btn-skill-forge" class="icon-btn icon-btn-accent" data-key="K" title="Nâng Cấp Skill · 8 Bí Kíp · Lò Ghép Chiêu (Phím K)">✨</button>
               <button id="btn-title-select" class="icon-btn icon-btn-gold" title="Màn Hình Chính · Chọn Nhân Vật">🏠</button>
               <button id="btn-menu-drawer" class="icon-btn" title="Cài đặt, lưu game">☰</button>
             </div>
             <div id="hud-menu-drawer" class="hud-menu-drawer hidden">
               <button id="btn-settings" class="drawer-btn">⚙️ Cài Đặt</button>
-              <button id="btn-return-title-drawer" class="drawer-btn" title="Quay về Màn Hình Chính chọn 53 Nhân Vật">🏠 Chọn Nhân Vật (Màn Chính)</button>
+              <button id="btn-return-title-drawer" class="drawer-btn" title="Quay về Màn Hình Chính chọn ${ALL_HERO_IDS.length} Nhân Vật">🏠 Chọn Nhân Vật (Màn Chính)</button>
               <button id="btn-save-mgr" class="drawer-btn" title="Lưu / Tải 3 Ô Tiến Trình & Xuất JSON (Phím P)">💾 Lưu Game (P)</button>
               <button id="btn-elder-shortcut" class="drawer-btn" title="Đột Phá Cảnh Giới & Cửa Hàng (Phím B)">⚡ Đột Phá (B)</button>
               <button id="btn-time-cycle" class="drawer-btn" title="Đổi bầu trời Ngày / Hoàng Hôn / Đêm (Phím T)">☀️ Bầu Trời (T)</button>
@@ -577,8 +578,8 @@ export class HudManager {
     const sub = this.root.querySelector('#title-sub');
     if (sub) {
       sub.textContent = isEn
-        ? '18 realms · 9,999 secret dungeons · 53 heroes'
-        : '18 đại vùng · 9.999 bí cảnh · 53 nhân vật';
+        ? `18 realms · 9,999 secret dungeons · ${ALL_HERO_IDS.length} heroes`
+        : `18 đại vùng · 9.999 bí cảnh · ${ALL_HERO_IDS.length} nhân vật`;
     }
     const diffHead = this.root.querySelector('#title-diff-heading');
     if (diffHead) diffHead.textContent = isEn ? 'Difficulty' : 'Độ khó';

@@ -1,3 +1,4 @@
+import { isShelved } from '../data/heroes/shelved';
 import { computeMaxHp, computeMaxMp } from './combatMath';
 import {
   ChargedSkillReleaseResult,
@@ -9,7 +10,7 @@ import {
   PlayerState,
 } from './types';
 
-export const ALL_HERO_IDS: readonly HeroClassId[] = [
+const EVERY_HERO_ID: readonly HeroClassId[] = [
   // ✨ 8 Nữ Hiệp Siêu Mẫu Chân Dài Mới Nhất (Batch 4 tinh tuyển) xếp ngay đầu!
   'HinataBikini',
   'RosalynxNuTuong',
@@ -69,6 +70,9 @@ export const ALL_HERO_IDS: readonly HeroClassId[] = [
   'HanPhucDao',
   'ChienGiapMa',
 ] as const;
+
+/** The heroes that can be played. */
+export const ALL_HERO_IDS: readonly HeroClassId[] = EVERY_HERO_ID.filter((id) => !isShelved(id));
 
 export const DEFAULT_SQUAD: readonly HeroClassId[] = ['KiemTu', 'PhapTu', 'NhamSu', 'LoiCo'] as const;
 

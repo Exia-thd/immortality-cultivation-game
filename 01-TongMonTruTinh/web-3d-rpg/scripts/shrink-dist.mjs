@@ -1,13 +1,14 @@
 /**
  * Makes the built game smaller: PNG pictures inside the models of `dist` become WebP, at most 2048 px wide, and the
  * face shapes (morph targets), which the game throws away while loading, are left out.
+ * Models of shelved heroes (src/data/heroes/shelved.ts) may not be published and are taken out of the build.
  * Only the build is changed; the models in `public` stay as they were made. Results are kept in node_modules/.cache,
  * so the next build takes seconds.
  *
  *   node scripts/shrink-dist.mjs [folder]     (default: dist/models)
  */
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { cpus } from 'node:os';
 import { join } from 'node:path';
 import sharp from 'sharp';
@@ -155,6 +156,22 @@ async function shrink(file) {
   writeGlb(file, json, Buffer.concat(parts));
   return [size, 20 + length];
 }
+
+/** The model files of the shelved heroes, as paths below the models folder. */
+function shelvedModels() {
+  const list = readFileSync('src/data/heroes/shelved.ts', 'utf8');
+  const manifest = readFileSync('src/data/assetManifest.ts', 'utf8');
+  return [...list.matchAll(/^ {2}(\w+): '\w+',/gm)].map(([, hero]) => {
+    const model = /modelKey: '(\w+)'/.exec(readFileSync(`src/data/heroes/${hero}.ts`, 'utf8'))?.[1];
+    const file = new RegExp(`\\b${model}: '/models/([^']+)'`).exec(manifest)?.[1];
+    if (!file) throw new Error(`No model file found for the shelved hero ${hero}`);
+    return file;
+  });
+}
+
+const shelved = shelvedModels();
+for (const file of shelved) rmSync(join(ROOT, file), { force: true });
+console.log(`${shelved.length} shelved models left out`);
 
 const files = readdirSync(ROOT, { recursive: true })
   .map((f) => join(ROOT, f))

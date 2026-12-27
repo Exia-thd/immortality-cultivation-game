@@ -19,7 +19,7 @@ Thư mục này chứa review toàn cảnh game `01-TongMonTruTinh/web-3d-rpg` v
 | [07-PHASE-7-CULTIVATION-SYSTEMS.md](07-PHASE-7-CULTIVATION-SYSTEMS.md) | Đã xong: hướng dẫn người mới, Sổ Tu Luyện, thuộc tính, luyện đan, nhật khóa, thành tựu | — |
 | [08-PHASE-8-EIGHTEEN-ZONES.md](08-PHASE-8-EIGHTEEN-ZONES.md) | Đã xong: 12 vùng mới (tổng 18), mỗi vùng một cơ chế, 36 chương Quyển Hai, 64.260 quest phụ | — |
 | [09-REVIEW-2026-12-28.md](09-REVIEW-2026-12-28.md) | Review tổng thể: kết quả chạy thử, 12 việc cần sửa, so với đối thủ, kế hoạch 5 đợt và kết quả triển khai | — |
-| [10-GIAY-PHEP-TAI-NGUYEN.md](10-GIAY-PHEP-TAI-NGUYEN.md) | Giấy phép từng mô hình nhân vật: 19 dùng được, 34 cần thay hoặc xin phép | — |
+| [10-GIAY-PHEP-TAI-NGUYEN.md](10-GIAY-PHEP-TAI-NGUYEN.md) | Giấy phép từng mô hình nhân vật: 19 dùng được, 14 đã ngừng dùng, 20 còn vướng | — |
 | [BENCHMARK-REFERENCE-GAMES.md](BENCHMARK-REFERENCE-GAMES.md) | Phân tích chi tiết 7 game tham khảo và bài học áp dụng | — |
 | [TECH-DEBT-INVENTORY.md](TECH-DEBT-INVENTORY.md) | Danh sách nợ kỹ thuật cụ thể theo file · dòng · severity | — |
 
@@ -40,6 +40,7 @@ Prompt copy-paste để chạy từng bước bằng Claude Code: [PROMPTS.md](P
 | 2026-12-20 | Giữ cả 53 hero mix style | [04-PHASE-4-VISUAL-UNIFY.md](04-PHASE-4-VISUAL-UNIFY.md) · Outfit Filter preset |
 | 2026-12-20 | Giữ cả 6 zone + 9,999 dungeon | [03-PHASE-3-MAP-REWORK.md](03-PHASE-3-MAP-REWORK.md) · rework quality |
 | 2026-12-20 | Thứ tự phase: 1 → 2 → 3 → 4 | — |
+| 2026-12-28 | Ngừng dùng 14 nhân vật có mô hình bị cấm, vẫn giữ file trong dự án | [10-GIAY-PHEP-TAI-NGUYEN.md](10-GIAY-PHEP-TAI-NGUYEN.md) |
 
 ## Lịch sử chỉnh sửa docs
 

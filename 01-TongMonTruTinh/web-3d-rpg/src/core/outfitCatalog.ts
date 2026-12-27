@@ -1,3 +1,5 @@
+import { HERO_CLASSES } from '../data/heroes';
+import { isShelved } from '../data/heroes/shelved';
 import { HeroClassId, HeroModelKey } from './types';
 
 export type OutfitCategory = 'sexy_beach' | 'fantasy_elegant';
@@ -342,7 +344,16 @@ function buildCatalog(): OutfitDefinition[] {
   return list;
 }
 
-export const OUTFIT_CATALOG: readonly OutfitDefinition[] = buildCatalog();
+const EVERY_OUTFIT: readonly OutfitDefinition[] = buildCatalog();
+/** Saves keep what was bought, even while its model is shelved. */
+const EVERY_OUTFIT_ID: ReadonlySet<string> = new Set(EVERY_OUTFIT.map((o) => o.id));
+
+const SHELVED_MODELS: ReadonlySet<HeroModelKey> = new Set(
+  Object.values(HERO_CLASSES).filter((h) => isShelved(h.id)).map((h) => h.modelKey)
+);
+
+/** An outfit is a whole model, so those of shelved heroes cannot be worn either. */
+export const OUTFIT_CATALOG: readonly OutfitDefinition[] = EVERY_OUTFIT.filter((o) => !SHELVED_MODELS.has(o.baseModelKey));
 
 const OUTFIT_BY_ID = new Map<string, OutfitDefinition>(OUTFIT_CATALOG.map((o) => [o.id, o]));
 
@@ -364,13 +375,13 @@ export function cloneWardrobeState(src?: Partial<OutfitWardrobeState> | null): O
   const unlocked = new Set<string>(base.unlockedIds);
   if (Array.isArray(src.unlockedIds)) {
     for (const id of src.unlockedIds) {
-      if (OUTFIT_BY_ID.has(id)) unlocked.add(id);
+      if (EVERY_OUTFIT_ID.has(id)) unlocked.add(id);
     }
   }
   const equipped: Partial<Record<HeroClassId, string>> = {};
   if (src.equippedByHero && typeof src.equippedByHero === 'object') {
     for (const [k, v] of Object.entries(src.equippedByHero)) {
-      if (typeof v === 'string' && OUTFIT_BY_ID.has(v)) {
+      if (typeof v === 'string' && EVERY_OUTFIT_ID.has(v)) {
         equipped[k as HeroClassId] = v;
       }
     }
