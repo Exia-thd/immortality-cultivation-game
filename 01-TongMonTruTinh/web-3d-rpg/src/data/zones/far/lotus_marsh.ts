@@ -21,9 +21,9 @@ export const LOTUS_MARSH: FarZoneSpec = {
   palette: {
     sky: { zenith: 0x5aa6c8, horizon: 0xdcecdc, tint: 0.5, sunGlow: 0xfff0c8 },
     fogDensity: 0.0017,
-    light: { sun: 0xfff3d8, sunIntensity: 2.2, ambientSky: 0xe0f3ec, ambientGround: 0x5a7348 },
+    light: { sun: 0xfff3d8, sunIntensity: 2.2, ambientSky: 0xe0f3ec, ambientGround: 0x5a7348, ambient: 0.62 },
     toon: { shadowTint: 0x8fa8c4, rim: 0xfff0d0 },
-    terrain: { ground: 0x5a9450, accent: 0xa8b088, cliff: 0x7b8272, meadow: 0x84ac58, shore: 0x8f9a5e, peak: 0xeaf5e6, road: 0xb5a57c, riverbed: 0x3f7a62 },
+    terrain: { albedo: 0.88, ground: 0x5a9450, accent: 0xa8b088, cliff: 0x7b8272, meadow: 0x84ac58, shore: 0x8f9a5e, peak: 0xeaf5e6, road: 0xb5a57c, riverbed: 0x3f7a62 },
     grass: { base: 0x5a8238, tip: 0xa8c862, accent: 0xf4b6cf },
     foliage: { tint: 0x8fc05a, tintAmount: 0.2, snow: 0 },
     particle: 0xffc4dc,

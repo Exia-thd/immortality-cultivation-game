@@ -164,6 +164,10 @@ export class VfxSystem {
     return this.motion.spawnWindStreak(...args);
   }
 
+  spawnGuideWind(...args: Parameters<MovementVfx['spawnGuideWind']>): void {
+    this.motion.spawnGuideWind(...args);
+  }
+
   spawnWaterRipple(...args: Parameters<MovementVfx['spawnWaterRipple']>): ReturnType<MovementVfx['spawnWaterRipple']> {
     return this.motion.spawnWaterRipple(...args);
   }

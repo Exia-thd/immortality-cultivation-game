@@ -36,3 +36,6 @@ TestResults/
 Thumbs.db
 desktop.ini
 *.log
+
+# Pictures of the dev capture tool
+01-TongMonTruTinh/web-3d-rpg/captures/

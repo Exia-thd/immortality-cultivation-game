@@ -137,6 +137,7 @@ const PREFAB_NOUN: Record<LandmarkPrefabId, L10n> = {
   nether_pagoda: { vi: 'Minh Tháp', en: 'Nether Pagoda' },
   crystal_crown: { vi: 'Tinh Quan', en: 'Crystal Crown' },
   prism_gate: { vi: 'Lăng Kính Môn', en: 'Prism Gate' },
+  golden_stairway: { vi: 'Kim Thê', en: 'Golden Stairway' },
   cloud_stairs: { vi: 'Vân Thê', en: 'Cloud Stairway' },
   star_orrery: { vi: 'Thiên Nghi', en: 'Star Orrery' },
   fallen_star: { vi: 'Vẫn Tinh', en: 'Fallen Star' },

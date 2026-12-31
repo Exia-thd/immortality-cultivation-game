@@ -416,6 +416,15 @@ export type TerrainPbrKey =
   | 'stone_tiles_02'
   | 'ganges_river_pebbles';
 
+/** Images of the ground layers of an open zone, in shader order: meadow, bare earth, rock, shore gravel. */
+export function getGroundLayerKeys(zoneId: OpenWorldRegionId): readonly TerrainPbrKey[] {
+  const own = getZoneTerrainPbrKey(zoneId);
+  const earth: TerrainPbrKey = own === 'forrest_ground_01' ? 'forest_ground_04' : 'forrest_ground_01';
+  const rock: TerrainPbrKey = own === 'rock_wall_02' ? 'rock_face_03' : 'rock_wall_02';
+  const shore: TerrainPbrKey = own === 'ganges_river_pebbles' ? 'aerial_grass_rock' : 'ganges_river_pebbles';
+  return [own, earth, rock, shore];
+}
+
 export function getZoneTerrainPbrKey(zoneId: OpenWorldRegionId): TerrainPbrKey {
   const far = farZone(zoneId);
   if (far) return far.ground;

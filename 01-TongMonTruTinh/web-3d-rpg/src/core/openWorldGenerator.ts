@@ -11,6 +11,9 @@ import { farRelief } from './farRelief';
 import { step } from './landNoise';
 import { generateWildSites, isBuildable, wildLandmark, type WildSite } from './wildSites';
 import type { CampSpec, LandmarkSpec, PathSpec, PoiKind } from '../data/zones/types';
+import { type CampStyle, planActivities, type SiteActivity } from './siteActivity';
+import { planTrials, type TrialKind } from './trials';
+import { getVistaTowers, type VistaTower } from './vistas';
 import {
   AltarBlueprint,
   ChestBlueprint,
@@ -156,6 +159,11 @@ export interface OpenZoneBlueprint extends DungeonBlueprint {
   elders: ElderPlacementSpec[];
   dungeonPortalPos: { x: number; z: number } | null;
   campChests: Array<{ chestId: string; guardIds: string[] }>;
+  /** Camps of the wilds that are awake, and how each one plays. */
+  camps: CampBlueprint[];
+  /** Cold ashes of the camps that sleep. */
+  ashes: Array<{ x: number; z: number; roll: number }>;
+  vistas: readonly VistaTower[];
   landmarks: LandmarkSpec[];
   pois: PoiBlueprint[];
   paths: readonly PathSpec[];
@@ -167,6 +175,15 @@ export interface PoiBlueprint {
   kind: PoiKind;
   x: number;
   z: number;
+  trial?: { kind: TrialKind; seed: number; sealed: boolean };
+}
+
+export interface CampBlueprint {
+  id: string;
+  style: CampStyle;
+  x: number;
+  z: number;
+  foes: string[];
 }
 
 /**
@@ -899,9 +916,10 @@ export function getWalkableSurfaceHeight(
   x: number,
   z: number,
   currentY: number,
-  islands: readonly FloatingIslandSpec[] = getZoneFloatingIslands(zoneId)
+  islands: readonly FloatingIslandSpec[] = getZoneFloatingIslands(zoneId),
+  ground = getZoneTerrainHeight(zoneId, x, z)
 ): number {
-  let surfaceY = getZoneTerrainHeight(zoneId, x, z);
+  let surfaceY = ground;
   for (const isl of islands) {
     const d = Math.hypot(x - isl.x, z - isl.z);
     if (d <= isl.radius * 0.96 && currentY >= isl.y - 1.35) {
@@ -920,6 +938,50 @@ const ALTAR_LABELS = {
 /** -1 near the camp and gates, 0 in the heartland, +1 in the wilds and around the World Boss, +2 on the far frontier. */
 const wildSiteCache = new Map<OpenWorldRegionId, readonly WildSite[]>();
 const wildLandmarkCache = new Map<OpenWorldRegionId, readonly LandmarkSpec[]>();
+
+const activityCache = new Map<OpenWorldRegionId, ReadonlyMap<string, SiteActivity>>();
+export function getSiteActivities(zoneId: OpenWorldRegionId): ReadonlyMap<string, SiteActivity> {
+  let plan = activityCache.get(zoneId);
+  if (!plan) activityCache.set(zoneId, (plan = planActivities(zoneId, getWildSites(zoneId))));
+  return plan;
+}
+
+/** Share of the trials that open only to someone who has used the zone's own art. */
+const SEALED_EVERY = 3;
+
+/** Gives every trial its kind, seals one in three, and puts what the seal asks for close by. */
+function placeTrials(zoneId: OpenWorldRegionId, pois: PoiBlueprint[]): void {
+  const trials = pois.filter((p) => p.kind === 'trial');
+  const plan = planTrials(trials);
+  const keys: PoiBlueprint[] = [];
+  let sealed = 0;
+  trials.forEach((p, i) => {
+    let lock = sealed * SEALED_EVERY < i + 1;
+    // The lava itself is the key in the Fire Valley; elsewhere the zone's node stands a short walk away.
+    if (lock && zoneId !== 'volcanic_basin') {
+      const at = nodeSpot(zoneId, p, pois);
+      if (at) keys.push({ id: `${p.id}-key`, kind: 'mechanic', ...at });
+      else lock = false;
+    }
+    if (lock) sealed++;
+    p.trial = { ...plan.get(p.id)!, sealed: lock };
+  });
+  pois.push(...keys);
+}
+
+function nodeSpot(zoneId: OpenWorldRegionId, from: { x: number; z: number }, busy: readonly PoiBlueprint[]): { x: number; z: number } | null {
+  const height = (x: number, z: number): number => getZoneTerrainHeight(zoneId, x, z);
+  for (const [r, drop] of [[46, 4.5], [54, 6], [62, 9], [40, 12]]) {
+    for (let k = 0; k < 14; k++) {
+      const a = (k / 14) * Math.PI * 2 + from.x;
+      const p = { x: Math.round(from.x + Math.cos(a) * r), z: Math.round(from.z + Math.sin(a) * r) };
+      if (Math.hypot(p.x, p.z) > OPEN_ZONE_PLAYABLE_RADIUS - 60 || Math.hypot(p.x, p.z) < 60) continue;
+      if (Math.hypot(p.x, p.z) < 900 && getZoneRiverDistance(zoneId, p.x, p.z) < 26) continue;
+      if (!busy.some((b) => Math.hypot(b.x - p.x, b.z - p.z) < 16) && isBuildable(height, p.x, p.z, 4, drop)) return p;
+    }
+  }
+  return null;
+}
 
 /** The sites of a zone's wilds, shared by the world, the map and the quests. */
 export function getWildSites(zoneId: OpenWorldRegionId): readonly WildSite[] {
@@ -1265,7 +1327,7 @@ export function generateOpenZoneBlueprint(
     const at = zoneId === 'volcanic_basin' && p.kind === 'mechanic' ? findTrenchFloor(p.x, p.z) : nudgeToDryLand(p.x, p.z, 0.9);
     if (!at) return;
     const id = `z-${zoneId}-poi-${i}`;
-    pois.push({ id, kind: p.kind, x: at.x, z: at.z });
+    pois.push({ id, kind: p.kind.startsWith('trial') ? 'trial' : p.kind, x: at.x, z: at.z });
     const danger = DANGER_SCALE[getDangerTier(zoneId, at.x, at.z)];
     if (p.kind === 'hidden_chest') {
       chests.push({
@@ -1333,6 +1395,9 @@ export function generateOpenZoneBlueprint(
     });
   };
   const sites = getWildSites(zoneId);
+  const activities = getSiteActivities(zoneId);
+  const camps: CampBlueprint[] = [];
+  const ashes: OpenZoneBlueprint['ashes'] = [];
   sites.forEach((site, i) => {
     const id = `z-${zoneId}-${site.id}`;
     const danger = DANGER_SCALE[getDangerTier(zoneId, site.x, site.z)];
@@ -1340,20 +1405,35 @@ export function generateOpenZoneBlueprint(
       landmarks.push(wildLandmark(zoneId, site, landmarks.length - layout.landmarks.length));
       return;
     }
-    if (site.kind === 'camp' || site.kind === 'gold_camp') {
+    const activity = activities.get(site.id)!;
+    if (activity === 'dormant') {
+      ashes.push({ x: site.x, z: site.z, roll: site.roll });
+      return;
+    }
+    if (activity === 'trial') {
+      pois.push({ id, kind: 'trial', x: site.x, z: site.z });
+      return;
+    }
+    if (activity !== 'other') {
       const gold = site.kind === 'gold_camp';
-      const count = gold ? 6 : 3 + Math.floor(site.roll * 3);
+      const count = gold ? 6 : Math.max(activity === 'feud' ? 4 : 3, 3 + Math.floor(site.roll * 3));
       const guardIds: string[] = [];
       for (let m = 0; m < count; m++) {
-        const a = (m / count) * Math.PI * 2 + site.roll * 6;
-        let d = 5 + (m % 2) * 2.2;
+        // Two sides of a feud face each other across the camp.
+        const a = activity === 'feud' ? site.roll * 6 + (m % 2) * Math.PI + (Math.floor(m / 2) - 0.5) * 0.5 : (m / count) * Math.PI * 2 + site.roll * 6;
+        let d = activity === 'nest' && m === 0 ? 1.5 : 5 + (m % 2) * 2.2;
         // The shore may reach the edge of a camp: step in until the ground is dry.
         while (d > 1 && getZoneTerrainHeight(zoneId, site.x + Math.cos(a) * d, site.z + Math.sin(a) * d) < WATER_LEVEL + 0.7) d -= 1;
         guardIds.push(`${id}-m${m}`);
-        spawn(`${id}-m${m}`, site.x + Math.cos(a) * d, site.z + Math.sin(a) * d, i + m, m === 0 && (gold || site.roll < 0.5));
+        spawn(`${id}-m${m}`, site.x + Math.cos(a) * d, site.z + Math.sin(a) * d, activity === 'feud' ? i + (m % 2) : i + m, m === 0 && (gold || activity === 'nest' || site.roll < 0.5));
+        const foe = enemySpawns[enemySpawns.length - 1];
+        if (activity === 'patrol' && m === 0) foe.patrolRadius = 13;
+        if (activity === 'ambush') foe.held = true;
+        if (activity === 'nest' && m === 0) Object.assign(foe, { bulk: 1.35, hpScale: foe.hpScale * 1.7, rewardScale: foe.rewardScale * 1.6 });
       }
-      // Two camps in five guard a cache; the others are just in the way.
-      if (gold || site.roll < 0.4) {
+      camps.push({ id, style: activity, x: site.x, z: site.z, foes: guardIds });
+      // A treasure is guarded and a bait needs something in it; of the other camps two in five have a cache.
+      if (gold || activity === 'hoard' || activity === 'ambush' || site.roll < 0.4) {
         chests.push({
           id: `${id}-chest`,
           label: gold ? `Rương Bảo Vật Hoang Dã · ${zone.name}` : 'Rương Trại Hoang',
@@ -1390,7 +1470,7 @@ export function generateOpenZoneBlueprint(
       });
       return;
     }
-    pois.push({ id, kind: site.kind, x: site.x, z: site.z });
+    pois.push({ id, kind: site.kind as PoiKind, x: site.x, z: site.z });
     if (site.kind === 'hidden_chest') {
       chests.push({
         id: `${id}-chest`,
@@ -1409,6 +1489,8 @@ export function generateOpenZoneBlueprint(
     }
   });
 
+  placeTrials(zoneId, pois);
+
   const dungeonPortalPos = zoneId === 'sanctuary' ? { x: 0, z: -20 } : null;
   const primaryElder = elders[0];
   const playerSpawn = zoneId === 'sanctuary' ? { x: 0, z: 12 } : { x: 0, z: 22 };
@@ -1426,6 +1508,9 @@ export function generateOpenZoneBlueprint(
     elders,
     dungeonPortalPos,
     campChests,
+    camps,
+    ashes,
+    vistas: getVistaTowers(zoneId),
     landmarks,
     villages,
     pois,

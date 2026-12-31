@@ -80,7 +80,7 @@ export function createSkyAtmosphere(accentHex: number): SkyAtmosphereSystem {
         // Same glow term as the fog, so a hazy mountain and the sky behind it always match.
         float glow = pow(max(dot(dir, atmoSun), 0.0), 7.0);
         vec3 sky = mix(uHorizon, uZenith, smoothstep(0.02, 0.55, elev));
-        sky = mix(sky, atmoGlow, glow * 0.6);
+        sky = mix(sky, atmoGlow, glow * 0.45);
         float cover = mix(1.0, uTint, smoothstep(0.03, 0.42, elev));
 
         vec2 skyUv = dir.xz / (elev + 0.28);

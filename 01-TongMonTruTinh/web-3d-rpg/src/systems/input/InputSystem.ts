@@ -67,6 +67,7 @@ export class InputSystem {
       weaponMount: () => app.avatar.toggleWeaponMount(),
       recenterCamera: () => app.cameraRig.recenterBehind(app.playerYaw),
       demonCore: () => app.gear.castCore(),
+      wind: () => app.guide.callWind(),
       timeOfDay: () => void app.zones.cycleTimeOfDay(),
       toggleHud: () => {
         const hidden = app.hud.toggleHudVisibility();

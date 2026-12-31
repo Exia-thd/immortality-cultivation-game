@@ -20,9 +20,9 @@ export const CRYSTAL_REALM: FarZoneSpec = {
   palette: {
     sky: { zenith: 0x6a6cd0, horizon: 0xe4d0f0, tint: 0.7, sunGlow: 0xffe4fa },
     fogDensity: 0.0012,
-    light: { sun: 0xfff0fc, sunIntensity: 2.3, ambientSky: 0xe0d4fa, ambientGround: 0x7a6a9c },
+    light: { sun: 0xfff0fc, sunIntensity: 2.3, ambientSky: 0xe0d4fa, ambientGround: 0x7a6a9c, ambient: 0.65 },
     toon: { shadowTint: 0x8c80dc, rim: 0xffdcff },
-    terrain: { ground: 0x9a8cc0, accent: 0xb4c4e4, cliff: 0x7c78b0, meadow: 0xa89cd0, shore: 0xc0b4dc, peak: 0xfaf0ff, road: 0xbcb0cc, riverbed: 0x7a8ccc },
+    terrain: { albedo: 0.88, ground: 0x9a8cc0, accent: 0xb4c4e4, cliff: 0x7c78b0, meadow: 0xa89cd0, shore: 0xc0b4dc, peak: 0xfaf0ff, road: 0xbcb0cc, riverbed: 0x7a8ccc },
     grass: { base: 0x5c5aa0, tip: 0xa8a4e8, accent: 0xff9ae8 },
     foliage: { tint: 0xb490f0, tintAmount: 0.6, snow: 0.15 },
     particle: 0xf0c8ff,

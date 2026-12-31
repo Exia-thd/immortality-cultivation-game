@@ -1,7 +1,7 @@
 import type { L10n } from '../../core/quest/questTypes';
 import type { FloatingIslandSpec, OpenWorldRegionId, PlateauSpec } from '../../core/openWorldGenerator';
 
-export type PoiKind = 'stele' | 'trial_lamps' | 'trial_rings' | 'rare_herb' | 'hidden_chest' | 'mechanic';
+export type PoiKind = 'stele' | 'trial_lamps' | 'trial_rings' | 'trial' | 'rare_herb' | 'hidden_chest' | 'mechanic';
 
 export interface CampSpec {
   x: number;
@@ -54,6 +54,7 @@ export type LandmarkPrefabId =
   | 'crystal_crown'
   | 'prism_gate'
   | 'cloud_stairs'
+  | 'golden_stairway'
   | 'star_orrery'
   | 'fallen_star'
   | 'heaven_gate'

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { TERRAIN_SEGMENTS, TERRAIN_STEP, TERRAIN_TILE } from '../../core/openWorldGenerator';
+import { castInLayers } from './sunCascades';
 import type { WorkQueue } from './workQueue';
 
 export const TERRAIN_CHUNK = TERRAIN_TILE;
@@ -13,12 +14,19 @@ const UV_METRES = 2000;
 export interface TerrainChunks {
   group: THREE.Group;
   update: (x: number, z: number) => void;
+  /** Marks the ground within `reach` of a point as changed, see `covered`. */
+  recut: (x: number, z: number, reach: number) => void;
+  /** Applies pending cuts; call once per frame. */
+  settle: () => void;
   dispose: () => void;
 }
 
 interface Chunk {
   mesh: THREE.Mesh | null;
   dropped: boolean;
+  dirty: boolean;
+  /** Own index, made when finer ground first covers a part of the tile. */
+  cut: THREE.BufferAttribute | null;
 }
 
 /** Ground of a zone in 500 m tiles that exist only around the player. */
@@ -29,6 +37,8 @@ export function createTerrainChunks(o: {
   /** Writes the vertex colour for a point into `out`. */
   color: (x: number, z: number, y: number, out: THREE.Color) => void;
   queue: WorkQueue;
+  /** Places drawn by finer ground; quads that lie wholly inside are left out here. */
+  covered: (x: number, z: number) => boolean;
 }): TerrainChunks {
   const group = new THREE.Group();
   group.name = 'TerrainChunks';
@@ -102,10 +112,43 @@ export function createTerrainChunks(o: {
     );
     const mesh = new THREE.Mesh(geo, o.material);
     mesh.receiveShadow = true;
+    // Hills shade the land behind them, but not the crisp layer: there the coarse grid would show.
+    mesh.castShadow = true;
+    castInLayers(mesh, [1, 2]);
     mesh.matrixAutoUpdate = false;
     chunk.mesh = mesh;
+    chunk.dirty = true;
     group.add(mesh);
   }
+
+  const cutTile = (cx: number, cz: number, chunk: Chunk): void => {
+    if (!chunk.mesh) return;
+    const x0 = -o.halfSize + cx * TERRAIN_CHUNK;
+    const z0 = -o.halfSize + cz * TERRAIN_CHUNK;
+    const side = SEGS + 1;
+    const hidden = new Uint8Array(side * side);
+    for (let j = 0; j < side; j++) for (let i = 0; i < side; i++) hidden[j * side + i] = o.covered(x0 + i * STEP, z0 + j * STEP) ? 1 : 0;
+    const geo = chunk.mesh.geometry;
+    if (!chunk.cut) {
+      if (!hidden.includes(1)) return;
+      chunk.cut = new THREE.BufferAttribute(new Uint16Array(index.length), 1);
+      chunk.cut.setUsage(THREE.DynamicDrawUsage);
+      geo.setIndex(chunk.cut);
+    }
+    const out = chunk.cut.array as Uint16Array;
+    let k = 0;
+    for (let j = 0; j < SEGS; j++) {
+      for (let i = 0; i < SEGS; i++) {
+        const a = j * side + i;
+        const c = a + side;
+        if (hidden[a] && hidden[a + 1] && hidden[c] && hidden[c + 1]) continue;
+        out.set([a, c, a + 1, c, c + 1, a + 1], k);
+        k += 6;
+      }
+    }
+    chunk.cut.needsUpdate = true;
+    geo.setDrawRange(0, k);
+  };
 
   const reach = (cx: number, cz: number, x: number, z: number): number => {
     const x0 = -o.halfSize + cx * TERRAIN_CHUNK;
@@ -117,8 +160,8 @@ export function createTerrainChunks(o: {
     chunk.dropped = true;
     if (!chunk.mesh) return;
     group.remove(chunk.mesh);
-    // The index is shared by every tile; detach it so disposing one tile leaves the others alone.
-    chunk.mesh.geometry.setIndex(null);
+    // The shared index serves every tile; detach it so disposing one tile leaves the others alone.
+    if (!chunk.cut) chunk.mesh.geometry.setIndex(null);
     chunk.mesh.geometry.dispose();
   };
 
@@ -140,9 +183,19 @@ export function createTerrainChunks(o: {
       }
       wanted.sort((a, b) => a.d - b.d);
       for (const w of wanted) {
-        const chunk: Chunk = { mesh: null, dropped: false };
+        const chunk: Chunk = { mesh: null, dropped: false, dirty: false, cut: null };
         chunks.set(w.cx * 100 + w.cz, chunk);
         o.queue.add(build(w.cx, w.cz, chunk), () => chunk.dropped);
+      }
+    },
+    recut: (x, z, reachM) => {
+      for (const [key, chunk] of chunks) if (reach(Math.floor(key / 100), key % 100, x, z) <= reachM) chunk.dirty = true;
+    },
+    settle: () => {
+      for (const [key, chunk] of chunks) {
+        if (!chunk.dirty || !chunk.mesh) continue;
+        chunk.dirty = false;
+        cutTile(Math.floor(key / 100), key % 100, chunk);
       }
     },
     dispose: () => {

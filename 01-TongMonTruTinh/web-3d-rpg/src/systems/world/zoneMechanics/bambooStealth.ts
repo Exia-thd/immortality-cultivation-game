@@ -5,6 +5,8 @@ import type { EnemyEntity } from '../../../game/enemyController';
 import { flatDist, MechanicContext, MechanicWidget, nodePosition, ZoneMechanic } from './types';
 
 const STALKS = 46;
+/** How long the calm of a thicket stays with whoever hid in it: enough to walk back to a sealed gate. */
+const CALM_TIME = 120;
 
 /** Ẩn Thân Trúc Lâm: thickets hide the player, sentries see in cones, unnoticed strikes hit 2.5 times as hard. */
 export class BambooStealthMechanic implements ZoneMechanic {
@@ -12,6 +14,7 @@ export class BambooStealthMechanic implements ZoneMechanic {
   private readonly meshes: THREE.InstancedMesh[] = [];
   private exposed = 0;
   private hidden = false;
+  private calm = 0;
 
   constructor(private readonly ctx: MechanicContext) {
     this.thickets = ctx.nodes.map((n) => nodePosition(ctx, n));
@@ -47,10 +50,15 @@ export class BambooStealthMechanic implements ZoneMechanic {
     const pos = this.ctx.app.playerPos;
     const inside = this.thickets.some((t) => flatDist(pos, t) < THICKET_RADIUS && Math.abs(pos.y - t.y) < 4);
     this.hidden = inside && this.exposed <= 0;
+    this.calm = this.hidden ? CALM_TIME : Math.max(0, this.calm - dt);
   }
 
   isHidden(): boolean {
     return this.hidden;
+  }
+
+  attuned(): boolean {
+    return this.calm > 0;
   }
 
   detect(enemy: EnemyEntity, dist: number): boolean {

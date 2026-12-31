@@ -42,7 +42,7 @@ vec4 atmoHaze( vec3 world, vec3 hazeColor, float density ) {
   float tau = max( 0.0, d - 35.0 ) * density * ( 0.42 + 0.62 * min( low, 1.8 ) );
   float amount = min( 1.0 - exp( - tau ), 0.94 );
   float glow = pow( max( dot( ray / max( d, 0.001 ), atmoSun ), 0.0 ), 7.0 );
-  return vec4( mix( hazeColor, atmoGlow, glow * 0.6 ), amount );
+  return vec4( mix( hazeColor, atmoGlow, glow * 0.45 ), amount );
 }
 `;
 
@@ -54,7 +54,65 @@ uniform vec3 toonAmbient;
 uniform vec3 toonRim;
 `;
 
+/**
+ * GLSL: shadow of the sun from three nested maps, sharpest first. Each layer fades into the next over
+ * the outer part of its box, and the last one fades out.
+ */
+const CASCADE_GLSL = /* glsl */ `
+#if defined( USE_SHADOWMAP ) && NUM_DIR_LIGHT_SHADOWS == 3
+float sunLayerEdge( const in vec4 c ) {
+  vec2 d = abs( c.xy / c.w - 0.5 ) * 2.0;
+  return smoothstep( 0.84, 0.97, max( d.x, d.y ) );
+}
+float sunLayer0() {
+  return getShadow( directionalShadowMap[ 0 ], directionalLightShadows[ 0 ].shadowMapSize, directionalLightShadows[ 0 ].shadowIntensity, directionalLightShadows[ 0 ].shadowBias, directionalLightShadows[ 0 ].shadowRadius, vDirectionalShadowCoord[ 0 ] );
+}
+float sunLayer1() {
+  return getShadow( directionalShadowMap[ 1 ], directionalLightShadows[ 1 ].shadowMapSize, directionalLightShadows[ 1 ].shadowIntensity, directionalLightShadows[ 1 ].shadowBias, directionalLightShadows[ 1 ].shadowRadius, vDirectionalShadowCoord[ 1 ] );
+}
+float sunLayer2() {
+  return getShadow( directionalShadowMap[ 2 ], directionalLightShadows[ 2 ].shadowMapSize, directionalLightShadows[ 2 ].shadowIntensity, directionalLightShadows[ 2 ].shadowBias, directionalLightShadows[ 2 ].shadowRadius, vDirectionalShadowCoord[ 2 ] );
+}
+float sunCascadeShadow() {
+  float e0 = sunLayerEdge( vDirectionalShadowCoord[ 0 ] );
+  if ( e0 <= 0.0 ) return sunLayer0();
+  float e1 = sunLayerEdge( vDirectionalShadowCoord[ 1 ] );
+  float wide;
+  if ( e1 <= 0.0 ) wide = sunLayer1();
+  else {
+    float e2 = sunLayerEdge( vDirectionalShadowCoord[ 2 ] );
+    float last = e2 >= 1.0 ? 1.0 : mix( sunLayer2(), 1.0, e2 );
+    wide = e1 >= 1.0 ? last : mix( sunLayer1(), last, e1 );
+  }
+  return e0 >= 1.0 ? wide : mix( sunLayer0(), wide, e0 );
+}
+#endif
+`;
+
 let installed = false;
+
+/** Open zones cast three sun shadows for one shining sun (see SunCascades); caves have one and keep the stock code. */
+function installSunCascades(): void {
+  THREE.ShaderChunk.shadowmap_pars_fragment += CASCADE_GLSL;
+  const src = THREE.ShaderChunk.lights_fragment_begin;
+  const block = /(directionalLightShadow = directionalLightShadows\[ i \];\s*)(directLight\.color \*=[^;]+;)(\s*#endif\s*)(RE_Direct\([^;]+;)/;
+  if (!block.test(src)) throw new Error('Shader chunk lights_fragment_begin changed upstream: sun shadow block not found');
+  THREE.ShaderChunk.lights_fragment_begin = src.replace(
+    block,
+    (_all, pick: string, stock: string, end: string, shade: string) => `${pick}
+		#if NUM_DIR_LIGHT_SHADOWS == 3
+			#if UNROLLED_LOOP_INDEX == 0
+				directLight.color *= receiveShadow ? sunCascadeShadow() : 1.0;
+			#endif
+		#else
+			${stock}
+		#endif
+		${end}
+		#if ! ( NUM_DIR_LIGHT_SHADOWS == 3 && UNROLLED_LOOP_INDEX > 0 )
+			${shade}
+		#endif`
+  );
+}
 
 function patch(chunk: keyof typeof THREE.ShaderChunk, find: string, replace: string): void {
   const src = THREE.ShaderChunk[chunk];
@@ -90,6 +148,8 @@ export function installAtmosphere(): void {
 	#endif
 	gl_FragColor.rgb = mix( gl_FragColor.rgb, hazeCol, fogFactor );`
   );
+
+  installSunCascades();
 
   // --- Shared light ramp -------------------------------------------------------------------------
   chunks.lights_physical_pars_fragment =
@@ -203,7 +263,7 @@ export function resolveAtmosphere(p: ZonePalette, time: SkyTime, tribulation: nu
   out.shadowTint.setHex(p.toon.shadowTint);
   out.tint = p.sky.tint;
   out.sunIntensity = p.light.sunIntensity;
-  out.ambientIntensity = 1;
+  out.ambientIntensity = p.light.ambient;
   const shift = TIME_OF_DAY[time];
   if (shift) {
     out.zenith.lerp(tmp.setHex(shift.zenith), shift.mix);
@@ -213,7 +273,8 @@ export function resolveAtmosphere(p: ZonePalette, time: SkyTime, tribulation: nu
     out.rim.setHex(shift.rim);
     out.tint = Math.max(p.sky.tint * 0.9, shift.tint);
     out.sunIntensity *= shift.sunScale;
-    out.ambientIntensity = shift.ambientScale;
+    // Nights stay readable: deep shadows are for the day.
+    out.ambientIntensity = shift.ambientScale * (time === 'night' ? 1 : p.light.ambient);
   }
   if (tribulation > 0.01) {
     out.zenith.lerp(tmp.setHex(0x0a0f24), tribulation * 0.8);
@@ -240,7 +301,7 @@ export function applyOutdoorAtmosphere(state: AtmosphereState, sunDir: THREE.Vec
   tmp.toArray(shared.atmoGlow);
   shared.atmoParams[0] = 1;
   shared.atmoParams[3] = snow;
-  setToonLight(state.shadowTint, state.rim, 0.56 * state.ambientIntensity);
+  setToonLight(state.shadowTint, state.rim, 0.56 * Math.max(state.ambientIntensity, 0.46) ** 0.4);
 }
 
 /** Caves and halls: plain distance fog, no height fog, no snow. */

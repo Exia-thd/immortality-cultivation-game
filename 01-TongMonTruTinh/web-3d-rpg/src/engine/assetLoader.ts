@@ -20,7 +20,11 @@ import {
   type SceneryModelKey,
   SCENERY_PATHS,
   type TerrainPbrKey,
+  getGroundLayerKeys,
 } from '../data/assetManifest';
+import type { OpenWorldRegionId } from '../core/openWorldGenerator';
+import { packGroundLayers } from './world/groundLayers';
+import { applyStonePaint } from './world/stonePaint';
 import {
   VRM_HUMAN_TO_MIXAMO,
   type MixamoRestPoseData,
@@ -375,6 +379,19 @@ function decimateScan(mesh: THREE.Mesh, mats: readonly THREE.Material[], isPlant
   mesh.geometry = clusterDecimate(mesh.geometry, isPlant ? 320 : 34);
 }
 
+/** Gives every material of a rock, or only the one called `only`, the stone colour of the zone. */
+function paintStones(rock: THREE.Object3D, only?: string): void {
+  const seen = new Set<THREE.Material>();
+  rock.traverse((o) => {
+    const { material } = o as THREE.Mesh;
+    for (const m of Array.isArray(material) ? material : material ? [material] : []) {
+      if (seen.has(m) || (only && m.name !== only)) continue;
+      seen.add(m);
+      applyStonePaint(m);
+    }
+  });
+}
+
 export class AssetLibrary {
   private readonly gltfLoader = new GLTFLoader();
   private readonly fbxLoader = new FBXLoader();
@@ -390,6 +407,8 @@ export class AssetLibrary {
   private readonly sceneryCache = new Map<SceneryModelKey, THREE.Group>();
   private readonly sceneryInflight = new Map<SceneryModelKey, Promise<void>>();
   private readonly terrainPbrCache = new Map<TerrainPbrKey, TerrainPbrSet>();
+  private readonly imageLoader = new THREE.ImageLoader();
+  private groundLayers: { zoneId: OpenWorldRegionId; texture: THREE.DataArrayTexture } | null = null;
   private readonly hdriCache = new Map<'day' | 'sunset' | 'night', HdriEnvSet>();
   private readonly sharedAnims = new Map<SharedAnimKey, SharedAnimData>();
 
@@ -473,6 +492,7 @@ export class AssetLibrary {
             key === 'Flowers' ||
             key === 'Grass';
           this.preparePropScene(gltf.scene, isFoliage);
+          if (key.startsWith('Rock_')) paintStones(gltf.scene, 'Rock');
           this.natureCache.set(key, gltf.scene);
         } catch (err) {
           console.warn(`[AssetLibrary] Failed nature prop "${key}":`, err);
@@ -570,6 +590,7 @@ export class AssetLibrary {
             this.compactPhotogrammetrySet(k, gltf.scene);
           }
           this.preparePropScene(gltf.scene, isFoliageScenery, isPhotogrammetry ? 1024 : 512, weatherMode, isPhotogrammetry);
+          if (/^Ph(Rock|Boulder)/.test(k)) paintStones(gltf.scene);
           this.sceneryCache.set(k, gltf.scene);
         } catch (err) {
           console.warn(`[AssetLibrary] Failed scenery "${k}":`, err);
@@ -621,6 +642,26 @@ export class AssetLibrary {
       console.warn(`[AssetLibrary] Failed terrain PBR "${key}":`, err);
       return null;
     }
+  }
+
+  /** Packs the ground images of a zone into one array texture; only the last zone's stays loaded. */
+  async loadGroundLayers(zoneId: OpenWorldRegionId): Promise<void> {
+    if (this.groundLayers?.zoneId === zoneId) return;
+    const images = await Promise.all(
+      getGroundLayerKeys(zoneId).map((key) =>
+        Promise.all(['diff', 'nor', 'rough'].map((part) => this.imageLoader.loadAsync(`/textures/terrain/${key}_${part}.jpg`)))
+      )
+    ).catch((err: unknown) => {
+      console.warn(`[AssetLibrary] Failed ground layers of "${zoneId}":`, err);
+      return null;
+    });
+    if (!images) return;
+    this.groundLayers?.texture.dispose();
+    this.groundLayers = { zoneId, texture: packGroundLayers(images) };
+  }
+
+  getGroundLayers(zoneId: OpenWorldRegionId): THREE.DataArrayTexture | null {
+    return this.groundLayers?.zoneId === zoneId ? this.groundLayers.texture : null;
   }
 
   getTerrainPbrSet(key: TerrainPbrKey): TerrainPbrSet | null {

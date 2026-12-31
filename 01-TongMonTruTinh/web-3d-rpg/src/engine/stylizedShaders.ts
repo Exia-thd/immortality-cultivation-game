@@ -150,6 +150,8 @@ export interface TerrainPaletteUniforms {
   peakHex: number;
   waterLevel: number;
   hasWater: boolean;
+  /** Final brightness of the ground, 1 when absent. */
+  albedo?: number;
   /** Metres by which the pale summit colour starts higher in the wilds, where whole plains lie high. */
   wildPeakLift?: number;
   trail?: { mask: THREE.Texture; colorHex: number; worldSize: number };
@@ -277,6 +279,7 @@ export function applySlopeTerrainShader(
             diffuseColor.rgb = mix(diffuseColor.rgb, uShoreColor * 0.86, shoreBand * 0.52 * (1.0 - cliffMask));
             diffuseColor.rgb *= mix(1.0, 0.62, wetEdge * 0.78);
           }
+          diffuseColor.rgb *= ${(palette.albedo ?? 1).toFixed(3)};
         }
         `
       );
@@ -284,7 +287,7 @@ export function applySlopeTerrainShader(
 
   material.defines = { ...material.defines, NO_SNOW: '' };
   material.customProgramCacheKey = () =>
-    `zone-terrain-${trail ? 't' : ''}-${palette.cliffHex}-${palette.meadowHex}-${palette.hasWater ? 1 : 0}-${palette.wildPeakLift ?? 0}`;
+    `zone-terrain-${trail ? 't' : ''}-${palette.albedo ?? 1}-${palette.cliffHex}-${palette.meadowHex}-${palette.hasWater ? 1 : 0}-${palette.wildPeakLift ?? 0}`;
   material.needsUpdate = true;
 }
 

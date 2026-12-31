@@ -28,6 +28,11 @@ export class CameraSystem {
 
   closeModalAndResume(relock = true): void {
     this.app.hud.closeModal();
+    // Closing the defeat window any other way than by its button would leave the hero lying there for good.
+    if (this.app.mode === 'playing' && this.app.player.hp <= 0) {
+      void this.app.session.respawnAtHub();
+      return;
+    }
     if (relock && this.app.mode === 'playing' && this.app.cameraRig.controlMode === 'auto_lock') {
       this.app.cameraRig.markPendingRelock();
       this.app.cameraRig.requestLock();

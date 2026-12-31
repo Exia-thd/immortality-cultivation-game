@@ -21,9 +21,9 @@ export const STARFALL_PLAIN: FarZoneSpec = {
   palette: {
     sky: { zenith: 0x141a4c, horizon: 0x6a78b8, tint: 0.92, sunGlow: 0xc8d4ff },
     fogDensity: 0.0012,
-    light: { sun: 0xd8e0ff, sunIntensity: 2, ambientSky: 0x94a0e0, ambientGround: 0x3a3c6c },
+    light: { sun: 0xd8e0ff, sunIntensity: 2, ambientSky: 0x94a0e0, ambientGround: 0x3a3c6c, ambient: 0.9 },
     toon: { shadowTint: 0x6468c8, rim: 0xc8d8ff },
-    terrain: { ground: 0x4c5690, accent: 0x7c84b4, cliff: 0x4a4e80, meadow: 0x5a6aa8, shore: 0x7a88c0, peak: 0xc4ccf0, road: 0x8c94bc, riverbed: 0x3a4c98 },
+    terrain: { albedo: 1, ground: 0x4c5690, accent: 0x7c84b4, cliff: 0x4a4e80, meadow: 0x5a6aa8, shore: 0x7a88c0, peak: 0xc4ccf0, road: 0x8c94bc, riverbed: 0x3a4c98 },
     grass: { base: 0x2c3a74, tip: 0x7c94e0, accent: 0xf0e4a0 },
     foliage: { tint: 0x5a70c8, tintAmount: 0.65, snow: 0.2 },
     particle: 0xfff4c0,

@@ -96,6 +96,11 @@ function playTab(i: SettingsWindowInput): HTMLElement[] {
       onOff(i.settings.parryAssist, (parryAssist) => i.onChange({ parryAssist }))
     ),
     line(tr('Số sát thương', 'Damage numbers'), tr('Tắt thì chỉ còn chí mạng, hồi máu và phản ứng.', 'Off leaves only crits, healing and reactions.'), onOff(i.settings.damageNumbers, (damageNumbers) => i.onChange({ damageNumbers }))),
+    line(
+      tr('Mũi tên mục tiêu', 'Objective arrow'),
+      tr('Tự động: chỉ hiện ở chương đầu và trong Bí Cảnh. Lúc nào cũng gọi gió [N] chỉ đường được.', 'Auto: only in the first chapter and the Secret Realm. You can always call the wind [N] to show the way.'),
+      choice(i.settings.guideArrow, [['auto', tr('Tự động', 'Auto')], ['on', tr('Bật', 'On')], ['off', tr('Tắt', 'Off')]], (guideArrow) => i.onChange({ guideArrow }))
+    ),
     line(tr('Độ nhạy chuột', 'Mouse sensitivity'), '', choice(i.sensitivity, [['low', tr('Thấp', 'Low')], ['medium', tr('Vừa', 'Medium')], ['high', tr('Cao', 'High')]], i.onSensitivity)),
     line(tr('Đảo trục dọc', 'Invert vertical look'), '', onOff(i.settings.invertY, (invertY) => i.onChange({ invertY }))),
     line(
@@ -143,6 +148,7 @@ const KEY_GROUPS: ReadonlyArray<{ name: L10n; keys: ReadonlyArray<readonly [code
       ['KeyE', t('Tương tác', 'Interact')], ['Tab', t('Sổ Tu Luyện', 'Cultivation Book')], ['KeyM', t('Bản đồ', 'Map')], ['KeyJ', t('Nhiệm vụ', 'Quests')],
       ['KeyI', t('Trang bị', 'Gear')], ['KeyK', t('Nâng kỹ năng', 'Skills')], ['KeyU', t('Đội hình', 'Squad')], ['KeyO', t('Trang phục', 'Outfits')],
       ['KeyB', t('Đột phá', 'Breakthrough')], ['KeyP', t('Lưu game', 'Saves')], ['KeyT', t('Đổi giờ trời', 'Time of day')], ['KeyH', t('Ẩn giao diện', 'Hide interface')],
+      ['KeyN', t('Gọi gió dẫn đường', 'Guiding wind')],
     ],
   },
 ];
@@ -194,7 +200,7 @@ const PAD_LINES: ReadonlyArray<readonly [string, L10n]> = [
   ['RB + X / Y / B', t('Kỹ năng 1 / 2 / 3', 'Skill 1 / 2 / 3')], ['RB + A', t('Tuyệt kỹ', 'Ultimate')], ['RB + ↑', t('Uống đan', 'Drink pill')],
   ['RB + ←', t('Hóa hình đao', 'Blade form')], ['RB + ↓', t('Yêu hạch', 'Demon core')], ['↑ → ↓ ←', t('Đổi nhân vật 1–4', 'Hero 1–4')],
   ['L3', t('Ngự phong', 'Fly')], ['R3', t('Khóa mục tiêu', 'Lock on')], ['Start', t('Sổ Tu Luyện', 'Cultivation Book')], ['Back', t('Bản đồ', 'Map')],
-  ['RB + Back', t('Nhiệm vụ', 'Quests')], ['RB + Start', t('Lưu game', 'Saves')],
+  ['RB + Back', t('Nhiệm vụ', 'Quests')], ['RB + Start', t('Lưu game', 'Saves')], ['RB + R3', t('Gọi gió dẫn đường', 'Guiding wind')],
 ];
 
 function padTab(): HTMLElement[] {

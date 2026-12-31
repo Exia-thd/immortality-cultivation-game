@@ -23,7 +23,8 @@ export class LocomotionSystem {
     this.app.playerAnimator?.cancelOneShot();
     this.app.dashTimer = 0;
 
-    const res = triggerJumpOrSoar(this.app.qinggong);
+    const res = triggerJumpOrSoar(this.app.qinggong, this.app.vistas.mayFly());
+    if (res.action === 'no_flight') this.app.vistas.explainFlight();
     if (res.action === 'water_leap') {
       this.app.playerAnimator?.playOnce('jump', 0.44, 1.38, 0.05);
       const wY = this.app.world.waterLevel ?? this.app.playerPos.y;
@@ -49,6 +50,10 @@ export class LocomotionSystem {
 
   handleToggleSoarKey(): void {
     if (this.app.player.hp <= 0 || !this.app.world || !this.app.quests.requireInput('mastery')) return;
+    if (this.app.qinggong.mode !== 'soar' && !this.app.vistas.mayFly()) {
+      this.app.vistas.explainFlight();
+      return;
+    }
     this.app.playerAnimator?.cancelOneShot();
     this.app.dashTimer = 0;
 

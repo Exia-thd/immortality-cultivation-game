@@ -1,6 +1,7 @@
 import { computeMaxHp, computeMaxMp } from './combatMath';
 import { MAX_MAP_ID } from './dungeonGenerator';
 import { buildDefaultSquadFor, isValidHeroClassId } from './genshinMechanics';
+import { createExplore, exploreOfOldSave, sanitizeExplore } from './exploration';
 import { createDungeonProgress, sanitizeDungeonProgress } from './dungeonRun';
 import { createEquipment, sanitizeEquipment } from './equipment';
 import { sanitizeCultivation } from './cultivation/save';
@@ -241,11 +242,13 @@ export function createNewGameProgress(lockedHeroes: HeroClassId[] = []): QuestPr
     dungeon: createDungeonProgress(),
     daoFruits: [],
     cultivation: createCultivation(),
+    explore: createExplore(),
   };
 }
 
 export function migrateProgressFromV2(save: SaveDataV2): QuestProgressState {
   const progress = createNewGameProgress();
+  progress.explore = exploreOfOldSave(save.unlockedWaypoints, save.player.currentZoneId);
   if (save.player.level >= VETERAN_LEVEL) {
     progress.unlockedInputs = [...ALL_INPUT_GROUPS];
     progress.cultivation = sanitizeCultivation(undefined, true);
@@ -339,11 +342,13 @@ export function deserializeSaveV3(raw: string | null, fallbackSlot: SaveSlotId =
     const isV3 = parsed.version === 3;
     const base = deserializeSaveV2(isV3 ? JSON.stringify({ ...parsed, version: 2 }) : raw, fallbackSlot);
     if (!base) return null;
-    return {
-      ...base,
-      version: 3,
-      progress: isV3 ? sanitizeQuestProgress(parsed.progress) : migrateProgressFromV2(base),
-    };
+    if (!isV3) return { ...base, version: 3, progress: migrateProgressFromV2(base) };
+    const progress = sanitizeQuestProgress(parsed.progress);
+    // Saves made before towers and flight rights keep everything they could already do.
+    progress.explore =
+      sanitizeExplore(isPlainRecord(parsed.progress) ? parsed.progress.explore : undefined) ??
+      exploreOfOldSave(base.unlockedWaypoints, base.player.currentZoneId);
+    return { ...base, version: 3, progress };
   } catch {
     return null;
   }

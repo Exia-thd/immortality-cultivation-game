@@ -7,6 +7,7 @@ import { getZoneVillagers } from '../data/quests/village/villagers';
 import { disposeSkeletons } from '../engine/disposal';
 import { mergeRigidParts } from '../engine/world/staticBatcher';
 import { tr } from '../core/i18n';
+import { getZoneSurfaceHeight } from '../core/groundDetail';
 import { getZoneTerrainHeight, OpenWorldRegionId, WATER_LEVEL } from '../core/openWorldGenerator';
 import { ENCOUNTER_NPC_ID, ESCORT_NPC_ID, getZoneNpcs, HERB_NODES, HERB_RESPAWN_SECONDS, NpcPlacementSpec, NPCS } from '../data/quests/npcs';
 import { ENCOUNTER_QUEST_ID, ESCORT_DESTINATION, ESCORT_QUEST_ID } from '../data/quests/quests';
@@ -390,7 +391,10 @@ export class QuestWorld {
       const d = Math.hypot(sp.x - x, sp.z - z);
       if (d < baseDist) [base, baseDist] = [sp, d];
     }
-    return base && kind ? { ...base, kind, modelKeyOverride: undefined } : base;
+    if (!base) return null;
+    // Called to a camp that sleeps or lies in ambush, they come openly and as ordinary demons.
+    const plain = { ...base, held: undefined, bulk: undefined, patrolRadius: undefined };
+    return kind ? { ...plain, kind, modelKeyOverride: undefined } : plain;
   }
 
   /** While a hunt is on, its camp never stays empty: the next pack walks in from the edge. */
@@ -585,7 +589,7 @@ export class QuestWorld {
   }
 
   private placeHerb(x: number, z: number): void {
-    const y = getZoneTerrainHeight(this.zoneId, x, z);
+    const y = getZoneSurfaceHeight(this.zoneId, x, z);
     if (y < WATER_LEVEL + 0.5) return;
     const root = new THREE.Group();
     root.add((herbPrototype ??= createHerb()).clone());

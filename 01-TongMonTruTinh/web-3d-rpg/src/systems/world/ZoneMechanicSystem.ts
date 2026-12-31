@@ -73,6 +73,10 @@ export class ZoneMechanicSystem {
     this.active?.onEnemyKilled?.(enemy);
   }
 
+  attuned(): boolean {
+    return this.active?.attuned?.() ?? false;
+  }
+
   gravityScale(): number {
     return this.active?.gravityScale ?? 1;
   }

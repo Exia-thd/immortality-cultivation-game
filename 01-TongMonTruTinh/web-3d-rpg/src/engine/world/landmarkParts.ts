@@ -68,6 +68,13 @@ export class PartKit {
     return this;
   }
 
+  /** Takes over the shapes of another kit, moved as one piece. Solids and models stay with the caller. */
+  absorb(other: PartKit, move: THREE.Matrix4): this {
+    for (const g of other.solid) this.solid.push(g.applyMatrix4(move));
+    for (const g of other.lit) this.lit.push(g.applyMatrix4(move));
+    return this;
+  }
+
   build(assets: AssetLibrary): LandmarkBuild {
     const root = new THREE.Group();
     const disposables: Array<{ dispose: () => void }> = [];

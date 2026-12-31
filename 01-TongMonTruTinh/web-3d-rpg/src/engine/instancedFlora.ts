@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { instancedTwin } from './shaderStability';
 import { buildImpostorField, type FloraImpostors } from './world/floraImpostors';
+import { castInLayers } from './world/sunCascades';
 
 export interface FloraPlacement {
   key: string;
@@ -246,6 +247,7 @@ export function createProgressiveChunkedFlora(
           tpl.geometry.computeBoundingSphere();
         }
         const im = new THREE.InstancedMesh(tpl.geometry, tpl.material, list.length);
+        castInLayers(im, [0]); // Farther out the cards cast the shadow, see buildImpostorField.
         im.castShadow = false; // Enabled dynamically only when chunk is within SHADOW_CHUNK_DIST_SQ!
         im.receiveShadow = !rec.isHorizon;
 

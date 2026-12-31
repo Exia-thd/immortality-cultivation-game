@@ -1,7 +1,7 @@
 # Docs · Thanh Vân Bí Cảnh 3D — Review & Roadmap
 
 > Dành cho: dev sẽ triển khai 4 phase theo thứ tự.
-> Last updated: 2026-12-28
+> Last updated: 2026-12-31
 
 Thư mục này chứa review toàn cảnh game `01-TongMonTruTinh/web-3d-rpg` và roadmap 4 phase được chốt sau buổi review.
 
@@ -20,6 +20,7 @@ Thư mục này chứa review toàn cảnh game `01-TongMonTruTinh/web-3d-rpg` v
 | [08-PHASE-8-EIGHTEEN-ZONES.md](08-PHASE-8-EIGHTEEN-ZONES.md) | Đã xong: 12 vùng mới (tổng 18), mỗi vùng một cơ chế, 36 chương Quyển Hai, 64.260 quest phụ | — |
 | [09-REVIEW-2026-12-28.md](09-REVIEW-2026-12-28.md) | Review tổng thể: kết quả chạy thử, 12 việc cần sửa, so với đối thủ, kế hoạch 5 đợt và kết quả triển khai | — |
 | [10-GIAY-PHEP-TAI-NGUYEN.md](10-GIAY-PHEP-TAI-NGUYEN.md) | Giấy phép từng mô hình nhân vật: 19 dùng được, 14 đã ngừng dùng, 20 còn vướng | — |
+| [11-PHASE-9-VISUAL-AND-MAP-PLAY.md](11-PHASE-9-VISUAL-AND-MAP-PLAY.md) | Đã xong: bóng xa, mặt đất và cây cỏ mới, 5 kiểu trại, 7 kiểu thử luyện, luật bay, bản đồ mở dần, 18 vùng có bố cục riêng · Còn chờ đo trên card rời và chơi thử | — |
 | [BENCHMARK-REFERENCE-GAMES.md](BENCHMARK-REFERENCE-GAMES.md) | Phân tích chi tiết 7 game tham khảo và bài học áp dụng | — |
 | [TECH-DEBT-INVENTORY.md](TECH-DEBT-INVENTORY.md) | Danh sách nợ kỹ thuật cụ thể theo file · dòng · severity | — |
 
@@ -41,6 +42,8 @@ Prompt copy-paste để chạy từng bước bằng Claude Code: [PROMPTS.md](P
 | 2026-12-20 | Giữ cả 6 zone + 9,999 dungeon | [03-PHASE-3-MAP-REWORK.md](03-PHASE-3-MAP-REWORK.md) · rework quality |
 | 2026-12-20 | Thứ tự phase: 1 → 2 → 3 → 4 | — |
 | 2026-12-28 | Ngừng dùng 14 nhân vật có mô hình bị cấm, vẫn giữ file trong dự án | [10-GIAY-PHEP-TAI-NGUYEN.md](10-GIAY-PHEP-TAI-NGUYEN.md) |
+| 2026-12-31 | Card rời là máy mục tiêu; `fast` là lối lùi cho card onboard | [11-PHASE-9-VISUAL-AND-MAP-PLAY.md](11-PHASE-9-VISUAL-AND-MAP-PLAY.md) |
+| 2026-12-31 | Bay mở khóa theo từng vùng: đạt cảnh giới khuyến nghị hoặc mở đài vọng cảnh trung tâm; save cũ giữ quyền bay ở vùng đã tới | [11-PHASE-9-VISUAL-AND-MAP-PLAY.md](11-PHASE-9-VISUAL-AND-MAP-PLAY.md) |
 
 ## Lịch sử chỉnh sửa docs
 
@@ -60,3 +63,4 @@ Prompt copy-paste để chạy từng bước bằng Claude Code: [PROMPTS.md](P
 | 2026-12-27 | Phase 8: thêm 12 vùng thành 18, mỗi vùng địa hình, boss và cơ chế riêng; Quyển Hai 36 chương; địa cầu vẽ lại |
 | 2026-12-28 | Thêm review tổng thể: kẹt nhiệm vụ săn, cân bằng lệch, so sánh đối thủ, kế hoạch 5 đợt |
 | 2026-12-28 | Triển khai xong 5 đợt trên nhánh `feat/review-fixes`; thêm bảng giấy phép tài nguyên |
+| 2026-12-31 | Phase 9: nâng hình ảnh và lối chơi trên map cho cả 18 vùng; có số đo và ảnh trước, sau |

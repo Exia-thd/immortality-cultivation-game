@@ -8,6 +8,8 @@ export interface QinggongState {
   jumpCount: number; // 0 = grounded, 1 = Jump, 2 = Double Air-Step, 3 = Triple Air-Flip
   stamina: number; // 0..100 Qinggong spirit energy
   maxStamina: number;
+  /** Part of the missing stamina that went into flying; it comes back slowly. */
+  flightDebt: number;
   airTime: number;
   plungeStartHeight: number;
   soarBoostActive: boolean;
@@ -65,6 +67,25 @@ export interface QinggongStepResult {
   lavaBurned: boolean;
 }
 
+/** Stamina per second on the ground, and for what was spent on flying: empty to full then takes over 8 s. */
+export const STAMINA_REGEN = 28;
+export const FLIGHT_REGEN = 12;
+
+function spendOnFlight(state: QinggongState, amount: number): void {
+  const spent = Math.min(state.stamina, amount);
+  state.stamina -= spent;
+  state.flightDebt = Math.min(state.maxStamina - state.stamina, state.flightDebt + spent);
+}
+
+/** Gives stamina back: at `rate` for ordinary use, never faster than FLIGHT_REGEN for what flying took. */
+export function restoreStamina(state: QinggongState, rate: number, dt: number): void {
+  const debt = Math.min(state.flightDebt, state.maxStamina - state.stamina);
+  const plain = Math.min(state.maxStamina - state.stamina - debt, rate * dt);
+  const owed = Math.min(debt, Math.min(rate, FLIGHT_REGEN) * dt);
+  state.stamina = Math.min(state.maxStamina, state.stamina + plain + owed);
+  state.flightDebt = debt - owed;
+}
+
 export const QINGGONG_GRAVITY = 24.5;
 export const QINGGONG_JUMP_VY = 10.6;
 export const QINGGONG_AIR_STEP_VY = 11.4;
@@ -87,6 +108,7 @@ export function createInitialQinggongState(): QinggongState {
     jumpCount: 0,
     stamina: 100,
     maxStamina: 100,
+    flightDebt: 0,
     airTime: 0,
     plungeStartHeight: 0,
     soarBoostActive: false,
@@ -107,8 +129,9 @@ export function createInitialQinggongState(): QinggongState {
  * - In air (jumpCount >= 3) -> Enter full 360° Ngự Phong Soar Flight!
  */
 export function triggerJumpOrSoar(
-  state: QinggongState
-): { action: 'jump1' | 'water_leap' | 'air_step' | 'start_soar' | 'none' } {
+  state: QinggongState,
+  mayFly = true
+): { action: 'jump1' | 'water_leap' | 'air_step' | 'start_soar' | 'no_flight' | 'none' } {
   if (state.mode === 'plunge') return { action: 'none' };
 
   if (state.mode === 'swim' || state.mode === 'water_run') {
@@ -140,6 +163,7 @@ export function triggerJumpOrSoar(
       state.stamina = Math.max(0, state.stamina - 6);
       return { action: 'air_step' };
     }
+    if (!mayFly) return { action: 'no_flight' };
     if (state.stamina >= 10) {
       state.mode = 'soar';
       state.glideActive = false;
@@ -176,7 +200,7 @@ export function toggleQinggongSoar(
   state.mode = 'soar';
   state.jumpCount = Math.max(state.jumpCount, 1);
   state.vy = 10.4; // Graceful upward Qinggong launch impulse (also bursts cleanly out of water!)
-  state.stamina = Math.max(0, state.stamina - 8);
+  spendOnFlight(state, 8);
   state.glideActive = false;
   state.waterRunStreak = 0;
   state.isWading = false;
@@ -356,7 +380,7 @@ export function stepQinggongPhysics(
 
       // Treading water regenerates stamina gently; normal swimming keeps stamina steady
       const regen = isMoving ? 2.5 : 8.5;
-      state.stamina = Math.min(state.maxStamina, state.stamina + regen * dt);
+      restoreStamina(state, regen, dt);
     }
 
     return {
@@ -461,7 +485,7 @@ export function stepQinggongPhysics(
       exitedWater = true;
     }
 
-    state.stamina = Math.min(state.maxStamina, state.stamina + 28 * dt);
+    restoreStamina(state, STAMINA_REGEN, dt);
     return {
       nextY: effectiveGroundY,
       landed: false,
@@ -490,7 +514,7 @@ export function stepQinggongPhysics(
 
     // Stamina drain tuned for massive 2,000m Genshin-scale zones (~40s cruising, ~24s turbo boost!)
     const drainRate = boosting ? 4.2 : input.moveLen > 0.1 ? 2.4 : 1.4;
-    state.stamina = Math.max(0, state.stamina - drainRate * dt);
+    spendOnFlight(state, drainRate * dt);
     if (state.stamina <= 0.05) {
       state.mode = 'air';
       state.soarBoostActive = false;

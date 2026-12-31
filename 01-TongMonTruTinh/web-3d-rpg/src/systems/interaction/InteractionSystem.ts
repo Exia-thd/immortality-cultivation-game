@@ -81,7 +81,7 @@ export class InteractionSystem {
     if (this.app.world.isOpenWorld) {
       const talk = this.app.questWorld.findInteraction(this.app.playerPos);
       if (talk) return talk;
-      const node = this.app.mechanics.findInteraction(this.app.playerPos) ?? this.app.pois.findInteraction(this.app.playerPos);
+      const node = this.app.mechanics.findInteraction(this.app.playerPos) ?? this.app.trials.findInteraction(this.app.playerPos) ?? this.app.pois.findInteraction(this.app.playerPos) ?? this.app.vistas.findInteraction(this.app.playerPos);
       if (node) return node;
     }
 

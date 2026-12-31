@@ -45,6 +45,10 @@ export class LavaTideMechanic implements ZoneMechanic {
     }
   }
 
+  attuned(): boolean {
+    return this.tide.phase === 'low';
+  }
+
   findInteraction(pos: THREE.Vector3) {
     const { app } = this.ctx;
     for (const c of this.caches) {

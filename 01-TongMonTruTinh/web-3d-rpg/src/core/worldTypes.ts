@@ -113,6 +113,12 @@ export interface EnemySpawnBlueprint {
   /** Spirit stones only. */
   rewardScale: number;
   xpScale?: number;
+  /** Radius of a sentry's round; everybody else just shifts about. */
+  patrolRadius?: number;
+  /** Lies in wait: not in the world until its camp calls it. */
+  held?: boolean;
+  /** Size next to its kin. */
+  bulk?: number;
 }
 
 export interface DungeonBlueprint {

@@ -20,9 +20,9 @@ export const CORAL_PALACE: FarZoneSpec = {
   palette: {
     sky: { zenith: 0x0c4a6c, horizon: 0x3f9aa8, tint: 0.94, sunGlow: 0xa8f4f0 },
     fogDensity: 0.0024,
-    light: { sun: 0xbff4f4, sunIntensity: 1.9, ambientSky: 0x7cc8dc, ambientGround: 0x3a6a78 },
+    light: { sun: 0xbff4f4, sunIntensity: 1.9, ambientSky: 0x7cc8dc, ambientGround: 0x3a6a78, ambient: 0.85 },
     toon: { shadowTint: 0x5a80c0, rim: 0x9af4f0 },
-    terrain: { ground: 0x5c9aa0, accent: 0xb07a90, cliff: 0x587a8c, meadow: 0x7ab4a8, shore: 0xc8c8a4, peak: 0xf0b4c0, road: 0xc4c8b0, riverbed: 0x2a6a80 },
+    terrain: { albedo: 1, ground: 0x5c9aa0, accent: 0xb07a90, cliff: 0x587a8c, meadow: 0x7ab4a8, shore: 0xc8c8a4, peak: 0xf0b4c0, road: 0xc4c8b0, riverbed: 0x2a6a80 },
     grass: { base: 0x1f7a74, tip: 0x5ad4b8, accent: 0xff8ab0 },
     foliage: { tint: 0xff7a9a, tintAmount: 0.7, snow: 0 },
     particle: 0xc8ffff,

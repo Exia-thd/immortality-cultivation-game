@@ -362,7 +362,6 @@ export function buildDungeonWorld(
       hasWater: false,
       getGroundHeight: (gx, gz) => Math.max(0, getVisualHillY(gx, gz)),
       isBlockedForGrass: (gx, gz) => isOnStonePlaza(gx, gz),
-      initialCount: 3000,
     });
     worldGroup.add(grassField.mesh);
     disposables.push(grassField);

@@ -105,7 +105,10 @@ export class StorySystem {
     if (!inOpenWorld && !this.app.isZoneLoading) this.app.dungeon.update(dt);
     if (inOpenWorld && !this.app.isZoneLoading) {
       this.app.mechanics.update(dt);
-      this.app.pois.update(dt);
+      this.app.pois.update();
+      this.app.trials.update(dt);
+      this.app.camps.update(dt);
+      this.app.vistas.update(dt);
       this.app.questWorld.setTimeOfDay(this.app.timeOfDay);
     }
     if (inOpenWorld && !this.app.isZoneLoading) this.app.questWorld.update(dt, this.app.elapsed, this.app.playerPos, this.app.enemies.enemies, this.app.camera);

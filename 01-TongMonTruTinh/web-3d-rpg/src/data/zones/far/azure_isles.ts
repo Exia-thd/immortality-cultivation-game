@@ -21,9 +21,9 @@ export const AZURE_ISLES: FarZoneSpec = {
   palette: {
     sky: { zenith: 0x2a86d4, horizon: 0xcdeaf2, tint: 0.55, sunGlow: 0xfff6d4 },
     fogDensity: 0.0011,
-    light: { sun: 0xfffaea, sunIntensity: 2.6, ambientSky: 0xd8f0fc, ambientGround: 0x6f8a68 },
+    light: { sun: 0xfffaea, sunIntensity: 2.6, ambientSky: 0xd8f0fc, ambientGround: 0x6f8a68, ambient: 0.6 },
     toon: { shadowTint: 0x86a4d8, rim: 0xe8fbff },
-    terrain: { ground: 0x4f9a4c, accent: 0xb8b08c, cliff: 0x8a8a80, meadow: 0x74b050, shore: 0xf0dfae, peak: 0xf0f8f0, road: 0xd2be90, riverbed: 0x4fc0b8 },
+    terrain: { albedo: 0.78, ground: 0x4f9a4c, accent: 0xb8b08c, cliff: 0x8a8a80, meadow: 0x74b050, shore: 0xdcc68e, peak: 0xf0f8f0, road: 0xd2be90, riverbed: 0x4fc0b8 },
     grass: { base: 0x4a8a34, tip: 0x9cc850, accent: 0xf2e48c },
     foliage: { tint: 0x6cc048, tintAmount: 0.25, snow: 0 },
     particle: 0xe0fbff,

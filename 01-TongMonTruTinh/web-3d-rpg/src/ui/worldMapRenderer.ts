@@ -10,12 +10,16 @@ import {
   getZonePlateaus,
   OPEN_ZONE_PLAYABLE_RADIUS,
   OpenWorldRegionId,
+  type OpenZoneBlueprint,
   ZONE_PORTALS,
 } from '../core/openWorldGenerator';
 import { DungeonBlueprint } from '../core/worldTypes';
 import { WaypointInstance } from '../engine/worldTypes';
 import { getWildPaths, getZoneVillages } from '../core/wilds';
 import { regionTerrainBitmap } from './regionTerrain';
+import type { ExploreState } from '../core/exploration';
+import { getVistaTowers, towerOver } from '../core/vistas';
+import { mapFog } from './mapFog';
 
 export type WorldMapViewLevel = 'world' | 'region' | 'realm';
 
@@ -34,6 +38,8 @@ export interface WorldMapRadarData {
   chests?: readonly { position: THREE.Vector3; opened: boolean; hidden?: boolean }[];
   shrines?: readonly { position: THREE.Vector3; used: boolean }[];
   elders?: readonly { position: THREE.Vector3; name: string }[];
+  /** Names of what the player has finished, trials among them. */
+  doneFlags?: readonly string[];
   questMarkers?: ReadonlyArray<{ x: number; z: number; color?: string; giver?: boolean }>;
 }
 
@@ -102,6 +108,7 @@ export function renderRegionDetailedMap(
     localWaypoints: readonly WaypointInstance[];
     unlockedWaypoints: ReadonlySet<string>;
     radarData?: WorldMapRadarData;
+    explore?: ExploreState;
     filters: WorldMapFilterState;
     hoveredId: string | null;
     zoom: number;
@@ -294,6 +301,55 @@ export function renderRegionDetailedMap(
     }
   }
 
+  // Trials of the land already seen
+  if (opts.isCurrentZone) {
+    const done = new Set(opts.radarData?.doneFlags);
+    ctx.font = `bold ${9 * u}px sans-serif`;
+    for (const p of (opts.blueprint as Partial<OpenZoneBlueprint>).pois ?? []) {
+      if (!p.trial || (!showHeart && Math.hypot(p.x, p.z) < 900)) continue;
+      ctx.fillStyle = done.has(p.id) ? '#64748b' : p.trial.sealed ? '#5ff2e0' : '#fdba74';
+      ctx.beginPath();
+      ctx.arc(toMapX(p.x), toMapY(p.z), 2.8 * u, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  // What no tower has shown yet stays under the clouds
+  const known = !opts.explore || opts.explore.mapZones.includes(opts.zoneId);
+  const open = (x: number, z: number): boolean => known || opts.explore!.vistas.includes(towerOver(opts.zoneId, x, z).id);
+  if (!known) {
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(cx, cy, mapRadiusPx, 0, Math.PI * 2);
+    ctx.clip();
+    ctx.imageSmoothingEnabled = true;
+    ctx.drawImage(mapFog(opts.zoneId, opts.explore!.vistas), cx - mapRadiusPx, cy - mapRadiusPx, mapRadiusPx * 2, mapRadiusPx * 2);
+    ctx.restore();
+  }
+  for (const t of getVistaTowers(opts.zoneId)) {
+    if (!showHeart && !t.central && Math.hypot(t.x, t.z) < 900) continue;
+    const x = toMapX(t.x);
+    const y = toMapY(t.z);
+    const lit = known || opts.explore!.vistas.includes(t.id);
+    ctx.fillStyle = lit ? '#7dffdc' : '#fbbf24';
+    ctx.strokeStyle = '#0b1120';
+    ctx.lineWidth = 1.4 * u;
+    ctx.beginPath();
+    ctx.moveTo(x - 3.4 * u, y + 5 * u);
+    ctx.lineTo(x - 1.6 * u, y - 4 * u);
+    ctx.lineTo(x, y - 8 * u);
+    ctx.lineTo(x + 1.6 * u, y - 4 * u);
+    ctx.lineTo(x + 3.4 * u, y + 5 * u);
+    ctx.closePath();
+    ctx.stroke();
+    ctx.fill();
+    if (opts.zoom >= 1.6) {
+      ctx.textAlign = 'center';
+      ctx.font = `600 ${9.5 * u}px sans-serif`;
+      ctx.fillText(tr(t.name.vi, t.name.en), x, y + 16 * u);
+    }
+  }
+
   // Clickable Blade & Soul Windstride Waypoints!
   if (opts.filters.waypoints) {
     const wpList: Array<{ id: string; name: string; x: number; z: number; unlocked: boolean }> =
@@ -333,6 +389,7 @@ export function renderRegionDetailedMap(
       const isHeart = Math.hypot(wp.x, wp.z) < 900;
       const isCentre = wp.id === `wp-${opts.zoneId}`;
       if (isHeart && !isCentre && !showHeart) continue;
+      if (!wp.unlocked && !open(wp.x, wp.z)) continue;
       const wx = toMapX(wp.x);
       const wy = toMapY(wp.z);
       const isHov = opts.hoveredId === wp.id;

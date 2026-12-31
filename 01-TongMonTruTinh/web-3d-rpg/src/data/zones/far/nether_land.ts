@@ -21,9 +21,9 @@ export const NETHER_LAND: FarZoneSpec = {
   palette: {
     sky: { zenith: 0x16202e, horizon: 0x5a8078, tint: 0.94, sunGlow: 0x9affd0 },
     fogDensity: 0.0021,
-    light: { sun: 0xb4e4d4, sunIntensity: 1.75, ambientSky: 0x7ca49c, ambientGround: 0x2c3a3c },
+    light: { sun: 0xb4e4d4, sunIntensity: 1.75, ambientSky: 0x7ca49c, ambientGround: 0x2c3a3c, ambient: 1 },
     toon: { shadowTint: 0x5a5a9c, rim: 0x9affdc },
-    terrain: { ground: 0x3c4a4a, accent: 0x5c6470, cliff: 0x3a424c, meadow: 0x44605a, shore: 0x4a6a5c, peak: 0x7a8a94, road: 0x788480, riverbed: 0x1f5a4a },
+    terrain: { albedo: 1, ground: 0x3c4a4a, accent: 0x5c6470, cliff: 0x3a424c, meadow: 0x44605a, shore: 0x4a6a5c, peak: 0x7a8a94, road: 0x788480, riverbed: 0x1f5a4a },
     grass: { base: 0x24403c, tip: 0x5a9a84, accent: 0xe03c5a },
     foliage: { tint: 0x3f6a64, tintAmount: 0.6, snow: 0 },
     particle: 0x8affd0,

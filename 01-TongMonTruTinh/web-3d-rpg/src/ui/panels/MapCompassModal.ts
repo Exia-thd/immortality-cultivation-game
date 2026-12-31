@@ -1,3 +1,4 @@
+import { tr } from '../../core/i18n';
 import * as THREE from 'three';
 import { getZoneVillages } from '../../core/wilds';
 import { findNextMapByEnvironment, MAX_MAP_ID } from '../../core/dungeonGenerator';
@@ -23,6 +24,7 @@ import { regionTerrainProgress, requestRegionTerrain } from '../regionTerrain';
 import { DifficultyId, PlayerState } from '../../core/types';
 import { DIFFICULTIES } from '../../data/difficulties';
 import { WaypointInstance } from '../../engine/worldTypes';
+import type { ExploreState } from '../../core/exploration';
 import type { HudManager } from '../hudManager';
 
 /** World map, region map and dungeon floor picker. */
@@ -37,7 +39,8 @@ export class MapCompassModal {
     localWaypoints: readonly WaypointInstance[] = [],
     radarData?: WorldMapRadarData,
     dungeon?: DungeonProgress,
-    tab: WorldMapViewLevel = 'world'
+    tab: WorldMapViewLevel = 'world',
+    explore?: ExploreState
   ): void {
     let chosenDiff: DifficultyId = player.difficulty;
     const isOpenWorld = blueprint.mapId === 0;
@@ -122,6 +125,7 @@ export class MapCompassModal {
           localWaypoints,
           unlockedWaypoints,
           radarData,
+          explore,
           filters,
           hoveredId: hoveredTarget?.id ?? null,
           zoom,
@@ -177,6 +181,7 @@ export class MapCompassModal {
               ...getZoneVillages(inspectedZoneId).map((v) => ({ id: `wp-${v.id}`, name: v.name.vi, unlocked: unlockedWaypoints.has(`wp-${v.id}`) })),
             ];
 
+      const unfound = wpButtons.filter((w) => !w.unlocked).length;
       const mapStageHtml =
         viewLevel === 'realm'
           ? `<div class="bns-realm-stage">
@@ -282,14 +287,16 @@ export class MapCompassModal {
                 <div class="bns-side-label">🌀 ĐIỂM TRUYỀN TỐNG (WINDSTRIDE)</div>
                 <div class="bns-wp-list">
                   ${wpButtons
+                    .filter((w) => w.unlocked)
                     .map(
                       (w) =>
                         `<button class="bns-wp-item ow-wp-btn" data-wp="${w.id}" data-zone="${inspectedZoneId}">
-                           <span>${w.unlocked ? '🌀' : '🧭'} ${w.name.replace(/^.*?·\s*/, '')}</span>
-                           <small>${w.unlocked ? 'Độn Địa' : 'Tới Vùng'}</small>
+                           <span>🌀 ${w.name.replace(/^.*?·\s*/, '')}</span>
+                           <small>Độn Địa</small>
                          </button>`
                     )
                     .join('')}
+                  ${unfound > 0 ? `<div class="bns-wp-unfound">${tr(`Còn ${unfound} trạm chưa tìm ra`, `${unfound} still to be found`)}</div>` : ''}
                 </div>
               </div>
 

@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { L, tr } from '../../../core/i18n';
 import type { L10n } from '../../../core/quest/questTypes';
+import { restoreStamina } from '../../../core/qinggongPhysics';
 import { UPDRAFT_HEIGHT, UPDRAFT_RADIUS, UPDRAFT_SPEED } from '../../../core/zoneMechanics';
 import { disposeOwned, flatDist, type MechanicContext, type MechanicWidget, nodePosition, type ZoneMechanic } from './types';
 
@@ -71,7 +72,7 @@ export class UpdraftMechanic implements ZoneMechanic {
     q.glideActive = false;
     q.isWading = false;
     q.vy = Math.max(q.vy, UPDRAFT_SPEED);
-    q.stamina = Math.min(q.maxStamina, q.stamina + 40 * dt);
+    restoreStamina(q, 40, dt);
     const height = p.y - inside.pos.y;
     if (!this.ride.counted && height > 14) {
       this.ride.counted = true;

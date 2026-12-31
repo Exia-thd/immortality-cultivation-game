@@ -41,7 +41,7 @@ describe('Remapped keys', () => {
   it('offers every key the game listens to', () => {
     const offered = new Set<string>(BINDABLE_KEYS);
     // N is a second key for the map, the right Shift a second one for dashing.
-    for (const code of [...Object.keys(ACTION_KEYS), ...Object.keys(MENU_KEYS)]) if (code !== 'KeyN' && code !== 'ShiftRight') expect(offered.has(code), code).toBe(true);
+    for (const code of [...Object.keys(ACTION_KEYS), ...Object.keys(MENU_KEYS)]) if (code !== 'ShiftRight') expect(offered.has(code), code).toBe(true);
   });
 
   it('renames keys inside texts', () => {

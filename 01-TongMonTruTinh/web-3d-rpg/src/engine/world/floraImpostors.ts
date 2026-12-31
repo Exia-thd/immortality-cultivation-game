@@ -1,5 +1,7 @@
 import * as THREE from 'three';
 import { sharedStyleUniforms } from '../stylizedShaders';
+import { applyStonePaint } from './stonePaint';
+import { castInLayers } from './sunCascades';
 
 const CELL = 256;
 const GRID = 5;
@@ -14,6 +16,7 @@ interface ImpostorCell {
 
 export interface FloraImpostors {
   material: THREE.Material;
+  shadowMaterial: THREE.Material;
   geometry: THREE.BufferGeometry;
   cells: ReadonlyMap<string, ImpostorCell>;
   /** xy: player position on the ground, z: radius that shows full meshes, w: flora chunk size. */
@@ -76,6 +79,7 @@ export function createFloraImpostors(
           side: THREE.DoubleSide,
           fog: false,
         });
+        if (src.userData.stonePaint) applyStonePaint(out, false);
         flatMaterials.push(out);
         return out;
       };
@@ -168,17 +172,32 @@ export function createFloraImpostors(
   };
   material.customProgramCacheKey = () => 'flora-impostor';
 
+  // Casts for near plants too, so this one never collapses a card.
+  const shadowMaterial = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, map: target.texture, alphaTest: 0.32, side: THREE.DoubleSide });
+  shadowMaterial.onBeforeCompile = (shader) => {
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nattribute vec2 aCell;')
+      .replace(
+        '#include <uv_vertex>',
+        `#include <uv_vertex>
+        vMapUv = (vec2(mod(aCell.x, ${GRID}.0), floor(aCell.x / ${GRID}.0)) + clamp(uv, 0.004, 0.996)) / ${GRID}.0;`
+      );
+  };
+  shadowMaterial.customProgramCacheKey = () => 'flora-impostor-shadow';
+
   const flags = new Map<string, ImpostorCell>(cells);
   for (const key of flags.keys()) plantFlags.set(key, isPlant(key) ? 1 : 0);
 
   return {
     material,
+    shadowMaterial,
     geometry,
     cells,
     nearZone,
     dispose: () => {
       target.dispose();
       material.dispose();
+      shadowMaterial.dispose();
       geometry.dispose();
     },
   };
@@ -216,8 +235,11 @@ export function buildImpostorField(impostors: FloraImpostors, placements: readon
     cell[i * 2 + 1] = plantFlags.get(p.key) ?? 0;
   });
   geometry.setAttribute('aCell', new THREE.InstancedBufferAttribute(cell, 2));
-  mesh.castShadow = false;
+  mesh.castShadow = true;
+  mesh.customDepthMaterial = impostors.shadowMaterial;
+  castInLayers(mesh, [1, 2]);
   mesh.receiveShadow = false;
-  mesh.frustumCulled = false;
+  // Always in view, yet still asked about by the shadow layers, which skip meshes that are never culled.
+  mesh.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1e6);
   return mesh;
 }

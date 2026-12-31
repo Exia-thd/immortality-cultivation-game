@@ -21,9 +21,9 @@ export const CLOUD_ISLES: FarZoneSpec = {
   palette: {
     sky: { zenith: 0x3c8ce0, horizon: 0xeaf4fc, tint: 0.6, sunGlow: 0xfff4d0 },
     fogDensity: 0.0014,
-    light: { sun: 0xfff8e4, sunIntensity: 2.5, ambientSky: 0xeaf4ff, ambientGround: 0x9cb0a8 },
+    light: { sun: 0xfff8e4, sunIntensity: 2.5, ambientSky: 0xeaf4ff, ambientGround: 0x9cb0a8, ambient: 0.6 },
     toon: { shadowTint: 0x9ab0e4, rim: 0xfffbe4 },
-    terrain: { ground: 0x7cb06c, accent: 0xc8c4b4, cliff: 0xa4a49c, meadow: 0x98c47c, shore: 0xe8ece8, peak: 0xffffff, road: 0xd8ccb0, riverbed: 0xe4eef6 },
+    terrain: { albedo: 0.8, ground: 0x7cb06c, accent: 0xc8c4b4, cliff: 0xa4a49c, meadow: 0x98c47c, shore: 0xe8ece8, peak: 0xffffff, road: 0xd8ccb0, riverbed: 0xe4eef6 },
     grass: { base: 0x6a9a50, tip: 0xb8dc88, accent: 0xffffff },
     foliage: { tint: 0xa8dc90, tintAmount: 0.3, snow: 0.1 },
     particle: 0xffffff,

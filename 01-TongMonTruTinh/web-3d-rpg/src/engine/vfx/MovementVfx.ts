@@ -23,6 +23,13 @@ export class MovementVfx {
     this.vfx.particles.emit({ cell: 'needle', count: 1, at, color, dir: forward.clone().negate(), spread: 0, speed: [5.5, 5.5], life: [0.28, 0.28], size: [0.42, 0.62], stretch: 0.08, glow: 0.7, hold: 0.3 });
   }
 
+  /** The wind that shows the way: bright strands with petals carried along. */
+  spawnGuideWind(at: THREE.Vector3, dir: THREE.Vector3): void {
+    const p = this.vfx.particles;
+    p.emit({ cell: 'needle', count: 3, at, color: 0xd9fff4, dir, spread: 0.06, speed: [11, 15], life: [0.6, 0.9], size: [0.5, 0.8], stretch: 0.1, glow: 0.8, hold: 0.5, jitter: 0.7 });
+    p.emit({ cell: 'petal', count: 2, at, color: 0xffb4d0, dir, spread: 0.25, speed: [7, 11], life: [1.1, 1.7], size: [0.16, 0.26], sway: 0.6, spin: 5, glow: 0.45, hold: 0.7, jitter: 0.9 });
+  }
+
   /** Ring on a water surface. */
   spawnWaterRipple(x: number, waterY: number, z: number, maxRadius = 2.1, color = 0xe0f2fe, duration = 0.72): void {
     const size = maxRadius * 0.24;

@@ -107,6 +107,15 @@ export function createAnimatedLiquidMaterial(
       );
     }
 
+    /** Metres of liquid under this point; x = depth, y = how far the map can be trusted here. */
+    vec2 bankDepth(vec2 p) {
+      if (uShoreSize <= 0.0) return vec2(4.0, 0.0);
+      // The map wraps, so it ends just before the edge of the area it currently covers.
+      vec2 fromCentre = abs(p - uShoreCentre) / uShoreSize;
+      float inside = 1.0 - smoothstep(0.42, 0.48, max(fromCentre.x, fromCentre.y));
+      return vec2(max(0.0, (0.5 - texture2D(uShoreMap, p / uShoreSize).r) * 8.0), inside);
+    }
+
     void finish() {
       #include <tonemapping_fragment>
       #include <colorspace_fragment>
@@ -140,7 +149,11 @@ export function createAnimatedLiquidMaterial(
         float spec = pow(max(dot(normal, halfVec), 0.0), 72.0);
         vec3 col = mix(uDeepColor, uShallowColor, 0.45 + fresnel * 0.45);
         col = mix(col, uAccentColor, (1.0 - crack) * 0.42 + spec * 0.85);
-        gl_FragColor = vec4(col, 0.9);
+        vec2 bank = bankDepth(p);
+        // Rime along the bank, thinning out where the ice meets the ground.
+        float thin = 1.0 - smoothstep(0.1, 1.1, bank.x + (n1 - 0.5) * 0.5);
+        col = mix(col, uAccentColor * 0.92, thin * 0.7 * bank.y);
+        gl_FragColor = vec4(col, 0.9 * mix(1.0, smoothstep(0.0, 0.4, bank.x + (n1 - 0.5) * 0.12), bank.y));
         finish();
         return;
       }
@@ -168,17 +181,17 @@ export function createAnimatedLiquidMaterial(
       float line = smoothstep(0.965, 0.995, ridge) * (1.0 - smoothstep(25.0, 90.0, dist));
       col += uAccentColor * (line * 0.16 + spec * 0.9);
 
-      // Shoreline foam: two noisy bands that breathe against the bank.
-      if (uShoreSize > 0.0) {
-        // The map wraps, so the foam ends just before the edge of the area it currently covers.
-        vec2 fromCentre = abs(p - uShoreCentre) / uShoreSize;
-        float inside = 1.0 - smoothstep(0.42, 0.48, max(fromCentre.x, fromCentre.y));
-        float h = (texture2D(uShoreMap, p / uShoreSize).r - 0.5) * 8.0;
-        float depth = max(0.0, -h);
-        float wave = sin(uTime * 0.9 + noise(p * 0.12) * 6.28) * 0.12;
-        float foam = 1.0 - smoothstep(0.02, 0.24 + wave * 0.5, depth + (w3 - 0.5) * 0.3);
-        col = mix(col, uAccentColor * 0.86, clamp(foam, 0.0, 1.0) * 0.6 * inside);
-      }
+      // Depth: the bed shows through at the bank and the colour deepens away from it. The surface fades out before
+      // it meets the ground, so the waterline follows the map and not the edges of the terrain triangles.
+      vec2 bank = bankDepth(p);
+      float depth = bank.x;
+      col = mix(col, uDeepColor * 0.9 + uSky * 0.12, smoothstep(0.8, 3.6, depth) * 0.35 * bank.y);
+      float wave = sin(uTime * 0.9 + noise(p * 0.12) * 6.28) * 0.12;
+      float edge = depth + (w3 - 0.5) * 0.16 + (noise(p * 1.9) - 0.5) * 0.08;
+      float body = smoothstep(0.04, 0.3, edge);
+      float foam = body * (1.0 - smoothstep(0.24, 0.46 + wave, edge));
+      col = mix(col, uAccentColor * 0.86, foam * 0.75 * bank.y);
+      float cover = mix(1.0, body * mix(0.5, 1.0, max(foam, smoothstep(0.2, 1.7, depth))), bank.y);
 
       if (!gl_FrontFacing) {
         // Soft underwater turquoise sheen if camera ever grazes right under a wave crest
@@ -188,7 +201,7 @@ export function createAnimatedLiquidMaterial(
         return;
       }
 
-      gl_FragColor = vec4(col, clamp(0.78 + fresnel * 0.2, 0.78, 0.96));
+      gl_FragColor = vec4(col, clamp(0.78 + fresnel * 0.2, 0.78, 0.96) * cover);
       finish();
     }
   `;

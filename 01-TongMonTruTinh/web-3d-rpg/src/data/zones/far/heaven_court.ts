@@ -20,9 +20,9 @@ export const HEAVEN_COURT: FarZoneSpec = {
   palette: {
     sky: { zenith: 0x5a8cd8, horizon: 0xfcecc8, tint: 0.65, sunGlow: 0xffe8a0 },
     fogDensity: 0.0012,
-    light: { sun: 0xfff0c4, sunIntensity: 2.6, ambientSky: 0xfff4e0, ambientGround: 0xb09c70 },
+    light: { sun: 0xfff0c4, sunIntensity: 2.6, ambientSky: 0xfff4e0, ambientGround: 0xb09c70, ambient: 0.6 },
     toon: { shadowTint: 0xa89cd0, rim: 0xffe8a8 },
-    terrain: { ground: 0xd4ccb4, accent: 0xe8dcc0, cliff: 0xbcb09c, meadow: 0xc4cc9c, shore: 0xe4dcc4, peak: 0xffffff, road: 0xe0cc98, riverbed: 0xc4d4dc },
+    terrain: { albedo: 0.8, ground: 0xd4ccb4, accent: 0xe8dcc0, cliff: 0xbcb09c, meadow: 0xc4cc9c, shore: 0xe4dcc4, peak: 0xffffff, road: 0xe0cc98, riverbed: 0xc4d4dc },
     grass: { base: 0x9ca468, tip: 0xdcdc9c, accent: 0xffe08a },
     foliage: { tint: 0xf0cc60, tintAmount: 0.6, snow: 0 },
     particle: 0xffe9a8,
@@ -37,7 +37,7 @@ export const HEAVEN_COURT: FarZoneSpec = {
   skyTree: 'PhForestTree',
   village: { wall: 0xfffaf0, timber: 0xb0823c, roof: 0xe0b040, roofAlt: 0x5c9cc4, stone: 0xdcd4c0, cloth: 0xc83c3c, window: 0xfff0b0 },
   bodies: ['VrmElderFemale', 'VrmChina', 'VrmFlowerGirl'],
-  prefabs: ['heaven_gate', 'heaven_pagoda', 'cloud_stairs'],
+  prefabs: ['heaven_gate', 'heaven_pagoda', 'golden_stairway'],
   portalColor: 0xfde047,
   camp: t('Trại Nam Thiên', 'South Heaven Camp'),
   villages: pairs(`Phường Ngự Thiện|Imperial Kitchen Ward
@@ -86,7 +86,7 @@ Làng Ngai Trống|Empty Throne Village
   landmarks: [
     { id: 'lm-nam-thien-mon', name: t('Nam Thiên Môn', 'South Gate of Heaven'), prefab: 'heaven_gate', x: 190, z: 200 },
     { id: 'lm-thong-thien-thap', name: t('Thông Thiên Bảo Tháp', 'Pagoda to the Highest Heaven'), prefab: 'heaven_pagoda', x: -190, z: -190 },
-    { id: 'lm-dang-thien-the', name: t('Đăng Thiên Thê', 'The Last Stairway'), prefab: 'cloud_stairs', x: 170, z: -640 },
+    { id: 'lm-dang-thien-the', name: t('Đăng Thiên Thê', 'The Last Stairway'), prefab: 'golden_stairway', x: 170, z: -640 },
   ],
   globe: { icon: '👑', lon: 160, lat: 26, stroke: '#fde047', low: [0.76, 0.68, 0.44], high: [0.98, 0.93, 0.78] },
 };

@@ -300,6 +300,20 @@ export const FAR_PREFABS = {
     k.add(new THREE.TorusGeometry(11.4, 1.3, 3, 24, Math.PI), 0xb79af0, [0, 24, 0]);
     [0xff8fa8, 0xffd08a, 0xc8ff9a, 0x8fe6ff, 0xb79aff].forEach((c, i) => k.add(new THREE.TorusGeometry(9.6 - i * 0.85, 0.24, 5, 36, Math.PI), c, [0, 24, 0], undefined, true));
   },
+  golden_stairway: (k) => {
+    // Straight flights between paired columns, ending at an empty throne-high doorway.
+    for (let i = 0; i < 24; i++) k.box(7.6 - i * 0.12, 0.5 + i * 0.5 + 3, 0.95, i % 6 === 5 ? 0xd9a83c : 0xf2ead6, [0, (0.5 + i * 0.5 - 3) / 2, 11 - i * 0.92]);
+    for (let i = 0; i < 24; i++) k.block(0, 11 - i * 0.92, 3.4, 0.5, -3, 0.5 + i * 0.5);
+    for (const s of [-1, 1]) {
+      for (let i = 0; i < 4; i++) {
+        const z = 9 - i * 6;
+        k.cyl(0.5, 0.62, 13 + i * 2, 12, 0xfaf4e4, [s * 5.4, 5 + i, z]).box(1.7, 0.5, 1.7, 0xd9a83c, [s * 5.4, 11.7 + i * 2, z]);
+        k.add(new THREE.SphereGeometry(0.55, 12, 10), 0xfff0b0, [s * 5.4, 12.6 + i * 2, z], undefined, true).block(s * 5.4, z, 0.6, 0.6, -3, 11.5 + i * 2);
+      }
+      k.box(0.9, 8, 0.9, 0xd9a83c, [s * 2.4, 16, -11]);
+    }
+    k.box(6.8, 0.9, 1.2, 0xd9a83c, [0, 20.2, -11]).box(3.8, 7.4, 0.12, 0xfff6cf, [0, 16, -11], undefined, true);
+  },
   cloud_stairs: (k) => {
     for (let i = 0; i < 26; i++) {
       const a = i * 0.34;

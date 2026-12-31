@@ -2609,6 +2609,12 @@ body,
   color: #fef08a;
 }
 
+.bns-wp-unfound {
+  padding: 4px 10px;
+  font-size: 0.78rem;
+  opacity: 0.7;
+}
+
 .bns-wp-item small,
 .bns-qzone-btn small {
   color: #38bdf8;

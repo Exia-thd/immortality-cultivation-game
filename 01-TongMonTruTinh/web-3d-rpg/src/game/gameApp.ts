@@ -43,6 +43,9 @@ import { CultivationSystem } from '../systems/progression/CultivationSystem';
 import { GuideSystem } from '../systems/progression/GuideSystem';
 import { DungeonRunSystem } from '../systems/world/DungeonRunSystem';
 import { PoiSystem } from '../systems/world/PoiSystem';
+import { CampSystem } from '../systems/world/CampSystem';
+import { TrialSystem } from '../systems/world/TrialSystem';
+import { VistaSystem } from '../systems/world/VistaSystem';
 import { ZoneMechanicSystem } from '../systems/world/ZoneMechanicSystem';
 import { WorldTickSystem } from '../systems/world/WorldTickSystem';
 import { AvatarSystem } from '../systems/avatar/AvatarSystem';
@@ -178,6 +181,9 @@ export class GameApp {
   readonly worldTick = new WorldTickSystem(this);
   readonly mechanics = new ZoneMechanicSystem(this);
   readonly pois: PoiSystem;
+  readonly camps = new CampSystem(this);
+  readonly trials: TrialSystem;
+  readonly vistas: VistaSystem;
   readonly dungeon = new DungeonRunSystem(this);
   readonly gear = new GearSystem(this);
   readonly cultivation: CultivationSystem;
@@ -382,6 +388,8 @@ export class GameApp {
       },
     });
     this.pois = new PoiSystem(this);
+    this.trials = new TrialSystem(this);
+    this.vistas = new VistaSystem(this);
     this.cultivation = new CultivationSystem(this);
     this.guide = new GuideSystem(this);
     this.questUi = new QuestUi(

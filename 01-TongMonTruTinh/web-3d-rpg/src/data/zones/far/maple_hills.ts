@@ -20,9 +20,9 @@ export const MAPLE_HILLS: FarZoneSpec = {
   palette: {
     sky: { zenith: 0x5a8cc4, horizon: 0xf2d9b0, tint: 0.5, sunGlow: 0xffd08a },
     fogDensity: 0.0014,
-    light: { sun: 0xffe2b4, sunIntensity: 2.4, ambientSky: 0xf4e2cc, ambientGround: 0x80552c },
+    light: { sun: 0xffe2b4, sunIntensity: 2.4, ambientSky: 0xf4e2cc, ambientGround: 0x80552c, ambient: 0.62 },
     toon: { shadowTint: 0xb0809c, rim: 0xffcf9a },
-    terrain: { ground: 0x94783c, accent: 0xb58a62, cliff: 0x86695a, meadow: 0xb08a42, shore: 0xcfb083, peak: 0xf5e2c8, road: 0xa78660, riverbed: 0x44808a },
+    terrain: { albedo: 0.9, ground: 0x94783c, accent: 0xb58a62, cliff: 0x86695a, meadow: 0xb08a42, shore: 0xcfb083, peak: 0xf5e2c8, road: 0xa78660, riverbed: 0x44808a },
     grass: { base: 0x8a6a2c, tip: 0xd6a444, accent: 0xe8622c },
     foliage: { tint: 0xe0481c, tintAmount: 0.72, snow: 0 },
     particle: 0xff8a4a,

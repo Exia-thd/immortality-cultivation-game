@@ -239,6 +239,30 @@ export interface RaycastHit2D {
   collider: BoxCollider2D;
 }
 
+/** The place itself when somebody fits there, else the nearest one around it that is free. */
+export function nearestFreeSpot(
+  x: number,
+  z: number,
+  colliders: readonly BoxCollider2D[],
+  groundAt: (x: number, z: number) => number,
+  y = groundAt(x, z),
+  radius = 0.7
+): Vec2 {
+  // Standing on top of something is standing free.
+  const free = (px: number, pz: number, py: number): boolean => !isPointBlocked(px, pz, colliders, radius, py + 0.9);
+  if (free(x, z, y)) return { x, z };
+  for (let r = 1; r <= 60; r += 1) {
+    const steps = Math.max(8, Math.round(r * 4));
+    for (let i = 0; i < steps; i++) {
+      const a = (i / steps) * Math.PI * 2;
+      const px = x + Math.cos(a) * r;
+      const pz = z + Math.sin(a) * r;
+      if (free(px, pz, groundAt(px, pz))) return { x: px, z: pz };
+    }
+  }
+  return { x, z };
+}
+
 /**
  * Analytical 2D slab raycast against active AABB colliders (with spatial-grid acceleration & optional Y check).
  * Used for smooth spring-arm camera checks and enemy charge wall-slam detection.

@@ -11,13 +11,15 @@ export interface GameSettings {
   invertY: boolean;
   /** Damage numbers of ordinary hits; reactions, crits and heals always show. */
   damageNumbers: boolean;
+  /** Arrow to the objective; `auto` shows it to beginners, in the Secret Realm and in saves that always had it. */
+  guideArrow: 'auto' | 'on' | 'off';
   keys: KeyBinds;
 }
 
 const KEY = 'thanh-van-settings-v1';
 
 export function defaultSettings(): GameSettings {
-  return { master: 1, sfx: 1, music: 1, parryAssist: false, invertY: false, damageNumbers: true, keys: {} };
+  return { master: 1, sfx: 1, music: 1, parryAssist: false, invertY: false, damageNumbers: true, guideArrow: 'auto', keys: {} };
 }
 
 export function parseSettings(json: string | null): GameSettings {
@@ -37,6 +39,7 @@ export function parseSettings(json: string | null): GameSettings {
     parryAssist: raw.parryAssist === true,
     invertY: raw.invertY === true,
     damageNumbers: raw.damageNumbers !== false,
+    guideArrow: raw.guideArrow === 'on' || raw.guideArrow === 'off' ? raw.guideArrow : 'auto',
     keys: cleanKeyBinds(raw.keys),
   };
 }

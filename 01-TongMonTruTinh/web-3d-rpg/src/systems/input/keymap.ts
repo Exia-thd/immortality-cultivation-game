@@ -5,13 +5,12 @@ export type GameAction =
   | 'jump' | 'soar' | 'dash' | 'bladeForm' | 'parry' | 'lockOn'
   | 'skill1' | 'skill2' | 'skill3' | 'ultimate' | 'charge' | 'extraSkill'
   | 'party1' | 'party2' | 'party3' | 'party4' | 'partyNext'
-  | 'pill' | 'interact' | 'weaponMount' | 'recenterCamera' | 'timeOfDay' | 'toggleHud' | 'demonCore';
+  | 'pill' | 'interact' | 'weaponMount' | 'recenterCamera' | 'timeOfDay' | 'toggleHud' | 'demonCore' | 'wind';
 
 /** Menus toggle: the same key closes whatever window is open. */
 export const MENU_KEYS: Readonly<Record<string, MenuAction>> = {
   KeyB: 'elder',
   KeyM: 'map',
-  KeyN: 'map',
   KeyU: 'squad',
   KeyK: 'forge',
   KeyO: 'wardrobe',
@@ -47,6 +46,7 @@ export const ACTION_KEYS: Readonly<Record<string, GameAction>> = {
   KeyT: 'timeOfDay',
   KeyH: 'toggleHud',
   KeyL: 'demonCore',
+  KeyN: 'wind',
 };
 
 /** Actions the tutorial opens step by step. The systems enforce this; the table documents and tests it. */

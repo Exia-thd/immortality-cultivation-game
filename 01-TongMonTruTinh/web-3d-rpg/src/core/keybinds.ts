@@ -12,7 +12,7 @@ export const BINDABLE_KEYS = [
   'KeyF', 'Digit1', 'Digit2', 'Digit3', 'Digit4', 'Digit5', 'KeyX', 'KeyR', 'KeyL', 'KeyV',
   'KeyE', 'KeyQ', 'KeyZ', 'F1', 'F2', 'F3', 'F4',
   'Tab', 'KeyM', 'KeyJ', 'KeyI', 'KeyK', 'KeyU', 'KeyO', 'KeyB', 'KeyP',
-  'KeyY', 'KeyC', 'KeyT', 'KeyH',
+  'KeyY', 'KeyC', 'KeyT', 'KeyH', 'KeyN',
 ] as const;
 
 const BINDABLE: ReadonlySet<string> = new Set(BINDABLE_KEYS);

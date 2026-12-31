@@ -21,9 +21,9 @@ export const POISON_JUNGLE: FarZoneSpec = {
   palette: {
     sky: { zenith: 0x4a6a5c, horizon: 0xa9b98c, tint: 0.85, sunGlow: 0xe4f08c },
     fogDensity: 0.0024,
-    light: { sun: 0xeaf0b0, sunIntensity: 1.9, ambientSky: 0xb4cca0, ambientGround: 0x3c4a28 },
+    light: { sun: 0xeaf0b0, sunIntensity: 1.9, ambientSky: 0xb4cca0, ambientGround: 0x3c4a28, ambient: 0.8 },
     toon: { shadowTint: 0x7c6fa8, rim: 0xd4f08a },
-    terrain: { ground: 0x3c5a2c, accent: 0x5e6444, cliff: 0x4c5240, meadow: 0x4f7a30, shore: 0x5c5a34, peak: 0x8a9a70, road: 0x7c7450, riverbed: 0x4a5a24 },
+    terrain: { albedo: 1, ground: 0x3c5a2c, accent: 0x5e6444, cliff: 0x4c5240, meadow: 0x4f7a30, shore: 0x5c5a34, peak: 0x8a9a70, road: 0x7c7450, riverbed: 0x4a5a24 },
     grass: { base: 0x2f5a24, tip: 0x7cae3c, accent: 0xb45ad0 },
     foliage: { tint: 0x4c8a34, tintAmount: 0.4, snow: 0 },
     particle: 0xb6f05a,

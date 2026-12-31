@@ -8,6 +8,7 @@ import { ZONE_PALETTES } from '../src/data/zones/palettes';
 import { clusterDecimate } from '../src/engine/meshDecimate';
 import { OcclusionManager } from '../src/engine/occlusionManager';
 import { isToonMaterial, toonifyCharacterMesh } from '../src/engine/toonCharacter';
+import { getPaintedTree, PAINTED_TREE_KEYS } from '../src/engine/world/paintedTrees';
 import { BAMBOO_CLUMP_KEYS, getBambooClump } from '../src/engine/world/bamboo';
 import { StaticBatcher } from '../src/engine/world/staticBatcher';
 import { hasSkillGlyph } from '../src/ui/skillIcons';
@@ -84,6 +85,19 @@ describe('scenery budget', () => {
       geometry.computeBoundingBox();
       expect(geometry.boundingBox!.max.y).toBeGreaterThan(8);
       expect(geometry.attributes.position.count / 3).toBeLessThan(2500);
+    }
+  });
+
+  it('builds painted trees with a trunk on the origin under 4k triangles', () => {
+    for (const key of PAINTED_TREE_KEYS) {
+      const { geometry } = getPaintedTree(key)!;
+      geometry.computeBoundingBox();
+      const { min, max } = geometry.boundingBox!;
+      expect(max.y).toBeGreaterThan(8);
+      expect(min.y).toBeLessThan(0);
+      expect(min.y).toBeGreaterThan(-1.2);
+      expect(geometry.attributes.position.count / 3).toBeLessThan(4000);
+      expect(Array.from(geometry.attributes.normal.array).every(Number.isFinite)).toBe(true);
     }
   });
 

@@ -1,3 +1,4 @@
+import type { ExploreState } from './exploration';
 import type { DungeonProgress } from './dungeonRun';
 import type { CultivationState } from './cultivation/state';
 import type { EquipmentState, GearBonuses } from './equipment';
@@ -509,6 +510,7 @@ export interface QuestProgressState {
   /** Dao fruit ids the player owns. */
   daoFruits: string[];
   cultivation: CultivationState;
+  explore: ExploreState;
 }
 
 export interface SaveDataV3 extends Omit<SaveDataV2, 'version'> {

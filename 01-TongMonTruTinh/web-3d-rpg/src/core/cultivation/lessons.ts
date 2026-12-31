@@ -18,6 +18,8 @@ export interface LessonContext {
   gearInBag: boolean;
   canBrew: boolean;
   bladeSpirit: number;
+  /** The sky of this zone is still closed to the player. */
+  grounded?: boolean;
 }
 
 export interface Lesson {
@@ -52,7 +54,9 @@ export const LESSONS: readonly Lesson[] = [
   { id: 'realm', title: text('Đột phá cảnh giới', 'Break through'), body: text('Đủ cấp và linh thạch rồi. Đột phá, rồi sống sót qua thiên kiếp để mạnh vượt bậc.', 'You have the level and the stones. Break through and survive the tribulation.'), keys: ['B'], when: (c) => !c.inFight && c.canBreakThrough, on: 'realm' },
   { id: 'parry', title: text('Đỡ đòn xanh', 'Parry blue attacks'), body: text('Địch lóe XANH: bấm đúng lúc để chặn, làm choáng và phản đòn.', 'A BLUE flash can be parried: time it to stun and strike back.'), keys: ['F'], when: (c) => has('mastery')(c) && c.inFight, on: 'parry' },
   { id: 'map', title: text('Bản đồ thế giới', 'World map'), body: text('Xem đường, thôn làng và truyền tống tới nơi đã mở.', 'See roads and villages, and travel to places you have woken.'), keys: ['M'], when: (c) => has('mastery')(c) && !c.inFight, on: 'menu:map' },
-  { id: 'soar', title: text('Ngự phong', 'Soar'), body: text('Thế giới rất rộng: bay cho nhanh. Bấm lần nữa để đáp xuống.', 'The world is vast: fly across it. Press again to land.'), keys: ['G'], when: (c) => has('mastery')(c) && !c.inFight && !c.inDungeon, on: 'soar' },
+  { id: 'soar', title: text('Ngự phong', 'Soar'), body: text('Thế giới rất rộng: bay cho nhanh. Bấm lần nữa để đáp xuống.', 'The world is vast: fly across it. Press again to land.'), keys: ['G'], when: (c) => has('mastery')(c) && !c.inFight && !c.inDungeon && !c.grounded, on: 'soar' },
+  { id: 'vista', title: text('Đài vọng cảnh', 'Vista towers'), body: text('Cột sáng vàng là đài vọng cảnh. Mở đài trung tâm để hiện bản đồ và được bay ở vùng này.', 'A golden beam marks a vista tower. Open the central one to see the map and fly in this zone.'), keys: ['E'], when: (c) => has('mastery')(c) && !c.inFight && !c.inDungeon && Boolean(c.grounded), on: 'vista' },
+  { id: 'wind', title: text('Gọi gió dẫn đường', 'Call the guiding wind'), body: text('Không biết đi đâu? Gió sẽ thổi về phía mục tiêu.', 'Lost? The wind blows towards your objective.'), keys: ['N'], when: (c) => has('mastery')(c) && !c.inFight && !c.inDungeon, on: 'wind' },
   { id: 'gear', title: text('Mặc trang bị', 'Wear gear'), body: text('Bạn nhặt được trang bị. Mở ra và đeo vào.', 'You found gear. Open the window and put it on.'), keys: ['I'], when: (c) => !c.inFight && c.gearInBag, on: 'menu:gear' },
   { id: 'forge', title: text('Nâng kỹ năng', 'Improve skills'), body: text('Bạn có điểm tu luyện. Dùng để nâng kỹ năng hoặc học bí kíp.', 'You have skill points. Improve skills or learn scrolls.'), keys: ['K'], when: (c) => has('ultimate')(c) && !c.inFight && c.skillPoints > 0, on: 'menu:forge' },
   { id: 'brew', title: text('Luyện đan', 'Alchemy'), body: text('Đủ nguyên liệu rồi. Mở Sổ Tu Luyện, chọn mục Luyện Đan.', 'You have the materials. Open the Cultivation Book and choose Alchemy.'), keys: ['Tab'], when: (c) => has('ultimate')(c) && !c.inFight && c.canBrew, on: 'craft' },

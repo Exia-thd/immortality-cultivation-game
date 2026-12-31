@@ -13,8 +13,7 @@ import {
 import { createInitialQinggongState, stepQinggongPhysics, triggerJumpOrSoar } from '../src/core/qinggongPhysics';
 import { canOfferBlood, EXPOSURE_MAX, EXPOSURE_WILD_CAP, exposureDamageRate, extendBoon, stepExposure } from '../src/core/zoneMechanics';
 import { FAR_ZONES } from '../src/data/zones/far';
-import { LAMP_COUNT, lightLamp, RING_COUNT, ringPath, rollLampOrder, trialReward } from '../src/core/poiTrials';
-import { mulberry32 } from '../src/core/dungeonGenerator';
+import { trialReward } from '../src/core/poiTrials';
 import { ZONE_LAYOUTS } from '../src/data/zones';
 import { STELE_LORE } from '../src/data/zones/lore';
 import { DIALOGUES } from '../src/data/dialogues';
@@ -175,17 +174,7 @@ describe('rules of the far zones', () => {
 });
 
 describe('trial rules', () => {
-  it('rolls every lamp exactly once and rejects a wrong order', () => {
-    const order = rollLampOrder(mulberry32(7));
-    expect([...order].sort()).toEqual(Array.from({ length: LAMP_COUNT }, (_, i) => i));
-    expect(lightLamp(order, 0, order[1])).toBe('wrong');
-    expect(order.map((l, i) => lightLamp(order, i, l))).toEqual(['ok', 'ok', 'ok', 'done']);
-  });
-
-  it('builds a climbing ring course and pays less on repeats', () => {
-    const path = ringPath();
-    expect(path).toHaveLength(RING_COUNT);
-    for (let i = 1; i < path.length; i++) expect(path[i].y).toBeGreaterThan(path[i - 1].y);
+  it('pays less on repeats', () => {
     expect(trialReward(3, false).stones).toBeLessThan(trialReward(3, true).stones);
     expect(trialReward(3, false).skillPoints).toBe(0);
   });

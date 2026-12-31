@@ -1,3 +1,4 @@
+import { nearestFreeSpot } from '../../core/collision';
 import { isPureStyle, PURE_SQUAD } from '../../data/heroes/styles';
 import {
   buildDefaultSquadFor,
@@ -203,8 +204,12 @@ export class SessionSystem {
       await this.app.zones.loadMapWorld(mapId, diff, mapId > 1);
     }
     if (safePos && this.app.world) {
-      const gy = this.app.world.getGroundHeight(safePos.x, safePos.z);
-      this.app.playerPos.set(safePos.x, Math.max(gy, safePos.y), safePos.z);
+      const { world } = this.app;
+      // A building may have risen where the player once stood.
+      const y = Math.max(world.getGroundHeight(safePos.x, safePos.z), safePos.y);
+      const at = nearestFreeSpot(safePos.x, safePos.z, world.colliders, world.getGroundHeight, y);
+      const moved = at.x !== safePos.x || at.z !== safePos.z;
+      this.app.playerPos.set(at.x, moved ? world.getGroundHeight(at.x, at.z) : y, at.z);
       this.app.playerYaw = safePos.yaw;
       this.app.cameraRig.recenterBehind(this.app.playerYaw);
       this.app.cameraRig.snapTo(this.app.playerPos);

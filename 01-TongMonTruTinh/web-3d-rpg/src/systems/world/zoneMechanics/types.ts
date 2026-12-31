@@ -30,6 +30,8 @@ export interface ZoneMechanic {
   /** Replaces the plain aggro-radius check while a sentry is on patrol. */
   detect?(enemy: EnemyEntity, dist: number): boolean;
   isHidden?(): boolean;
+  /** Whether the zone's own art is at work right now, where no signal tells it. */
+  attuned?(): boolean;
   dispose(): void;
 }
 

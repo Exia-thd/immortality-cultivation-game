@@ -1,16 +1,26 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { farZone } from '../data/zones/far';
+import { DESTINATIONS, GREAT_SCALE, type Piece } from '../data/zones/destinations';
+import { buildPieces, createPaving, pieceColors } from './world/pieces';
 import { buildLandmark } from './world/landmarks';
+import type { LandmarkBuild } from './world/landmarkParts';
+import { buildAshes, buildCampProps, buildVistaTower } from './world/siteProps';
 import { BAMBOO_CLUMP_KEYS, getBambooClump, isBambooClumpKey } from './world/bamboo';
+import { getPaintedTree, isPaintedTreeKey, paintedTreeKey, type PaintedSpecies } from './world/paintedTrees';
+import { setStonePalette } from './world/stonePaint';
 import { createRidgeRing } from './world/ridgeRing';
 import { disposeWorldGroup } from './disposal';
 import { drawInOnePass, separateMaterialKinds } from './shaderStability';
 import { StaticBatcher } from './world/staticBatcher';
 import { createTrailNetwork } from './world/trailMask';
 import { createShoreWindow, type ShoreWindow } from './world/shoreWindow';
-import { createTerrainChunks, TERRAIN_CHUNK } from './world/terrainChunks';
+import { getZoneSurfaceHeight } from '../core/groundDetail';
+import { createFineTerrain } from './world/fineTerrain';
+import { applyGroundLayers } from './world/groundShader';
+import { createTerrainChunks, TERRAIN_CHUNK, type TerrainChunks } from './world/terrainChunks';
 import { buildVillage } from './world/village';
+import { SunCascades } from './world/sunCascades';
 import { WorkQueue } from './world/workQueue';
 import { getSolidColliderSurfaceHeight } from '../core/collision';
 import { mulberry32 } from '../core/dungeonGenerator';
@@ -61,6 +71,68 @@ import {
   WorldBuildResult,
   ZonePortalInstance,
 } from './worldTypes';
+
+const isBuiltPlant = (key: string): boolean => isBambooClumpKey(key) || isPaintedTreeKey(key);
+const getBuiltPlant = (key: string): THREE.Mesh | null => getBambooClump(key) ?? getPaintedTree(key);
+
+/** The cobble picture is dark; its tint is lifted so the stones keep the colour of the zone. */
+const PAVING_GAIN = 2.4;
+
+type TreeModel = 'PhFirTree' | 'PhForestTree' | 'PhQuiverTree';
+const painted = (fir: PaintedSpecies, forest: PaintedSpecies, quiver: PaintedSpecies = forest): Record<TreeModel | 'Sakura', PaintedSpecies> => ({
+  PhFirTree: fir,
+  PhForestTree: forest,
+  PhQuiverTree: quiver,
+  Sakura: 'Blossom',
+});
+
+/** The painted trees that stand in for the scanned models of each zone. */
+const PAINTED: Record<OpenWorldRegionId, Record<TreeModel | 'Sakura', PaintedSpecies>> = {
+  sanctuary: painted('Pine', 'Camphor'),
+  bamboo_forest: painted('Pine', 'Willow'),
+  peach_valley: painted('Pine', 'Blossom'),
+  snow_peaks: painted('Frost', 'Frost'),
+  volcanic_basin: painted('Ember', 'Ember'),
+  thunder_ruins: painted('Thunder', 'Thunder'),
+  lotus_marsh: painted('Willow', 'Willow'),
+  maple_hills: painted('Pine', 'Maple'),
+  poison_jungle: painted('Banyan', 'Banyan', 'Palm'),
+  desert_sea: painted('Palm', 'Palm'),
+  azure_isles: painted('Pine', 'Camphor', 'Palm'),
+  coral_palace: painted('Coral', 'Coral'),
+  blood_sea: painted('Ember', 'Ember'),
+  nether_land: painted('Ghost', 'Ghost'),
+  crystal_realm: painted('Star', 'Star'),
+  cloud_isles: painted('Pine', 'Camphor'),
+  starfall_plain: painted('Star', 'Star'),
+  heaven_court: painted('Pine', 'Golden'),
+};
+
+/** Swaps a scanned tree for the painted one of its zone; painted trees are built in metres. */
+function paintTree(zoneId: OpenWorldRegionId, p: FloraPlacement): FloraPlacement {
+  if (p.key.startsWith('nature:')) {
+    const kind = /^(CommonTree|Willow|PineTree)/.exec(p.key.slice('nature:'.length))?.[1];
+    if (!kind) return p;
+    const roll = (Math.abs(p.x * 7.31 + p.z * 3.17) % 1 + 1) % 1;
+    const species = PAINTED[zoneId][kind === 'PineTree' ? 'PhFirTree' : 'PhForestTree'];
+    return { ...p, key: paintedTreeKey(species, roll), scale: 0.65 + roll * 0.4 };
+  }
+  if (!p.key.startsWith('scenery:')) return p;
+  const species = (PAINTED[zoneId] as Partial<Record<string, PaintedSpecies>>)[p.key.slice('scenery:'.length)];
+  if (!species) return p;
+  const roll = (Math.abs(p.x * 7.31 + p.z * 3.17) % 1 + 1) % 1;
+  return { ...p, key: paintedTreeKey(species, roll), scale: Math.min(1.5, Math.max(0.6, p.scale / 10.5)) };
+}
+
+/** One painted tree standing on its own, `height` metres tall. */
+function clonePaintedTree(zoneId: OpenWorldRegionId, model: SceneryModelKey, height: number, roll: number): THREE.Object3D | null {
+  const species = (PAINTED[zoneId] as Partial<Record<string, PaintedSpecies>>)[model];
+  const tree = species && getPaintedTree(paintedTreeKey(species, roll % 1))?.clone();
+  if (!tree) return null;
+  tree.scale.setScalar(height / 10.5);
+  tree.castShadow = true;
+  return tree;
+}
 
 function getRegionFlora(regionId: OpenWorldRegionId): {
   trees: NatureModelKey[];
@@ -184,9 +256,9 @@ export function buildOpenZone(
   const zone = blueprint.zone;
   const zoneId = blueprint.zoneId;
   const colliders: BoxCollider2D[] = blueprint.colliders;
-  const getGroundHeight = (x: number, z: number) => getZoneTerrainHeight(zoneId, x, z);
+  const getGroundHeight = (x: number, z: number) => getZoneSurfaceHeight(zoneId, x, z);
   const getWalkableHeight = (x: number, z: number, currentY: number) => {
-    const baseH = getWalkableSurfaceHeight(zoneId, x, z, currentY, blueprint.floatingIslands);
+    const baseH = getWalkableSurfaceHeight(zoneId, x, z, currentY, blueprint.floatingIslands, getGroundHeight(x, z));
     return getSolidColliderSurfaceHeight(x, z, currentY, colliders, baseH);
   };
 
@@ -198,6 +270,7 @@ export function buildOpenZone(
     ...getZoneVillagers(blueprint.zoneId).map((n) => ({ x: n.x, z: n.z, r: 1.6 })),
     ...(blueprint.dungeonPortalPos ? [{ x: blueprint.dungeonPortalPos.x, z: blueprint.dungeonPortalPos.z, r: 3.2 }] : []),
     ...blueprint.portals.map((p) => ({ x: p.x, z: p.z, r: 3.8 })),
+    ...blueprint.vistas.map((p) => ({ x: p.x, z: p.z, r: 6 })),
   ];
   const overlapsClearPoint = (cx: number, cz: number, halfX: number, halfZ: number): boolean => {
     for (let i = 0; i < clearPoints.length; i++) {
@@ -329,31 +402,21 @@ export function buildOpenZone(
   setColorGrade(palette.grade);
   Object.assign(sharedStyleUniforms.uFoliageTint.value, new THREE.Color(palette.foliage.tint));
   sharedStyleUniforms.uFoliageTintAmount.value = palette.foliage.tintAmount;
+  setStonePalette(palette.terrain);
   scene.fog = fog;
   if (!(scene.background instanceof THREE.Texture)) {
     scene.background = new THREE.Color(palette.sky.zenith);
   }
 
-  const hemi = new THREE.HemisphereLight(palette.light.ambientSky, palette.light.ambientGround, 0.52);
+  const hemi = new THREE.HemisphereLight(palette.light.ambientSky, palette.light.ambientGround, 0.52 * palette.light.ambient);
   worldGroup.add(hemi);
 
-  // Cinematic Golden-Afternoon Sun + a tight ±20 m shadow box (2 cm per texel, enough for legs and blades)
-  const sunLight = new THREE.DirectionalLight(palette.light.sun, palette.light.sunIntensity);
   const sunOffset = new THREE.Vector3(86, 62, 54);
-  sunLight.position.copy(sunOffset);
-  sunLight.castShadow = true;
-  sunLight.shadow.mapSize.set(2048, 2048);
-  sunLight.shadow.camera.near = 10;
-  sunLight.shadow.camera.far = 260;
-  const sSpan = 20;
-  sunLight.shadow.camera.left = -sSpan;
-  sunLight.shadow.camera.right = sSpan;
-  sunLight.shadow.camera.top = sSpan;
-  sunLight.shadow.camera.bottom = -sSpan;
-  sunLight.shadow.bias = -0.00028;
-  sunLight.shadow.normalBias = 0.032;
-  worldGroup.add(sunLight);
-  worldGroup.add(sunLight.target);
+  const sunCascades = new SunCascades(worldGroup, palette.light.sun, palette.light.sunIntensity);
+  const sunLight = sunCascades.sun;
+  sunCascades.update(new THREE.Vector3(), sunOffset, 0); // The title screen never moves the sun.
+
+  disposables.push(sunCascades);
 
   const statics = new StaticBatcher();
   // Warm Asian Lantern helper
@@ -423,7 +486,9 @@ export function buildOpenZone(
 
   const pbrKey = getZoneTerrainPbrKey(zoneId);
   const pbrSet = assets.getTerrainPbrSet(pbrKey);
-  const hasPbr = Boolean(pbrSet);
+  const groundLayers = assets.getGroundLayers(zoneId);
+  // The single photo texture darkens the paint, so paint for it is mixed lighter.
+  const hasPbr = Boolean(pbrSet) && !groundLayers;
 
   // Tile PBR textures densely enough for crisp grass/snow/rock micro-detail across 2,000m!
   if (pbrSet) {
@@ -478,15 +543,15 @@ export function buildOpenZone(
 
   const terrainMat = new THREE.MeshStandardMaterial({
     vertexColors: true,
-    map: pbrSet?.map ?? null,
-    normalMap: pbrSet?.normalMap ?? null,
+    map: groundLayers ? null : pbrSet?.map ?? null,
+    normalMap: groundLayers ? null : pbrSet?.normalMap ?? null,
     normalScale: new THREE.Vector2(0.6, 0.6),
-    roughnessMap: pbrSet?.roughnessMap ?? null,
+    roughnessMap: groundLayers ? null : pbrSet?.roughnessMap ?? null,
     roughness: 0.92,
     metalness: 0.02,
   });
-  // Slope-aware Anti-Tiling Stratified Terrain Shader!
-  applySlopeTerrainShader(terrainMat, {
+  const groundPaint = {
+    albedo: palette.terrain.albedo,
     cliffHex: palette.terrain.cliff,
     meadowHex: palette.terrain.meadow,
     shoreHex: palette.terrain.shore,
@@ -495,16 +560,26 @@ export function buildOpenZone(
     waterLevel: WATER_LEVEL,
     hasWater: zone.liquidStyle !== 'none',
     trail: { mask: trails.mask, colorHex: roadCol.getHex(), worldSize: terrainSize },
-  });
-  const terrain = createTerrainChunks({
-    halfSize: OPEN_ZONE_HALF_SIZE,
+  };
+  if (groundLayers) applyGroundLayers(terrainMat, groundLayers, groundPaint);
+  else applySlopeTerrainShader(terrainMat, groundPaint);
+  const fineTerrain = createFineTerrain({
+    zoneId,
     material: terrainMat,
-    height: getGroundHeight,
     color: terrainColor,
     queue: streaming,
+    onCover: (x, z) => terrain.recut(x, z, 80),
   });
-  worldGroup.add(terrain.group);
-  disposables.push(terrain, terrainMat);
+  const terrain: TerrainChunks = createTerrainChunks({
+    halfSize: OPEN_ZONE_HALF_SIZE,
+    material: terrainMat,
+    height: (x, z) => getZoneTerrainHeight(zoneId, x, z),
+    color: terrainColor,
+    queue: streaming,
+    covered: fineTerrain.covers,
+  });
+  worldGroup.add(terrain.group, fineTerrain.group);
+  disposables.push(terrain, fineTerrain, terrainMat);
 
   // =========================================================================
   // 1B. Instanced wind-swaying grass meadow (1 draw call)
@@ -542,7 +617,7 @@ export function buildOpenZone(
     // The surface travels with the player; its waves are computed in world space, so nobody can tell.
     const waterGeo = new THREE.PlaneGeometry(WATER_SPAN, WATER_SPAN, WATER_SEGMENTS, WATER_SEGMENTS);
     waterGeo.rotateX(-Math.PI / 2);
-    if (zone.liquidStyle === 'water') {
+    if (zone.liquidStyle !== 'lava') {
       shore = createShoreWindow(getGroundHeight, WATER_LEVEL, streaming);
       disposables.push(shore);
     }
@@ -746,6 +821,7 @@ export function buildOpenZone(
           ? 'PhFirTree'
           : 'PhForestTree');
     const skyTree =
+      clonePaintedTree(zoneId, skyTreeKey, 8.8, i * 0.37) ??
       assets.cloneScenery(skyTreeKey, 8.8, true) ??
       assets.cloneNature('PineTree_1', true);
     skyTree.position.set(isl.radius * 0.38, -0.1, isl.radius * 0.25);
@@ -781,10 +857,21 @@ export function buildOpenZone(
   // 4. CENTER SAFE CAMP / SANCTUARY + BOSS SANCTUM + 4 REGIONAL PLATEAUS
   // =========================================================================
   const centerY = getGroundHeight(0, 0);
+  const destination = DESTINATIONS[zoneId];
+  const landmarkGlows: THREE.MeshBasicMaterial[] = [];
+  const placePieces = (id: string, pieces: readonly Piece[], at: { x: number; z: number }): void => {
+    if (pieces.length === 0) return;
+    const { built, solids } = buildPieces(assets, zoneId, pieces, at, getGroundHeight);
+    worldGroup.add(built.root);
+    occluderObjects.push(built.root);
+    if (built.glow) landmarkGlows.push(built.glow);
+    disposables.push(built);
+    solids.forEach((b, i) => addBoxCollider(`${id}-${i}`, b.x, b.z, b.halfX, b.halfZ, b.minY, b.maxY, { walkableTop: true, skipClearCheck: true }));
+  };
+  placePieces('heart', destination.heart, { x: 0, z: 0 });
 
   if (zoneId === 'sanctuary') {
-    const plazaGeo = new THREE.CircleGeometry(24, 48);
-    plazaGeo.rotateX(-Math.PI / 2);
+    const plazaGeo = createPaving(destination.paving, { x: 0, z: 0 }, getGroundHeight);
     const plazaMap = stoneTilesPbr?.map ? stoneTilesPbr.map.clone() : null;
     const plazaNorm = stoneTilesPbr?.normalMap ? stoneTilesPbr.normalMap.clone() : null;
     const plazaRough = stoneTilesPbr?.roughnessMap ? stoneTilesPbr.roughnessMap.clone() : null;
@@ -792,7 +879,7 @@ export function buildOpenZone(
       if (t) {
         t.wrapS = THREE.RepeatWrapping;
         t.wrapT = THREE.RepeatWrapping;
-        t.repeat.set(14, 14);
+        t.repeat.set(10, 10);
         t.needsUpdate = true;
         disposables.push(t);
       }
@@ -807,27 +894,9 @@ export function buildOpenZone(
       metalness: 0.05,
     });
     const plazaMesh = new THREE.Mesh(plazaGeo, plazaMat);
-    plazaMesh.position.set(0, centerY + 0.04, 0);
     plazaMesh.receiveShadow = true;
     worldGroup.add(plazaMesh);
     disposables.push(plazaGeo, plazaMat);
-
-    // Carved ancient stone curb bordering the Sanctuary courtyard (replaces flat neon cyan RingGeometry!)
-    const plazaRingGeo = new THREE.RingGeometry(22.4, 24.1, 64);
-    const plazaRingMat = new THREE.MeshStandardMaterial({
-      color: 0x6b665d,
-      map: plazaMap,
-      normalMap: plazaNorm,
-      roughness: 0.84,
-      metalness: 0.08,
-      side: THREE.DoubleSide,
-    });
-    const plazaRing = new THREE.Mesh(plazaRingGeo, plazaRingMat);
-    plazaRing.rotation.x = -Math.PI / 2;
-    plazaRing.position.set(0, centerY + 0.075, 0);
-    plazaRing.receiveShadow = true;
-    worldGroup.add(plazaRing);
-    disposables.push(plazaRingGeo, plazaRingMat);
 
     const bellPavilion = assets.cloneScenery('BellStructure', 11.2, true);
     if (bellPavilion) {
@@ -887,7 +956,7 @@ export function buildOpenZone(
       const sz = Math.sin(a) * 31.5;
       const treeKey: SceneryModelKey = i % 3 === 0 ? 'PhFirTree' : i % 3 === 1 ? 'PhForestTree' : 'Sakura';
       const treeH = treeKey === 'PhFirTree' ? 11.2 + rng() * 2.2 : treeKey === 'PhForestTree' ? 9.6 + rng() * 2.0 : 8.5 + rng() * 1.6;
-      const tree = assets.cloneScenery(treeKey, treeH, true);
+      const tree = clonePaintedTree(zoneId, treeKey, treeH, i * 0.37) ?? assets.cloneScenery(treeKey, treeH, true);
       if (tree) {
         const ty = getGroundHeight(sx, sz) - 0.15;
         tree.position.set(sx, ty, sz);
@@ -930,15 +999,7 @@ export function buildOpenZone(
   } else {
     // Sub-Zone 1: Cozy Safe Camp Plaza around Central Spawn (NO boss ambushing spawn!)
     // The paving follows the ground; a flat disc was cut through by every bump.
-    const campGeo = new THREE.RingGeometry(0.01, 18, 48, 14);
-    campGeo.rotateX(-Math.PI / 2);
-    const campPos = campGeo.attributes.position;
-    for (let i = 0; i < campPos.count; i++) {
-      const wx = campPos.getX(i);
-      const wz = campPos.getZ(i) + 10;
-      campPos.setY(i, getGroundHeight(wx, wz) + 0.05);
-    }
-    campGeo.computeVertexNormals();
+    const campGeo = createPaving(destination.paving, { x: 0, z: 10 }, getGroundHeight);
     const campMat = new THREE.MeshStandardMaterial({
       color: farZone(zoneId)?.paving ?? (zoneId === 'volcanic_basin' ? 0x6b4b3e : zoneId === 'snow_peaks' ? 0x8d9bab : 0xdccbb2),
       map: cobblePbr?.map ?? null,
@@ -946,6 +1007,7 @@ export function buildOpenZone(
       roughnessMap: cobblePbr?.roughnessMap ?? null,
       roughness: 0.86,
     });
+    campMat.color.multiplyScalar(PAVING_GAIN);
     campMat.defines = { ...campMat.defines, NO_SNOW: '' }; // swept paving
     const campMesh = new THREE.Mesh(campGeo, campMat);
     campMesh.position.set(0, 0, 10);
@@ -953,70 +1015,41 @@ export function buildOpenZone(
     worldGroup.add(campMesh);
     disposables.push(campGeo, campMat);
 
-    const campGazebo = assets.cloneNature('Gazebo', true);
-    const campGy = getGroundHeight(0, 2);
-    campGazebo.scale.setScalar(1.42);
-    campGazebo.position.set(0, campGy, 2);
-    worldGroup.add(campGazebo);
-    occluderObjects.push(campGazebo);
-    addMeshCollider(campGazebo, 'camp-gazebo', 0.88, { walkableTop: true, ignoreCamera: true, skipClearCheck: true });
-
     const campFire = assets.cloneNature('Bonfire_Lit', false);
     const campFy = getGroundHeight(5.5, 13);
     campFire.position.set(5.5, campFy, 13);
     worldGroup.add(campFire);
     addBoxCollider('camp-bonfire', 5.5, 13, 0.72, 0.72, campFy - 0.5, campFy + 1.1, { walkableTop: true, ignoreCamera: true });
 
-    for (const [lx, lz] of [
-      [-14, 22],
-      [14, 22],
-      [-14, -4],
-      [14, -4],
-    ]) {
-      placeLantern(lx, lz, true, 'OutterLamp');
-    }
+    for (const [lx, lz] of [[-5, 30], [5, 33], [-6, -4], [6, -4]]) placeLantern(lx, lz, true, 'OutterLamp');
 
     // Sub-Zone 3: Dedicated Dramatic World Boss Sanctum on its own Elevated Plateau!
     if (zone.bossPos) {
       const bx = zone.bossPos.x;
       const bz = zone.bossPos.z;
-      const by = getGroundHeight(bx, bz);
-      const arenaRingGeo = new THREE.RingGeometry(19.2, 20.6, 56);
+      const arenaRingGeo = createPaving({ shape: 'round', size: 20.4 }, zone.bossPos, getGroundHeight, 0.955);
       const arenaRingMat = new THREE.MeshStandardMaterial({
-        color: 0x5c3636,
+        color: pieceColors(zoneId).stone,
         map: cobblePbr?.map ?? null,
         normalMap: cobblePbr?.normalMap ?? null,
         roughness: 0.84,
-        side: THREE.DoubleSide,
       });
+      arenaRingMat.color.multiplyScalar(PAVING_GAIN);
       const arenaRing = new THREE.Mesh(arenaRingGeo, arenaRingMat);
-      arenaRing.rotation.x = -Math.PI / 2;
-      arenaRing.position.set(bx, by + 0.08, bz);
+      arenaRing.position.set(bx, 0, bz);
       arenaRing.receiveShadow = true;
       worldGroup.add(arenaRing);
       disposables.push(arenaRingGeo, arenaRingMat);
 
-      const altarBoss = assets.cloneScenery('MainAltar', 7.8, true);
-      if (altarBoss) {
-        altarBoss.position.set(bx, getGroundHeight(bx, bz - 18), bz - 18);
-        worldGroup.add(altarBoss);
-        occluderObjects.push(altarBoss);
-        addMeshCollider(altarBoss, 'boss-main-altar', 0.72, { walkableTop: true, skipClearCheck: true });
-      }
-      for (const [ox, oz] of [
-        [-16, -12],
-        [16, -12],
-        [-16, 14],
-        [16, 14],
-      ]) {
-        placeLantern(bx + ox, bz + oz, true, 'OutterLamp');
-      }
+      placePieces('boss-arena', destination.arena, zone.bossPos);
+      for (const [ox, oz] of [[-9, -16], [9, -16]]) placeLantern(bx + ox, bz + oz, true, 'OutterLamp');
     }
   }
 
   // Crown all 4 Unique Regional Mountain Plateaus with themed landmarks
   blueprint.plateaus.forEach((pl, idx) => {
-    const py = getGroundHeight(pl.x, pl.z);
+    // The arena already fills the height of the World Boss.
+    if (zone.bossPos && Math.hypot(pl.x - zone.bossPos.x, pl.z - zone.bossPos.z) < 40) return;
     const monument =
       assets.cloneScenery(pl.monument, pl.monument === 'BellStructure' ? 11.2 : 8.2, true) ??
       assets.cloneScenery('Shrine', 6.5, true);
@@ -1035,15 +1068,9 @@ export function buildOpenZone(
     placeLantern(pl.x - 8, pl.z - 8, true, 'OutterLamp');
     placeLantern(pl.x + 8, pl.z + 10, false, 'Lamp01');
 
-    const cliffGazebo = assets.cloneNature('Gazebo', true);
-    cliffGazebo.scale.setScalar(1.38);
-    cliffGazebo.position.set(pl.x - 22, py, pl.z - 14);
-    worldGroup.add(cliffGazebo);
-    occluderObjects.push(cliffGazebo);
-    addMeshCollider(cliffGazebo, `pl-gazebo-${idx}`, 0.88, { walkableTop: true, ignoreCamera: true, skipClearCheck: true });
+    placePieces(`pl-crown-${idx}`, [[destination.crown[idx % destination.crown.length], -22, -14, 0, 1.15]], pl);
   });
 
-  const landmarkGlows: THREE.MeshBasicMaterial[] = [];
   const placeLandmark = (lm: (typeof blueprint.landmarks)[number], parent: THREE.Object3D): void => {
     const built = buildLandmark(assets, lm.prefab);
     // Rest on the lowest ground under the footprint so nothing floats on a slope.
@@ -1053,6 +1080,9 @@ export function buildOpenZone(
       ly = Math.min(ly, getGroundHeight(lm.x + Math.cos(a) * 7, lm.z + Math.sin(a) * 7) + 1.2);
     }
     const rotY = lm.rotY ?? 0;
+    // The great landmark of the zone is seen from everywhere; its small likenesses in the wilds are not.
+    const size = lm.prefab === destination.great && !lm.id.startsWith(`lm-${zoneId}-`) ? GREAT_SCALE : 1;
+    built.root.scale.setScalar(size);
     built.root.position.set(lm.x, ly, lm.z);
     built.root.rotation.y = rotY;
     parent.add(built.root);
@@ -1060,7 +1090,7 @@ export function buildOpenZone(
     if (built.glow) landmarkGlows.push(built.glow);
     disposables.push(built);
     built.solids.forEach((s, i) => {
-      addBoxCollider(`${lm.id}-${i}`, lm.x + s.x, lm.z + s.z, s.halfX, s.halfZ, ly + s.minY, ly + s.maxY, {
+      addBoxCollider(`${lm.id}-${i}`, lm.x + s.x * size, lm.z + s.z * size, s.halfX * size, s.halfZ * size, ly + s.minY * size, ly + s.maxY * size, {
         walkableTop: true,
         skipClearCheck: true,
       });
@@ -1077,6 +1107,17 @@ export function buildOpenZone(
     if (isWild(lm)) lazySites.push({ x: lm.x, z: lm.z, range: 950, build: () => placeLandmark(lm, lazyGroup) });
     else placeLandmark(lm, worldGroup);
   }
+  const placeSite = (id: string, at: { x: number; z: number }, built: LandmarkBuild | null): void => {
+    if (!built) return;
+    const y = getGroundHeight(at.x, at.z);
+    built.root.position.set(at.x, y, at.z);
+    lazyGroup.add(built.root);
+    disposables.push(built);
+    built.solids.forEach((b, i) => addBoxCollider(`${id}-${i}`, at.x + b.x, at.z + b.z, b.halfX, b.halfZ, y + b.minY, y + b.maxY, { walkableTop: true, skipClearCheck: true }));
+  };
+  for (const t of blueprint.vistas) lazySites.push({ x: t.x, z: t.z, range: 1000, build: () => placeSite(t.id, t, buildVistaTower(assets, t.central)) });
+  for (const c of blueprint.camps) lazySites.push({ x: c.x, z: c.z, range: 320, build: () => placeSite(`${c.id}-props`, c, buildCampProps(assets, c.style)) });
+  blueprint.ashes.forEach((a, i) => lazySites.push({ x: a.x, z: a.z, range: 160, build: () => placeSite(`ashes-${i}`, a, buildAshes(assets, a.roll)) }));
   for (const v of blueprint.villages) {
     lazySites.push({
       x: v.x,
@@ -1566,7 +1607,8 @@ export function buildOpenZone(
     ...blueprint.shrines.map((p) => ({ x: p.x, z: p.z, r: 9 })),
     ...blueprint.altars.map((p) => ({ x: p.x, z: p.z, r: 9 })),
     ...blueprint.landmarks.map((p) => ({ x: p.x, z: p.z, r: 24 })),
-    ...blueprint.pois.map((p) => ({ x: p.x, z: p.z, r: 9 })),
+    ...blueprint.pois.map((p) => ({ x: p.x, z: p.z, r: p.kind === 'trial' ? 13 : 9 })),
+    ...blueprint.vistas.map((p) => ({ x: p.x, z: p.z, r: 13 })),
     ...blueprint.villages.map((p) => ({ x: p.x, z: p.z, r: 58 })),
     ...(zone.bossPos ? [{ x: zone.bossPos.x, z: zone.bossPos.z, r: 25 }] : []),
   ];
@@ -1650,6 +1692,16 @@ export function buildOpenZone(
       });
     }
   }
+
+  // Stands of tall pines that hide the great landmark for a few steps of a trail.
+  destination.screens?.forEach(([sx, sz, radius], n) => {
+    for (let i = 0; i < 16; i++) {
+      const a = i * 2.39996 + n;
+      const d = radius * Math.sqrt((i + 0.5) / 16);
+      const [x, z] = [sx + Math.cos(a) * d, sz + Math.sin(a) * d];
+      floraPlacements.push({ key: 'scenery:PhFirTree', x, y: getGroundHeight(x, z) - 0.2, z, rotY: a, scale: 13 + (i % 4), castShadow: true });
+    }
+  });
 
   // Biome-Clustered Realistic Photogrammetry Flora (cards beyond the near ring keep this cheap)
   const growPlant = (fx: number, fz: number, spots: typeof clearSpots, rng: () => number, out: FloraPlacement[]): void => {
@@ -1787,8 +1839,8 @@ export function buildOpenZone(
     let proto: THREE.Object3D | null = null;
     if (rawKey.startsWith('scenery:')) {
       proto = assets.cloneScenery(rawKey.slice('scenery:'.length) as SceneryModelKey, 1.0, false);
-    } else if (isBambooClumpKey(rawKey)) {
-      proto = getBambooClump(rawKey);
+    } else if (isBuiltPlant(rawKey)) {
+      proto = getBuiltPlant(rawKey);
     } else if (rawKey.startsWith('nature:')) {
       proto = assets.cloneNature(rawKey.slice('nature:'.length) as NatureModelKey, false);
     }
@@ -1830,14 +1882,16 @@ export function buildOpenZone(
     const sinY = Math.sin(fp.rotY);
     // A clump's solid stalk stands on its origin, not at the centre of its leaves.
     const isBamboo = isBambooClumpKey(fp.key);
-    const worldCx = isBamboo ? fp.x : fp.x + (sz.cx * cosY + sz.cz * sinY) * fp.scale;
-    const worldCz = isBamboo ? fp.z : fp.z + (-sz.cx * sinY + sz.cz * cosY) * fp.scale;
+    const onOrigin = isBuiltPlant(fp.key);
+    const worldCx = onOrigin ? fp.x : fp.x + (sz.cx * cosY + sz.cz * sinY) * fp.scale;
+    const worldCz = onOrigin ? fp.z : fp.z + (-sz.cx * sinY + sz.cz * cosY) * fp.scale;
 
     const isTree =
       fp.key === 'scenery:PhFirTree' ||
       fp.key === 'scenery:PhForestTree' ||
       fp.key === 'scenery:PhQuiverTree' ||
       fp.key === 'scenery:Sakura' ||
+      isBuiltPlant(fp.key) ||
       fp.key.startsWith('nature:Bamboo') ||
       fp.key.startsWith('nature:Willow') ||
       fp.key.startsWith('nature:PineTree') ||
@@ -1847,7 +1901,9 @@ export function buildOpenZone(
       const realH = Math.max(3.5, sz.h * fp.scale);
       const trunkHalf = isBamboo
         ? 0.3
-        : Math.min(0.95, Math.max(0.38, fp.scale * 0.056));
+        : onOrigin
+          ? 0.46 * fp.scale
+          : Math.min(0.95, Math.max(0.38, fp.scale * 0.056));
       addBoxCollider(`flora-tree-${floraColIdx++}`, worldCx, worldCz, trunkHalf, trunkHalf, fp.y - 0.5, fp.y + realH * 0.92, {
         ignoreCamera: true,
       });
@@ -1876,6 +1932,7 @@ export function buildOpenZone(
       );
     }
   };
+  for (let i = 0; i < floraPlacements.length; i++) floraPlacements[i] = paintTree(zoneId, floraPlacements[i]);
   floraPlacements.forEach(addPlantCollider);
 
   // Cloud banks hide the foot of the rim mountains and drift below every sky island.
@@ -1910,7 +1967,7 @@ export function buildOpenZone(
         renderer,
         [...new Set(floraPlacements.map((p) => p.key))].filter((k) => !isGroundCover(k)),
         (key) =>
-          getBambooClump(key) ??
+          getBuiltPlant(key) ??
           (key.startsWith('scenery:')
             ? assets.cloneScenery(key.slice(8) as SceneryModelKey, 1.0, false)
             : assets.cloneNature(key.slice(7) as NatureModelKey, false)),
@@ -1934,7 +1991,7 @@ export function buildOpenZone(
           sk === 'HoloTree01';
         return assets.cloneScenery(sk, 1.0, casts);
       }
-      if (isBambooClumpKey(rawKey)) return getBambooClump(rawKey);
+      if (isBuiltPlant(rawKey)) return getBuiltPlant(rawKey);
       const nk = rawKey.slice('nature:'.length) as NatureModelKey;
       return assets.cloneNature(nk, false);
   };
@@ -1967,6 +2024,7 @@ export function buildOpenZone(
       if (dist > HEART_FLORA_RADIUS && dist < OPEN_ZONE_PLAYABLE_RADIUS + 60) (i < 510 ? growPlant : growBamboo)(fx, fz, spots, tileRng, placements);
       if (i % 50 === 49) yield;
     }
+    for (let i = 0; i < placements.length; i++) placements[i] = paintTree(zoneId, placements[i]);
     if (!solidTiles.has(key)) {
       solidTiles.add(key);
       for (let i = 0; i < placements.length; i++) {
@@ -2035,6 +2093,7 @@ export function buildOpenZone(
     if (!(moved < 24)) {
       streamedAt.set(pos.x, pos.z);
       terrain.update(pos.x, pos.z);
+      fineTerrain.update(pos.x, pos.z);
       streamWildFlora(pos.x, pos.z);
       if (liquidMesh) {
         const cell = WATER_SPAN / WATER_SEGMENTS;
@@ -2052,6 +2111,7 @@ export function buildOpenZone(
       lazySites = lazySites.filter((s) => !due.includes(s));
       for (const s of due) buildSite(s);
       streaming.drain();
+      terrain.settle();
       return;
     }
     if (++siteTimer % 10 === 0) {
@@ -2059,6 +2119,7 @@ export function buildOpenZone(
       if (next >= 0) buildSite(lazySites.splice(next, 1)[0]);
     }
     streaming.run(STREAM_BUDGET_MS);
+    terrain.settle();
   };
 
   // =========================================================================
@@ -2127,11 +2188,7 @@ export function buildOpenZone(
     else if (timeOfDay === 'night') sunOffset.set(-55, 78, -60);
     else sunOffset.set(86, 62, 54);
 
-    // Snap following directional shadow camera to 2m grid around playerPos -> crisp shadows across ALL 1,600m!
-    const snapX = Math.round(playerPos.x * 0.5) * 2;
-    const snapZ = Math.round(playerPos.z * 0.5) * 2;
-    sunLight.target.position.set(snapX, playerPos.y, snapZ);
-    sunLight.position.set(snapX + sunOffset.x, playerPos.y + sunOffset.y, snapZ + sunOffset.z);
+    sunCascades.update(playerPos, sunOffset, dt);
 
     const a = 1 - Math.exp(-3.0 * dt);
     for (const key of ['zenith', 'horizon', 'glow', 'sun', 'rim', 'shadowTint'] as const) atmo[key].lerp(atmoTarget[key], a);
@@ -2208,6 +2265,7 @@ export function buildOpenZone(
     blueprint,
     isOpenWorld: true,
     zoneId,
+    ambient: palette.light.ambient,
     liquidStyle: zone.liquidStyle,
     waterLevel: WATER_LEVEL,
     setLiquidLevel: (y: number) => {
@@ -2232,21 +2290,13 @@ export function buildOpenZone(
     setGraphicsQuality: (quality: GraphicsQualityPreset) => {
       grassField.setQuality(quality);
       floraView = quality === 'fast' ? [520, 90] : quality === 'balanced' ? [760, 130] : [1000, 210];
-      // Only cast shadows from nearby trees (< 145m) in Ultra mode; Balanced/Fast keep crisp shadows on Hero, Enemies & Landmarks!
-      floraShadows = quality === 'ultra';
+      floraShadows = quality !== 'fast';
       for (const f of [instancedFlora, ...[...wildFlora.values()].map((t) => t.flora)]) {
         f?.setViewDistance(...floraView);
         f?.setShadowsEnabled(floraShadows);
       }
       streamedAt.set(NaN, NaN);
-      const targetSize = quality === 'fast' ? 1024 : quality === 'balanced' ? 2048 : 3072;
-      if (sunLight.shadow.mapSize.x !== targetSize) {
-        sunLight.shadow.mapSize.set(targetSize, targetSize);
-        if (sunLight.shadow.map) {
-          sunLight.shadow.map.dispose();
-          sunLight.shadow.map = null;
-        }
-      }
+      sunCascades.setQuality(quality);
     },
     elder: {
       position: primaryElder.position,

@@ -145,6 +145,8 @@ export interface WorldBuildResult {
   updateAtmosphere?: (playerPos: THREE.Vector3, dt: number, timeOfDay: TimeOfDayMode) => string;
   /** Light-shaft strength for the current zone and time of day (0 = off). */
   godRays?: number;
+  /** Share of sky light that the zone lets into shadows, 1 when absent. */
+  ambient?: number;
   updateVisuals?: (elapsed: number, playerPos?: THREE.Vector3) => void;
   setGraphicsQuality?: (quality: GraphicsQualityPreset) => void;
   elder: {

@@ -21,9 +21,9 @@ export const DESERT_SEA: FarZoneSpec = {
   palette: {
     sky: { zenith: 0x4a90cc, horizon: 0xf0d8a8, tint: 0.6, sunGlow: 0xffe0a0 },
     fogDensity: 0.0013,
-    light: { sun: 0xffeac0, sunIntensity: 2.7, ambientSky: 0xf4e6cc, ambientGround: 0xa88048 },
+    light: { sun: 0xffeac0, sunIntensity: 2.7, ambientSky: 0xf4e6cc, ambientGround: 0xa88048, ambient: 0.6 },
     toon: { shadowTint: 0xb490a0, rim: 0xffe0a8 },
-    terrain: { ground: 0xd8ac62, accent: 0xc08e54, cliff: 0xa8724a, meadow: 0xe0b870, shore: 0xb8b070, peak: 0xf2d8a4, road: 0xb08c5c, riverbed: 0x4a9a94 },
+    terrain: { albedo: 0.86, ground: 0xd8ac62, accent: 0xc08e54, cliff: 0xa8724a, meadow: 0xe0b870, shore: 0xb8b070, peak: 0xf2d8a4, road: 0xb08c5c, riverbed: 0x4a9a94 },
     grass: { base: 0xa88a44, tip: 0xdcc070, accent: 0x9ab458 },
     foliage: { tint: 0x9aa84a, tintAmount: 0.3, snow: 0 },
     particle: 0xf6d796,

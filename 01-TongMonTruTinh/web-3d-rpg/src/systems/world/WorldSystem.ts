@@ -93,6 +93,7 @@ export class WorldSystem {
       await Promise.all([
         this.app.assets.ensureCharactersLoaded([...elderChars, ...enemyChars]),
         this.app.assets.loadTerrainPbrSet(pbrKey, 28),
+        this.app.assets.loadGroundLayers(zoneId),
         this.app.assets.loadTerrainPbrSet('stone_tiles_02', 12),
         this.app.assets.loadTerrainPbrSet('mossy_rock', 6),
         this.app.assets.loadTerrainPbrSet('cobblestone_pavement', 6),
@@ -136,6 +137,9 @@ export class WorldSystem {
       this.app.questWorld.build(this.app.world, zoneId);
       this.app.mechanics.build(this.app.world, zoneId);
       this.app.pois.build(this.app.world, zoneId);
+      this.app.trials.build(this.app.world, zoneId);
+      this.app.vistas.build(this.app.world, zoneId);
+      this.app.camps.build(blueprint);
       this.app.world.setGraphicsQuality?.(this.app.graphicsQuality);
       await this.app.render.applyHdriSky(this.app.timeOfDay);
       this.app.vfx.setGroundHeightFn(this.app.world.getGroundHeight);
@@ -397,6 +401,9 @@ export class WorldSystem {
       this.app.questWorld.clear();
       this.app.mechanics.clear();
       this.app.pois.clear();
+      this.app.trials.clear();
+      this.app.vistas.clear();
+      this.app.camps.clear();
       this.app.world = buildDungeonWorld(this.app.scene, this.app.assets, blueprint);
       this.app.world.setGraphicsQuality?.(this.app.graphicsQuality);
       this.app.scene.environment = this.app.fallbackEnvMap;
@@ -495,9 +502,11 @@ export class WorldSystem {
         shrines: this.app.world.shrines,
         elders: this.app.world.elders,
         questMarkers: this.app.world.isOpenWorld ? this.app.questWorld.getMapMarkers() : [],
+        doneFlags: this.app.quests.progress.journal.flags,
       },
       this.app.quests.progress.dungeon,
-      tab
+      tab,
+      this.app.quests.progress.explore
     );
   }
 }

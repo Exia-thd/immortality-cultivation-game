@@ -52,6 +52,7 @@ export class RenderSystem {
   smaaPass: SMAAPass | null = null;
   godRaysPass: GodRaysPass | null = null;
   inkEdgePass: ShaderPass | null = null;
+  private aoQuality: GraphicsQualityPreset | null = null;
 
   constructor(private readonly app: GameApp) {}
 
@@ -74,21 +75,9 @@ export class RenderSystem {
       const gtaoH = Math.max(1, Math.floor(physH * 0.5));
       this.gtaoPass = new GTAOPass(this.app.scene, this.app.camera, gtaoW, gtaoH);
       this.gtaoPass.output = GTAOPass.OUTPUT.Default;
-      this.gtaoPass.updateGtaoMaterial({
-        radius: 0.42,
-        distanceExponent: 1.8,
-        thickness: 1.0,
-        scale: 1.0,
-        samples: 6,
-        distanceFallOff: 0.9,
-        screenSpaceRadius: false,
-      });
-      this.gtaoPass.blendIntensity = 0.62;
       limitAoToSolids(this.gtaoPass, this.app.scene);
-      this.gtaoPass.enabled = this.app.graphicsQuality === 'ultra';
       this.composer.addPass(this.gtaoPass);
       this.inkEdgePass = createInkEdgePass(this.app.camera, this.gtaoPass.depthTexture, this.gtaoPass.normalTexture);
-      this.inkEdgePass.enabled = this.gtaoPass.enabled;
       this.composer.addPass(this.inkEdgePass);
     } catch {
       this.gtaoPass = null;
@@ -108,6 +97,25 @@ export class RenderSystem {
     this.composer.addPass(this.colorGradePass);
     this.smaaPass = new SMAAPass(physW, physH);
     this.composer.addPass(this.smaaPass);
+    this.tuneAo();
+  }
+
+  /** Contact shadows on both composed presets; `ultra` spends more samples and adds the ink edges that read the same depth. */
+  private tuneAo(): void {
+    const ultra = this.app.graphicsQuality === 'ultra';
+    if (this.inkEdgePass) this.inkEdgePass.enabled = ultra;
+    if (!this.gtaoPass || this.aoQuality === this.app.graphicsQuality) return;
+    this.aoQuality = this.app.graphicsQuality;
+    this.gtaoPass.updateGtaoMaterial({
+      radius: ultra ? 0.42 : 0.6,
+      distanceExponent: 1.8,
+      thickness: 1.0,
+      scale: 1.0,
+      samples: ultra ? 6 : 4,
+      distanceFallOff: 0.9,
+      screenSpaceRadius: false,
+    });
+    this.gtaoPass.blendIntensity = 0.62;
   }
 
   renderScene(): void {
@@ -116,8 +124,6 @@ export class RenderSystem {
     updateCharacterVisibility(this.app.camera, this.app.graphicsQuality !== 'fast');
     if (this.app.graphicsQuality === 'ultra' || this.app.graphicsQuality === 'balanced') {
       this.ensureUltraComposer();
-      if (this.gtaoPass) this.gtaoPass.enabled = this.app.graphicsQuality === 'ultra';
-      if (this.inkEdgePass) this.inkEdgePass.enabled = this.app.graphicsQuality === 'ultra';
       if (this.godRaysPass) {
         this.godRaysPass.strength = this.app.world?.godRays ?? 0;
         this.godRaysPass.sunDirection.copy(sharedStyleUniforms.uSunDir.value);
@@ -156,7 +162,7 @@ export class RenderSystem {
     this.app.renderer.shadowMap.enabled = this.app.graphicsQuality !== 'fast';
     if (this.app.graphicsQuality !== 'fast') {
       this.ensureUltraComposer();
-      if (this.gtaoPass) this.gtaoPass.enabled = this.app.graphicsQuality === 'ultra';
+      this.tuneAo();
     }
     this.handleResize();
     this.app.world?.setGraphicsQuality?.(this.app.graphicsQuality);
@@ -195,10 +201,11 @@ export class RenderSystem {
     if (this.app.world?.isOpenWorld) {
       this.app.scene.background = hdri.skyTexture;
       this.app.scene.backgroundBlurriness = 0.04;
-      this.app.scene.backgroundIntensity = timeOfDay === 'night' ? 0.68 : timeOfDay === 'sunset' ? 0.92 : 1.05;
+      this.app.scene.backgroundIntensity = timeOfDay === 'night' ? 0.68 : timeOfDay === 'sunset' ? 0.92 : 0.94;
     }
     this.app.scene.environment = hdri.envMap;
-    this.app.scene.environmentIntensity = timeOfDay === 'night' ? 0.28 : timeOfDay === 'sunset' ? 0.50 : 0.62;
+    const ambient = this.app.world?.ambient ?? 1;
+    this.app.scene.environmentIntensity = (timeOfDay === 'night' ? 0.28 : timeOfDay === 'sunset' ? 0.50 : 0.62) * ambient;
   }
 
   handleResize(): void {

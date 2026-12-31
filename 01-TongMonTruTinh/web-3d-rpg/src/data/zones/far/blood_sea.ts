@@ -21,9 +21,9 @@ export const BLOOD_SEA: FarZoneSpec = {
   palette: {
     sky: { zenith: 0x3a141c, horizon: 0xa8565a, tint: 0.92, sunGlow: 0xff8a6a },
     fogDensity: 0.0017,
-    light: { sun: 0xffb8a4, sunIntensity: 1.9, ambientSky: 0xc8868c, ambientGround: 0x4c1c20 },
+    light: { sun: 0xffb8a4, sunIntensity: 1.9, ambientSky: 0xc8868c, ambientGround: 0x4c1c20, ambient: 1 },
     toon: { shadowTint: 0x8a4a78, rim: 0xff9a8a },
-    terrain: { ground: 0x4a3236, accent: 0x6e4a4c, cliff: 0x403036, meadow: 0x5e3a3c, shore: 0x7a2c2c, peak: 0x8a6a6c, road: 0x86686a, riverbed: 0x7a1c20 },
+    terrain: { albedo: 1, ground: 0x4a3236, accent: 0x6e4a4c, cliff: 0x403036, meadow: 0x5e3a3c, shore: 0x7a2c2c, peak: 0x8a6a6c, road: 0x86686a, riverbed: 0x7a1c20 },
     grass: { base: 0x4a1a20, tip: 0xb83a3c, accent: 0xff7a5a },
     foliage: { tint: 0xa8242c, tintAmount: 0.65, snow: 0 },
     particle: 0xff6a5a,

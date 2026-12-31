@@ -90,6 +90,8 @@ export interface EnemyEntity {
   // Phase 2: Sekiro / Wukong Posture (Hộ Thể) & Phase 3: Playable Độ Kiếp Tâm Ma flag
   posture: PostureState;
   isHeartDemon?: boolean;
+  /** Someone of the other side of a feud; fought only while nobody minds the player. */
+  rival?: EnemyEntity | null;
 }
 
 export interface EnemyUpdateCallbacks {
@@ -154,7 +156,7 @@ export class EnemyManager {
   queueOpenWorldSpawns(spawns: readonly EnemySpawnBlueprint[]): void {
     this.clear();
     for (const sp of spawns) {
-      this.pendingSpawns.push(sp);
+      if (!sp.held) this.pendingSpawns.push(sp);
     }
   }
 
@@ -235,7 +237,7 @@ export class EnemyManager {
   spawnFromBlueprint(sp: EnemySpawnBlueprint): EnemyEntity {
     const archetype = ENEMY_ARCHETYPES[sp.kind];
     const affixCfg = sp.eliteAffix ? ELITE_AFFIXES[sp.eliteAffix] : undefined;
-    const height = archetype.targetHeight * (affixCfg ? 1.1 : 1.0);
+    const height = archetype.targetHeight * (affixCfg ? 1.1 : 1.0) * (sp.bulk ?? 1);
     const modelKey = sp.modelKeyOverride ?? archetype.modelKey;
     const cloned = this.assets.cloneCharacter(modelKey, height);
     const spawnY = this.groundHeightFn(sp.x, sp.z);
@@ -508,7 +510,8 @@ export class EnemyManager {
     if (i < 0) return;
     const [enemy] = this.enemies.splice(i, 1);
     this.discard(enemy);
-    if (!isPassing(enemy.id)) this.pendingSpawns.push(enemy.streamedFrom!);
+    // An ambush is laid again by its camp, not by walking up to it.
+    if (!isPassing(enemy.id) && !enemy.streamedFrom!.held) this.pendingSpawns.push(enemy.streamedFrom!);
   }
 
   private discard(e: EnemyEntity): void {
@@ -736,10 +739,13 @@ export class EnemyManager {
           } else if (enemy.archetype.isMiniBoss) {
             callbacks.onBossRoarToast(`⚔️ TIỂU BOSS ${enemy.displayName.toUpperCase()} XUẤT TRẬN!`);
           }
+        } else if (enemy.rival && enemy.rival.state === 'patrol') {
+          this.brawl(enemy, enemy.rival, dt);
         } else {
-          enemy.patrolAngle += dt * 0.65;
-          const targetX = enemy.homePos.x + Math.cos(enemy.patrolAngle) * 1.9;
-          const targetZ = enemy.homePos.z + Math.sin(enemy.patrolAngle) * 1.9;
+          const round = enemy.blueprint.patrolRadius ?? 1.9;
+          enemy.patrolAngle += (dt * 0.65 * 1.9) / round;
+          const targetX = enemy.homePos.x + Math.cos(enemy.patrolAngle) * round;
+          const targetZ = enemy.homePos.z + Math.sin(enemy.patrolAngle) * round;
           const dx = targetX - enemy.position.x;
           const dz = targetZ - enemy.position.z;
           const stepDist = Math.hypot(dx, dz);
@@ -855,6 +861,27 @@ export class EnemyManager {
 
       this.finalizeEnemyTransform(enemy, colliders);
     }
+  }
+
+  /** Demons at each other's throats. They wear each other down, but the kill is left to the player. */
+  private brawl(enemy: EnemyEntity, rival: EnemyEntity, dt: number): void {
+    const dx = rival.position.x - enemy.position.x;
+    const dz = rival.position.z - enemy.position.z;
+    const d = Math.hypot(dx, dz) || 1;
+    enemy.yaw = lerpAngle(enemy.yaw, Math.atan2(dx, dz), dt * 9);
+    if (d > 2) {
+      const step = enemy.moveSpeed * 0.6 * dt;
+      enemy.position.x += (dx / d) * step;
+      enemy.position.z += (dz / d) * step;
+      enemy.animator.updateLocomotion(0.7);
+      return;
+    }
+    enemy.animator.updateLocomotion(0);
+    if (enemy.attackTimer > 0) return;
+    enemy.attackTimer = 1.1 + Math.random() * 0.9;
+    enemy.animator.playOnce('attack1', 0.5, 1.1);
+    this.vfx.spawnBurst(rival.position.clone().add(new THREE.Vector3(0, 1.1, 0)), 0xf97316, 5);
+    rival.hp = Math.max(Math.round(rival.maxHp * 0.45), rival.hp - Math.round(rival.maxHp * 0.05));
   }
 
   finalizeEnemyTransform(enemy: EnemyEntity, colliders: readonly BoxCollider2D[]): void {

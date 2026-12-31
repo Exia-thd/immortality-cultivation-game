@@ -36,6 +36,7 @@ const SHIFTED: Readonly<Record<number, PadJob>> = {
   [PAD.RIGHT]: 'KeyC',
   [PAD.BACK]: 'KeyJ',
   [PAD.START]: 'KeyP',
+  [PAD.R3]: 'KeyN',
 };
 
 export function padJob(button: number, shifted: boolean): PadJob | undefined {
