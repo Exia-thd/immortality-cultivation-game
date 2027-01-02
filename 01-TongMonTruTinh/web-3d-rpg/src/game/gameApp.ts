@@ -551,6 +551,7 @@ export class GameApp {
         (this.playerOutfitAccessory.userData.updateAccessory as (t: number) => void)(this.elapsed);
       }
       this.cameraRig.update(this.playerPos, dt, this.playerVel, this.world.colliders);
+      this.questWorld.placeBubbles(this.elapsed, this.camera);
 
       this.hudSync.refreshHud(dt, boss, playerInBossZone);
       this.guide.update(dt);

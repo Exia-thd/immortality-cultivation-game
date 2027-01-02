@@ -299,10 +299,15 @@ export class QuestWorld {
       (beam.material as THREE.MeshBasicMaterial).opacity = 0.3 + Math.sin(elapsed * 2.2) * 0.06;
     }
 
-    this.residents.update(dt, elapsed, playerPos);
+    this.residents.update(dt, playerPos);
     this.deeds.update(dt, elapsed, playerPos, enemies);
     this.updateEscort(dt, playerPos, enemies);
     this.updateEncounter(dt, playerPos);
+  }
+
+  /** After the camera has moved: what has to fit the screen. */
+  placeBubbles(elapsed: number, camera: THREE.PerspectiveCamera): void {
+    this.residents.placeBubbles(elapsed, camera);
   }
 
   /** One villager at most per call, so walking into a village never costs a frame. */

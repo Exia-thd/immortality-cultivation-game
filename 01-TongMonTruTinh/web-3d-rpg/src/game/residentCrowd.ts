@@ -9,13 +9,15 @@ import { disposeSkeletons } from '../engine/disposal';
 import { createContactShadowMesh } from '../engine/stylizedShaders';
 import type { WorldBuildResult } from '../engine/worldTypes';
 import { dropCastShadows, updateBystander, type AnimationClock } from './crowdLod';
-import { createNameplate, createSpeechBubble, disposeSprite } from './nameplate';
+import { createNameplate, createSpeechBubble, disposeSprite, fitSpeechBubble } from './nameplate';
 
 const PLACE_RADIUS = 95;
 const REMOVE_RADIUS = 125;
 const PLATE_RADIUS = 26;
 const STROLL_SPEED = 1.25;
 const BUBBLE_SECONDS = 5.5;
+
+const bubbleAnchor = new THREE.Vector3();
 
 type Hour = 'day' | 'sunset' | 'night';
 
@@ -77,7 +79,7 @@ export class ResidentCrowd {
     return { label: `[E] ${tr('Hỏi chuyện', 'Chat with')} ${tr(who.spec.name.vi, who.spec.name.en)}`, distance: bestDist, action: () => this.speak(who, pos) };
   }
 
-  update(dt: number, elapsed: number, player: THREE.Vector3): void {
+  update(dt: number, player: THREE.Vector3): void {
     if (!this.world) return;
     this.streamIn -= dt;
     if (this.streamIn <= 0) {
@@ -90,13 +92,22 @@ export class ResidentCrowd {
       this.stroll(r, dt, dist);
       updateBystander(r.root, r.body, r.animator, r.clock, dist, dt);
       if (r.bubble) {
-        r.bubble.position.y = r.spec.height + 0.75 + r.bubble.scale.y / 2 + Math.sin(elapsed * 2) * 0.02;
         if ((r.bubbleLeft -= dt) <= 0) this.hush(r);
       } else if ((r.greetIn -= dt) <= 0) {
         r.greetIn = 14 + Math.random() * 22;
         // One voice at a time, and only when the player is close enough to listen.
         if (dist < 9 && !this.people.some((o) => o.bubble)) this.speak(r, player);
       }
+    }
+  }
+
+  /** Call once the camera stands where it will draw from. */
+  placeBubbles(elapsed: number, camera: THREE.PerspectiveCamera): void {
+    for (const r of this.people) {
+      if (!r.bubble) continue;
+      bubbleAnchor.copy(r.root.position);
+      bubbleAnchor.y += r.spec.height + 0.75 + Math.sin(elapsed * 2) * 0.02;
+      fitSpeechBubble(r.bubble, bubbleAnchor, camera);
     }
   }
 
@@ -166,7 +177,9 @@ export class ResidentCrowd {
     const line = r.spec.lines[r.nextLine++ % r.spec.lines.length];
     r.bubble = createSpeechBubble(tr(line.vi, line.en));
     r.bubbleLeft = BUBBLE_SECONDS;
-    r.root.add(r.bubble);
+    // Beside the person and not on them: it is placed in world space.
+    r.bubble.visible = false;
+    this.group.add(r.bubble);
     r.target = null;
     r.rest = BUBBLE_SECONDS;
     r.root.rotation.y = Math.atan2(player.x - r.root.position.x, player.z - r.root.position.z);
@@ -174,7 +187,7 @@ export class ResidentCrowd {
 
   private hush(r: Resident): void {
     if (!r.bubble) return;
-    r.root.remove(r.bubble);
+    this.group.remove(r.bubble);
     disposeSprite(r.bubble);
     r.bubble = null;
   }
